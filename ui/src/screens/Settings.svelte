@@ -2,7 +2,8 @@
   import { writeText } from '@tauri-apps/plugin-clipboard-manager'
   import { onDestroy } from 'svelte'
   import Footer from '../components/Footer.svelte'
-  import { api, onUpdateProgress, type Release, type Settings, type Status } from '../lib/api'
+  import { api, onUpdateProgress, type Release, type Settings, type Status, type StorageInfo } from '../lib/api'
+  import { ANDROID } from '../lib/app'
   import { ago, size } from '../lib/format'
   import { onAction, setWebGamepad, type Action } from '../lib/input'
   import { library, refresh } from '../lib/library.svelte'
@@ -14,6 +15,7 @@
 
   let status = $state<Status | null>(null)
   let settings = $state<Settings | null>(null)
+  let storage = $state<StorageInfo | null>(null)
   let release = $state<Release | null>(null)
   let checking = $state(false)
   let installing = $state<string | null>(null)
@@ -27,9 +29,38 @@
   const SYSTEMS_VIEW_LABEL: Record<string, string> = { carousel: 'Carousel', list: 'List', grid: 'Grid' }
 
   async function load() {
-    ;[status, settings] = await Promise.all([api.status(), api.settings()])
+    ;[status, settings, storage] = await Promise.all([api.status(), api.settings(), api.storageAccess()])
   }
   load()
+
+  // Android: back from the system settings page (storage access, installing apps).
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') load()
+  }
+  document.addEventListener('visibilitychange', onVisible)
+  onDestroy(() => document.removeEventListener('visibilitychange', onVisible))
+
+  async function allowStorage() {
+    try {
+      await api.requestStorageAccess()
+      toast('Allow access to all files for Romulus, then come back.', 'info', 7000)
+    } catch (e) {
+      toast(String(e), 'error')
+    }
+  }
+
+  async function cycleRomsFolder(d: 1 | -1) {
+    if (!storage?.roms || storage.choices.length < 2) return
+    const i = storage.choices.indexOf(storage.roms)
+    const next = storage.choices[(i + d + storage.choices.length) % storage.choices.length]
+    try {
+      await api.setRomsFolder(next)
+      toast('New downloads go here. Games already downloaded stay where they are.')
+      await load()
+    } catch (e) {
+      toast(String(e), 'error')
+    }
+  }
 
   async function patch(p: Partial<Settings>) {
     await api.updateSettings(p)
@@ -57,8 +88,12 @@
     })
     try {
       await api.installUpdate()
-      installed = true
-      toast(`Version ${release.version} installed. Press A to restart.`)
+      if (ANDROID) {
+        toast(`Android's installer opened: confirm there to update to ${release.version}.`, 'info', 8000)
+      } else {
+        installed = true
+        toast(`Version ${release.version} installed. Press A to restart.`)
+      }
     } catch (e) {
       toast(`Update failed: ${e}`, 'error', 6000)
     } finally {
@@ -96,6 +131,8 @@
     value: string
     run?: () => void
     cycle?: (dir: 1 | -1) => void
+    /** Steam Deck/desktop only: hidden on Android. */
+    desktop?: true
   }
 
   const rows = $derived.by<Row[]>(() => {
@@ -107,7 +144,21 @@
         ? { label: 'Update', value: installing ? `Installing ${installing}` : `Install version ${release.version}`, run: installUpdate }
         : { label: 'Updates', value: checking ? 'Checking…' : `Version ${status.version} · check now`, run: checkUpdate }
     if (!status.updatable && !installed && release) updateRow.value = `Version ${release.version} available (updates only work in the AppImage or Flatpak)`
-    return [
+    const android: Row[] = storage?.android
+      ? [
+          {
+            label: 'Storage access',
+            value: storage.granted ? 'Allowed' : 'Needed to download games · allow',
+            run: storage.granted ? undefined : allowStorage,
+          },
+          {
+            label: 'ROMs folder',
+            value: `${storage.roms ?? ''}${storage.choices.length > 1 ? ' · change' : ''}`,
+            cycle: cycleRomsFolder,
+          },
+        ]
+      : []
+    const all: Row[] = [
       { label: 'Server', value: status.server_url ?? 'not set' },
       {
         label: 'Account',
@@ -122,7 +173,7 @@
       },
       updateRow,
       { label: 'Check for updates on start', value: s.check_updates ? 'On' : 'Off', cycle: () => patch({ check_updates: !s.check_updates }) },
-      { label: 'Fullscreen', value: s.fullscreen ? 'On' : 'Off', cycle: () => patch({ fullscreen: !s.fullscreen }) },
+      { desktop: true, label: 'Fullscreen', value: s.fullscreen ? 'On' : 'Off', cycle: () => patch({ fullscreen: !s.fullscreen }) },
       {
         label: 'Systems screen',
         value: SYSTEMS_VIEW_LABEL[s.systems_view] ?? 'Carousel',
@@ -137,25 +188,30 @@
         run: () => push({ name: 'downloads' }),
       },
       { label: 'Storage', value: 'Space used by downloaded games; free some up', run: () => push({ name: 'storage' }) },
-      { label: 'BIOS', value: 'Get BIOS files from RomM', run: () => push({ name: 'bios' }) },
-      { label: 'Save backups', value: 'Saves Romulus replaced; restore one', run: () => push({ name: 'backups' }) },
-      { label: 'Game music', value: s.music ? 'On' : 'Off', cycle: () => patch({ music: !s.music }) },
+      ...android,
+      { desktop: true, label: 'BIOS', value: 'Get BIOS files from RomM', run: () => push({ name: 'bios' }) },
+      { desktop: true, label: 'Save backups', value: 'Saves Romulus replaced; restore one', run: () => push({ name: 'backups' }) },
+      { desktop: true, label: 'Game music', value: s.music ? 'On' : 'Off', cycle: () => patch({ music: !s.music }) },
       {
+        desktop: true,
         label: 'Music volume',
         value: `${s.music_volume}%`,
         cycle: (d) => patch({ music_volume: Math.min(100, Math.max(0, s.music_volume + d * 10)) }),
       },
       {
+        desktop: true,
         label: 'Save sync',
         value: s.save_sync ? 'On · before and after playing' : 'Off',
         cycle: () => patch({ save_sync: !s.save_sync }),
       },
       {
+        desktop: true,
         label: 'Save state sync',
         value: s.state_sync ? 'On · same emulator only' : 'Off',
         cycle: () => patch({ state_sync: !s.state_sync }),
       },
       {
+        desktop: true,
         label: 'Renderer',
         value: s.fast_renderer ? 'Fast' : 'Compatible (slower)',
         cycle: async () => {
@@ -170,6 +226,7 @@
         },
       },
       {
+        desktop: true,
         label: 'Controller input',
         value: s.web_gamepad ? 'Browser Gamepad API (fallback)' : 'Native (recommended)',
         cycle: () => patch({ web_gamepad: !s.web_gamepad }),
@@ -180,6 +237,7 @@
         cycle: (d) => patch({ log_level: LEVELS[(LEVELS.indexOf(s.log_level) + d + LEVELS.length) % LEVELS.length] }),
       },
       {
+        desktop: true,
         label: 'Add to Steam',
         value: status.in_steam
           ? 'Already in your Steam library'
@@ -192,6 +250,7 @@
       { label: 'Sign out', value: 'Forget this device’s RomM credentials', run: async () => { await api.signOut(); onsignout() } },
       { label: `Quit ${status.app_name}`, value: '', run: () => api.quit() },
     ]
+    return storage?.android ? all.filter((r) => !r.desktop) : all
   })
 
   $effect(() => {

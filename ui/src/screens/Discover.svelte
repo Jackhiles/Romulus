@@ -9,6 +9,7 @@
   import Footer from '../components/Footer.svelte'
   import GameInfo from '../components/GameInfo.svelte'
   import Header from '../components/Header.svelte'
+  import { DEVICE } from '../lib/app'
   import { api, collections, music, type DiscoverPool } from '../lib/api'
   import { FocusedDetail } from '../lib/details.svelte'
   import { hueOf } from '../lib/format'
@@ -23,7 +24,7 @@
   const POOLS: DiscoverPool[] = ['all', 'installed', 'unplayed']
   const POOL_LABEL: Record<DiscoverPool, string> = {
     all: 'Whole library',
-    installed: 'On this Deck',
+    installed: `On this ${DEVICE}`,
     unplayed: 'Never played here',
   }
 
@@ -163,7 +164,7 @@
           <div class="text">
             <div class="system">
               {platform}
-              {#if device.installed.has(d.id)}<span class="here">On this Deck</span>{/if}
+              {#if device.installed.has(d.id)}<span class="here">On this {DEVICE}</span>{/if}
             </div>
             <GameInfo title={d.title} detail={d} lines={7} size="lg" />
           </div>

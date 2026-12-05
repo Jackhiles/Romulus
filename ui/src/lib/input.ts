@@ -1,7 +1,7 @@
 // Controller-first input. Actions come from three sources and are routed to the screen
 // on top of the stack:
 //  - `pad` events from Rust (gilrs; the default, see src-tauri/src/input.rs)
-//  - the browser Gamepad API (fallback, behind a setting)
+//  - the browser Gamepad API (fallback behind a setting; the only pad input on Android)
 //  - the keyboard (development, and Steam's keyboard-and-mouse layouts)
 import { listen } from '@tauri-apps/api/event'
 import { noteInput } from './perf'
@@ -61,6 +61,10 @@ export function startInput() {
   listen<PadEvent>('pad', (e) => dispatch(e.payload)).catch(() => {
     // Not running inside Tauri (plain browser during UI development).
   })
+
+  // Android's back (gesture, navigation bar, or a controller's B the web view didn't
+  // take): the Android bridge calls this instead of closing the app.
+  ;(window as unknown as { __romulusBack?: () => void }).__romulusBack = () => dispatch({ action: 'b', repeat: false })
 
   window.addEventListener('keydown', (ev) => {
     // In a text field, only navigation keys leave it; typing stays typing.

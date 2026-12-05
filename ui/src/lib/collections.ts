@@ -2,6 +2,7 @@
 // playing" and "On this Deck", the user's RomM play status lists ("Now playing",
 // "Backlog"), then RomM's Favourites and the user's RomM collections.
 // They use negative ids so they can't clash with RomM platforms.
+import { DEVICE } from './app'
 import { api, collections, type Platform, type Rom, type RommCollection, type Sort } from './api'
 
 export const RECENT = -1
@@ -73,7 +74,7 @@ export async function systemsWithCollections(perCover = 6): Promise<Systems> {
     covers[id] = roms.map((r) => r.cover_small).filter((c): c is string => !!c).slice(0, perCover)
   }
   add(RECENT, 'recent', 'Continue playing', recent)
-  add(INSTALLED, 'installed', 'On this Deck', installed)
+  add(INSTALLED, 'installed', `On this ${DEVICE}`, installed)
   add(PLAYING, 'playing', 'Now playing', playing)
   add(BACKLOG, 'backlog', 'Backlog', backlog)
   romm.forEach((c, i) => {

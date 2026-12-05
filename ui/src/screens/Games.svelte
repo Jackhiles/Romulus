@@ -4,6 +4,7 @@
   import Footer from '../components/Footer.svelte'
   import GameBrowser from '../components/GameBrowser.svelte'
   import Header from '../components/Header.svelte'
+  import { DEVICE } from '../lib/app'
   import { api, games, type DownloadAllPlan, type GamesView, type Platform, type Rom, type Sort } from '../lib/api'
   import { hueOf, size } from '../lib/format'
   import { toast } from '../lib/toast.svelte'
@@ -82,7 +83,7 @@
   async function askDownloadAll() {
     try {
       const p = await games.planDownloadAll(roms.map((r) => r.id))
-      if (p.rom_ids.length === 0) toast('Every game here is on this Deck or downloading already.')
+      if (p.rom_ids.length === 0) toast(`Every game here is on this ${DEVICE} or downloading already.`)
       else if (!p.fits)
         toast(`Not enough room: ${p.rom_ids.length} games need ${size(p.bytes)}, ${size(p.free_bytes)} is free.`, 'error', 8000)
       else planAll = p

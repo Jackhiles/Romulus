@@ -16,6 +16,16 @@ export interface Status {
   fullscreen: boolean
   in_steam: boolean
   gaming_mode: boolean
+  /** Rust's target OS: "linux", "android", ... */
+  platform: string
+}
+
+/** Android: shared storage access and the ROMs folder (`android: false` elsewhere). */
+export interface StorageInfo {
+  android: boolean
+  granted: boolean
+  roms: string | null
+  choices: string[]
 }
 
 export interface Platform {
@@ -118,6 +128,9 @@ export const api = {
   debugInfo: () => invoke<string>('debug_info'),
   openKeyboard: () => invoke<void>('open_keyboard'),
   addToSteam: () => invoke<string>('add_to_steam'),
+  storageAccess: () => invoke<StorageInfo>('storage_access'),
+  requestStorageAccess: () => invoke<void>('request_storage_access'),
+  setRomsFolder: (path: string) => invoke<void>('set_roms_folder', { path }),
   quit: () => invoke<void>('quit'),
 }
 

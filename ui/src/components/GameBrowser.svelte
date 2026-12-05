@@ -6,6 +6,7 @@
   // Handles moving the focus; the screen using it handles A, X, Y, Select, left/right
   // in the list and up/down in the carousel.
   import { onDestroy } from 'svelte'
+  import { DEVICE } from '../lib/app'
   import { music, type GamesView, type Rom } from '../lib/api'
   import { FocusedDetail } from '../lib/details.svelte'
   import { fileTags } from '../lib/format'
@@ -162,7 +163,7 @@
           {@const t = tagOf(r)}
           <div class="row" class:focused class:dim={!active}>
             <span class="t">{r.title}</span>{#if t}<span class="tag">{t}</span>{/if}
-            {#if device.installed.has(r.id)}<span class="here" title="On this Deck"></span>{/if}
+            {#if device.installed.has(r.id)}<span class="here" title="On this {DEVICE}"></span>{/if}
           </div>
         {/snippet}
       </VirtualList>

@@ -7,6 +7,7 @@
   import Footer from '../components/Footer.svelte'
   import Header from '../components/Header.svelte'
   import VirtualList from '../components/VirtualList.svelte'
+  import { DEVICE } from '../lib/app'
   import { games, type InstalledGame, type Storage } from '../lib/api'
   import { ago, size } from '../lib/format'
   import { onAction, type Action } from '../lib/input'
@@ -119,7 +120,7 @@
       {/if}
     </div>
     {#if list.length === 0}
-      <p class="empty">No games downloaded by Romulus on this Deck.</p>
+      <p class="empty">No games downloaded by Romulus on this {DEVICE}.</p>
     {:else}
       <div class="list">
         <VirtualList items={list} bind:index bind:rows onactivate={(i) => push({ name: 'detail', romId: list[i].id })}>
@@ -140,7 +141,7 @@
 {#if confirm}
   <Confirm
     title="Remove {confirm.title}?"
-    message="Its game files ({size(confirm.disk_bytes)}) are deleted from this Deck. Saves and states stay, and you can download it again from RomM."
+    message="Its game files ({size(confirm.disk_bytes)}) are deleted from this {DEVICE}. Saves and states stay, and you can download it again from RomM."
     confirm="Remove"
     onconfirm={() => confirm && remove(confirm)}
     oncancel={() => (confirm = null)}

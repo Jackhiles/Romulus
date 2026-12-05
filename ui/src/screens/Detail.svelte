@@ -25,6 +25,7 @@
     type SaveSyncStatus,
     type SaveConflict as Conflict,
   } from '../lib/api'
+  import { DEVICE } from '../lib/app'
   import { device, progressText, removed, saveMessage, startDownload } from '../lib/play.svelte'
   import { screenshots } from '../lib/details.svelte'
   import { ago, fileTags, hueOf, size } from '../lib/format'
@@ -241,7 +242,7 @@
     try {
       await games.remove(id)
       removed(id)
-      toast('Removed from this Deck. Your saves were not touched.')
+      toast(`Removed from this ${DEVICE}. Your saves were not touched.`)
     } catch (e) {
       toast(String(e), 'error', 6000)
     }
@@ -344,7 +345,7 @@
               onclick={primary}>{primaryLabel}</button
             >
             {#if status?.state === 'installed'}
-              <span class="on-device">On this Deck</span>
+              <span class="on-device">On this {DEVICE}</span>
             {/if}
             {#if fav}<span class="fav">★ Favourite</span>{/if}
             {#each userTags(user) as t (t)}<span class="user-tag">{t}</span>{/each}
@@ -384,7 +385,7 @@
 {/if}
 {#if confirmRemove && rom}
   <Confirm
-    title="Remove from this Deck?"
+    title="Remove from this {DEVICE}?"
     message={`${rom.title} will be deleted from the SD card. Your saves and save states stay, and you can download it again any time.`}
     confirm="Remove"
     onconfirm={remove}
