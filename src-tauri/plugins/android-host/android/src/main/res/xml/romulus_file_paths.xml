@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Games in shared storage, and on SD cards (/storage/XXXX-XXXX). -->
+    <external-path name="external" path="." />
+    <root-path name="storage" path="storage" />
+    <!-- Downloaded updates. -->
+    <cache-path name="cache" path="." />
+</paths>

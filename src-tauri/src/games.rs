@@ -21,6 +21,31 @@ fn home() -> std::path::PathBuf {
     dirs::home_dir().unwrap_or_default()
 }
 
+/// Where games go. On Android: the shared ROMs folder (created when missing), when
+/// Romulus has storage access.
+#[cfg(target_os = "android")]
+pub fn retrodeck(state: &AppState) -> Option<RetroDeck> {
+    let roms = crate::mobile::roms_dir(state);
+    if let Err(e) = std::fs::create_dir_all(&roms) {
+        tracing::warn!("no ROMs folder at {}: {e}", roms.display());
+        return None;
+    }
+    Some(RetroDeck {
+        roms,
+        bios: None,
+        saves: None,
+        states: None,
+    })
+}
+
+/// Shown when [`retrodeck`] finds nothing.
+pub const NO_LIBRARY: &str = if cfg!(target_os = "android") {
+    "Romulus can't use the ROMs folder; allow storage access in Settings"
+} else {
+    "RetroDECK was not found"
+};
+
+#[cfg(not(target_os = "android"))]
 pub fn retrodeck(state: &AppState) -> Option<RetroDeck> {
     let over = lock(&state.config).retrodeck_roms.clone();
     RetroDeck::detect(&home(), over.as_deref().map(std::path::Path::new))
@@ -101,7 +126,11 @@ pub async fn install_status(state: State<'_, AppState>, rom_id: i64) -> Res<Inst
     }
     let Some(rd) = retrodeck(&state) else {
         return Ok(InstallStatus::Unavailable {
-            reason: "RetroDECK was not found (is the SD card inserted?)".into(),
+            reason: if cfg!(target_os = "android") {
+                NO_LIBRARY.into()
+            } else {
+                "RetroDECK was not found (is the SD card inserted?)".into()
+            },
         });
     };
     let row = lock(&cache).rom(rom_id).map_err(err)?;
@@ -110,7 +139,13 @@ pub async fn install_status(state: State<'_, AppState>, rom_id: i64) -> Res<Inst
     };
     let fs = json["platform_fs_slug"].as_str().unwrap_or_default();
     let slug = json["platform_slug"].as_str().unwrap_or_default();
-    if launcher::systems::folder_for(&rd.roms, fs, slug).is_none() {
+    // On Android the system's folder is made on the first download.
+    let supported = if cfg!(target_os = "android") {
+        launcher::systems::folder_name(fs, slug).is_some()
+    } else {
+        launcher::systems::folder_for(&rd.roms, fs, slug).is_some()
+    };
+    if !supported {
         let name = json["platform_display_name"].as_str().unwrap_or(fs);
         return Ok(InstallStatus::Unavailable {
             reason: format!("RetroDECK doesn't support {name}"),
@@ -140,7 +175,7 @@ enum DownloadEvent {
 /// a restart. Progress arrives as `download` events.
 #[tauri::command]
 pub async fn download_rom(app: AppHandle, state: State<'_, AppState>, rom_id: i64) -> Res<()> {
-    retrodeck(&state).ok_or("RetroDECK was not found")?;
+    retrodeck(&state).ok_or(NO_LIBRARY)?;
     let (_, cache) = session_parts(&state).await?;
     enqueue(&app, &state, &cache, rom_id);
     Ok(())
@@ -208,7 +243,7 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
     let Some(rd) = retrodeck(&st) else {
         return DownloadEvent::Failed {
             rom_id,
-            message: "RetroDECK was not found".into(),
+            message: NO_LIBRARY.into(),
         };
     };
     let slug = lock(&cache)
@@ -232,8 +267,22 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
         for part in parts {
             files.files.extend(client.rom_files(part).await?.files);
         }
-        let folder = launcher::systems::folder_for(&rd.roms, &files.platform_fs_slug, &slug)
-            .ok_or_else(|| launcher::Error::NoSystemFolder(files.platform_fs_slug.clone()))?;
+        let folder = match launcher::systems::folder_for(&rd.roms, &files.platform_fs_slug, &slug) {
+            Some(f) => f,
+            // RetroDECK makes a folder for every system it runs; on Android the ROMs
+            // folder starts empty, so make the system's folder (ES-DE's name).
+            None if cfg!(target_os = "android") => {
+                let f = launcher::systems::folder_name(&files.platform_fs_slug, &slug)
+                    .ok_or_else(|| launcher::Error::NoSystemFolder(slug.clone()))?;
+                std::fs::create_dir_all(rd.roms.join(&f))?;
+                f
+            }
+            None => {
+                return Err(launcher::Error::NoSystemFolder(
+                    files.platform_fs_slug.clone(),
+                ));
+            }
+        };
         let system_dir = rd.roms.join(folder);
         let plan = launcher::plan(&files, &system_dir)?;
         if launcher::install::is_installed(&plan) {
@@ -397,7 +446,7 @@ pub async fn plan_download_all(
     state: State<'_, AppState>,
     rom_ids: Vec<i64>,
 ) -> Res<DownloadAllPlan> {
-    let rd = retrodeck(&state).ok_or("RetroDECK was not found")?;
+    let rd = retrodeck(&state).ok_or(NO_LIBRARY)?;
     let (_, cache) = session_parts(&state).await?;
     let queued: std::collections::HashSet<i64> = lock(&state.downloads).keys().copied().collect();
     let (ids, bytes) = {
@@ -433,7 +482,7 @@ pub async fn download_all(
     state: State<'_, AppState>,
     rom_ids: Vec<i64>,
 ) -> Res<usize> {
-    retrodeck(&state).ok_or("RetroDECK was not found")?;
+    retrodeck(&state).ok_or(NO_LIBRARY)?;
     let (_, cache) = session_parts(&state).await?;
     for &id in &rom_ids {
         enqueue(&app, &state, &cache, id);
@@ -452,7 +501,7 @@ pub struct Storage {
 /// The drive RetroDECK's games are on, and the games Romulus put there, largest first.
 #[tauri::command]
 pub async fn storage(state: State<'_, AppState>) -> Res<Storage> {
-    let rd = retrodeck(&state).ok_or("RetroDECK was not found")?;
+    let rd = retrodeck(&state).ok_or(NO_LIBRARY)?;
     let (_, cache) = session_parts(&state).await?;
     let games = lock(&cache).installed_games().map_err(err)?;
     let (free_bytes, total_bytes) = launcher::install::space(&rd.roms).map_err(err)?;
@@ -507,7 +556,7 @@ type GameEnv = (
 );
 
 fn game_env(state: &AppState, cache: &Mutex<Cache>, inst: &Installed) -> Result<GameEnv, String> {
-    let rd = retrodeck(state).ok_or("RetroDECK was not found")?;
+    let rd = retrodeck(state).ok_or(NO_LIBRARY)?;
     let rd_home = rd
         .roms
         .parent()
@@ -668,6 +717,7 @@ fn save_note(outcome: &sync::Result<sync::Outcome>) -> Option<String> {
 /// Controller input to Romulus is paused while it runs. Events: `game`
 /// {stage: started | ended | failed}.
 #[tauri::command]
+#[cfg_attr(target_os = "android", allow(unreachable_code, unused_variables))]
 pub async fn play_rom(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -678,6 +728,25 @@ pub async fn play_rom(
     let inst = record(&cache, rom_id).ok_or("this game isn't on the device")?;
     if !inst.launch.is_file() {
         return Err("the game's files are missing; download it again".into());
+    }
+    // Android: the emulator the player picks runs the game; Romulus can't tell when it
+    // ends, so there is no save sync or play time.
+    #[cfg(target_os = "android")]
+    {
+        crate::mobile::open_game(&app, &inst.launch)?;
+        if let Err(e) = lock(&cache).mark_played_now(rom_id) {
+            tracing::warn!("could not record last played: {e}");
+        }
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = client.mark_played(rom_id).await {
+                tracing::warn!("could not update last played: {e}");
+            }
+        });
+        return Ok(PlayStart::Started {
+            save: None,
+            warning: None,
+            states: 0,
+        });
     }
     if state.playing.swap(true, Ordering::SeqCst) {
         return Err("a game is already running".into());
@@ -920,7 +989,11 @@ pub async fn save_sync_status(
         return Ok(Some(SaveSyncStatus {
             syncs: false,
             emulator: None,
-            note: Some("Save sync is off (Settings)".into()),
+            note: Some(if cfg!(target_os = "android") {
+                "Saves stay in the emulator on Android (no save sync yet)".into()
+            } else {
+                "Save sync is off (Settings)".into()
+            }),
             synced_at: None,
             pending: false,
             states: None,

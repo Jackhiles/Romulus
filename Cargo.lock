@@ -4225,6 +4225,7 @@ dependencies = [
  "sync",
  "tauri",
  "tauri-build",
+ "tauri-plugin-android-host",
  "tauri-plugin-clipboard-manager",
  "tempfile",
  "thiserror 2.0.21",
@@ -5290,6 +5291,16 @@ dependencies = [
  "serde_json",
  "tauri-utils",
  "walkdir",
+]
+
+[[package]]
+name = "tauri-plugin-android-host"
+version = "0.7.0"
+dependencies = [
+ "serde",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

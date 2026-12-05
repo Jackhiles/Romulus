@@ -6,7 +6,6 @@
 //! looked signed out. Credentials an earlier version put in the keyring are moved to the
 //! file the first time they are read.
 
-use crate::app::APP_ID;
 use romm_api::Credentials;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -21,8 +20,31 @@ pub struct Secrets {
     file: PathBuf,
 }
 
-fn entry(account: &str) -> keyring::Result<keyring::Entry> {
-    keyring::Entry::new(APP_ID, account)
+/// Where version 0.1.0 kept credentials. Android never had a keyring.
+#[cfg(not(target_os = "android"))]
+mod legacy {
+    use crate::app::APP_ID;
+
+    pub fn get(account: &str) -> Option<String> {
+        keyring::Entry::new(APP_ID, account)
+            .and_then(|e| e.get_password())
+            .ok()
+    }
+
+    pub fn delete(account: &str) {
+        if let Ok(e) = keyring::Entry::new(APP_ID, account) {
+            let _ = e.delete_credential();
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+mod legacy {
+    pub fn get(_account: &str) -> Option<String> {
+        None
+    }
+
+    pub fn delete(_account: &str) {}
 }
 
 impl Secrets {
@@ -44,13 +66,11 @@ impl Secrets {
             return Some((c, Store::File));
         }
         // Stored in the keyring by version 0.1.0 (only reachable in Desktop Mode).
-        let json = entry(server).and_then(|e| e.get_password()).ok()?;
+        let json = legacy::get(server)?;
         let c: Credentials = serde_json::from_str(&json).ok()?;
         match self.write_file(server, &json) {
             Ok(()) => {
-                if let Ok(e) = entry(server) {
-                    let _ = e.delete_credential();
-                }
+                legacy::delete(server);
                 tracing::info!("moved RomM credentials from the keyring to the credentials file");
             }
             Err(e) => tracing::warn!("could not move credentials out of the keyring: {e}"),
@@ -59,9 +79,7 @@ impl Secrets {
     }
 
     pub fn clear(&self, server: &str) {
-        if let Ok(e) = entry(server) {
-            let _ = e.delete_credential();
-        }
+        legacy::delete(server);
         let _ = std::fs::remove_file(&self.file);
     }
 

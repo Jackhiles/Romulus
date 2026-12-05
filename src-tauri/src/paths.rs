@@ -4,6 +4,8 @@
 //! - data:    `~/.local/share/romulus/` (library databases, later save backups)
 //! - cache:   `~/.cache/romulus/covers/`
 //! - logs:    `~/.local/state/romulus/logs/`
+//!
+//! On Android the app's private folders are used instead ([`Paths::from_app`]).
 
 use crate::app::APP_ID;
 use std::path::PathBuf;
@@ -29,6 +31,19 @@ impl Paths {
             cache_dir: cache.join(APP_ID),
             log_dir: state.join(APP_ID).join("logs"),
         }
+    }
+
+    /// The app's private folders on Android (`/data/user/0/<id>/...`).
+    #[cfg(target_os = "android")]
+    pub fn from_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Self> {
+        use tauri::Manager;
+        let p = app.path();
+        Ok(Self {
+            config_dir: p.app_config_dir()?,
+            data_dir: p.app_data_dir()?,
+            cache_dir: p.app_cache_dir()?,
+            log_dir: p.app_log_dir()?,
+        })
     }
 
     pub fn config_file(&self) -> PathBuf {

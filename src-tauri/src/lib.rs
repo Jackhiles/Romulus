@@ -4,69 +4,79 @@ mod bios;
 mod commands;
 pub mod config;
 mod games;
+#[cfg(not(target_os = "android"))]
 mod input;
 mod logging;
+mod mobile;
 mod music;
 pub mod paths;
 mod secrets;
 mod state;
+// Steam is desktop only; on Android only its pure helpers are compiled.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 mod steam;
 
 use state::{AppState, lock};
 use tauri::Manager;
 
-pub fn run() {
-    let paths = paths::Paths::from_system();
+/// Keeps the log writer alive for the life of the app.
+static LOG_GUARD: std::sync::OnceLock<tracing_appender::non_blocking::WorkerGuard> =
+    std::sync::OnceLock::new();
+
+/// Folders, settings, logging and the app state.
+fn init(paths: paths::Paths) -> AppState {
     if let Err(e) = paths.create_all() {
         eprintln!("could not create app folders: {e}");
     }
-    let config = config::Config::load(&paths.config_file());
-    let _log_guard = logging::init(&paths.log_dir, &config.log_level);
-    tracing::info!("{} {} starting", app::APP_NAME, app::VERSION);
-    // Remove what the last self-update left behind.
-    updater::cleanup();
-
-    // WebKitGTK's DMA-BUF renderer is much faster (frames stay on the GPU) and is the
-    // default; it shows a blank window on some GPU/driver combinations, so Settings →
-    // Renderer can switch it off, and ROMULUS_RENDERER=compatible (e.g. in Steam's launch
-    // options) always forces the safe path as a way back when nothing is visible.
-    let forced_compat = std::env::var("ROMULUS_RENDERER").is_ok_and(|v| v == "compatible");
-    let fast =
-        !forced_compat && (config.fast_renderer || std::env::var_os("ROMULUS_DMABUF").is_some());
-    tracing::info!(
-        "renderer: {}",
-        if fast { "fast (DMA-BUF)" } else { "compatible" }
-    );
-    // Set or clear explicitly: a copy started by the self-updater may have inherited the
-    // previous copy's value.
-    if fast {
-        // SAFETY: called before any other thread is started.
-        unsafe { std::env::remove_var("WEBKIT_DISABLE_DMABUF_RENDERER") };
-    } else {
-        // SAFETY: called before any other thread is started.
-        unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
+    #[allow(unused_mut)]
+    let mut config = config::Config::load(&paths.config_file());
+    #[cfg(target_os = "android")]
+    mobile::adjust_config(&mut config);
+    if let Some(g) = logging::init(&paths.log_dir, &config.log_level) {
+        let _ = LOG_GUARD.set(g);
     }
-
+    tracing::info!(
+        "{} {} starting on {}",
+        app::APP_NAME,
+        app::VERSION,
+        std::env::consts::OS
+    );
     let state = AppState::new(paths, config);
     state.save_config();
+    state
+}
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_clipboard_manager::init())
-        .manage(state)
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default().plugin(tauri_plugin_clipboard_manager::init());
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.manage(desktop_start());
+    // Android's folders come from Tauri's path API, which needs the running app: the
+    // state is created in `setup` there.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_android_host::init());
+    builder
         .setup(|app| {
             let handle = app.handle().clone();
+            #[cfg(target_os = "android")]
+            app.manage(init(paths::Paths::from_app(&handle)?));
             let st = app.state::<AppState>();
             let (fullscreen, web_gamepad, server) = {
                 let c = lock(&st.config);
                 (c.fullscreen, c.web_gamepad, c.server_url.clone())
             };
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.set_fullscreen(fullscreen);
+            #[cfg(not(target_os = "android"))]
+            {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_fullscreen(fullscreen);
+                }
+                st.input_paused
+                    .store(web_gamepad, std::sync::atomic::Ordering::Relaxed);
+                input::spawn(handle.clone(), st.input_paused.clone());
+                std::thread::spawn(steam::ensure_artwork);
             }
-            st.input_paused
-                .store(web_gamepad, std::sync::atomic::Ordering::Relaxed);
-            input::spawn(handle.clone(), st.input_paused.clone());
-            std::thread::spawn(steam::ensure_artwork);
+            #[cfg(target_os = "android")]
+            let _ = (fullscreen, web_gamepad);
             if let Some(server) = server {
                 // Open the cached library before the UI asks for it.
                 tauri::async_runtime::block_on(async {
@@ -118,6 +128,9 @@ pub fn run() {
             commands::open_keyboard,
             commands::add_to_steam,
             commands::log_ui,
+            mobile::storage_access,
+            mobile::request_storage_access,
+            mobile::set_roms_folder,
             achievements::achievements,
             music::preview_music,
             music::stop_music,
@@ -138,4 +151,34 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Romulus");
+}
+
+/// Desktop start: updater clean-up and the WebKitGTK renderer, before any thread starts.
+#[cfg(not(target_os = "android"))]
+fn desktop_start() -> AppState {
+    let state = init(paths::Paths::from_system());
+    // Remove what the last self-update left behind.
+    updater::cleanup();
+
+    // WebKitGTK's DMA-BUF renderer is much faster (frames stay on the GPU) and is the
+    // default; it shows a blank window on some GPU/driver combinations, so Settings →
+    // Renderer can switch it off, and ROMULUS_RENDERER=compatible (e.g. in Steam's launch
+    // options) always forces the safe path as a way back when nothing is visible.
+    let forced_compat = std::env::var("ROMULUS_RENDERER").is_ok_and(|v| v == "compatible");
+    let fast = !forced_compat
+        && (lock(&state.config).fast_renderer || std::env::var_os("ROMULUS_DMABUF").is_some());
+    tracing::info!(
+        "renderer: {}",
+        if fast { "fast (DMA-BUF)" } else { "compatible" }
+    );
+    // Set or clear explicitly: a copy started by the self-updater may have inherited the
+    // previous copy's value.
+    if fast {
+        // SAFETY: called before any other thread is started.
+        unsafe { std::env::remove_var("WEBKIT_DISABLE_DMABUF_RENDERER") };
+    } else {
+        // SAFETY: called before any other thread is started.
+        unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
+    }
+    state
 }

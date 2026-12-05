@@ -33,6 +33,8 @@ pub struct Status {
     fullscreen: bool,
     in_steam: bool,
     gaming_mode: bool,
+    /// "linux" or "android": the UI hides what doesn't apply.
+    platform: &'static str,
 }
 
 #[tauri::command]
@@ -62,8 +64,9 @@ pub async fn status(state: State<'_, AppState>) -> Res<Status> {
         refreshing: state.refreshing.load(Ordering::Relaxed),
         updatable: updater::updatable().is_ok(),
         fullscreen: lock(&state.config).fullscreen,
-        in_steam: crate::steam::has_shortcut(),
-        gaming_mode: crate::steam::in_gaming_mode(),
+        in_steam: !cfg!(target_os = "android") && crate::steam::has_shortcut(),
+        gaming_mode: !cfg!(target_os = "android") && crate::steam::in_gaming_mode(),
+        platform: std::env::consts::OS,
     })
 }
 
@@ -478,20 +481,42 @@ pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> Res<(
     let r = lock(&state.pending_update)
         .clone()
         .ok_or("no update to install")?;
-    updater::install(&state.http, &r, move |done, total| {
+    let progress = |done: u64, total: Option<u64>| {
         let _ = app.emit(
             "update-progress",
             serde_json::json!({"done": done, "total": total}),
         );
-    })
-    .await
-    .map_err(err)?;
+    };
+    // Android: download (checked against the release's .sha256) and hand the APK to the
+    // system installer, which asks the player and restarts the app.
+    #[cfg(target_os = "android")]
+    {
+        let apk = state.paths.cache_dir.join(updater::ANDROID_ASSET);
+        let apk = updater::install_to(&state.http, &r, &apk, progress)
+            .await
+            .map_err(err)?;
+        if crate::mobile::install_apk(&app, &apk)? {
+            return Err(
+                "allow Romulus to install apps on the settings page that opened, \
+                 then install again"
+                    .into(),
+            );
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    updater::install(&state.http, &r, progress)
+        .await
+        .map_err(err)?;
     Ok(())
 }
 
 /// Start the (new) AppImage or Flatpak and quit this one.
 #[tauri::command]
 pub fn restart_app(app: AppHandle) -> Res<()> {
+    // Android's installer restarts the app itself.
+    if cfg!(target_os = "android") {
+        return Ok(());
+    }
     let flatpak_id = std::env::var("FLATPAK_ID")
         .ok()
         .filter(|_| launcher::env::in_flatpak());
@@ -512,7 +537,7 @@ pub fn restart_app(app: AppHandle) -> Res<()> {
     // Don't hand our open files to the new copy. The AppImage runtime passes its FUSE
     // connection down without close-on-exec; if the new copy inherits it, the old
     // AppImage's mount (and runtime process) stays alive until Steam closes everything.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     {
         use std::os::unix::process::CommandExt;
         // SAFETY: close_range is async-signal-safe and only touches the child's table.
@@ -571,6 +596,7 @@ pub struct SettingsPatch {
 }
 
 #[tauri::command]
+#[cfg_attr(target_os = "android", allow(unused_variables))]
 pub fn update_settings(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -583,6 +609,7 @@ pub fn update_settings(
         }
         if let Some(v) = patch.fullscreen {
             cfg.fullscreen = v;
+            #[cfg(not(target_os = "android"))]
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_fullscreen(v);
             }
@@ -598,7 +625,7 @@ pub fn update_settings(
             state.input_paused.store(v, Ordering::Relaxed);
         }
         if let Some(v) = patch.music {
-            cfg.music = v;
+            cfg.music = v && !cfg!(target_os = "android");
             if !v {
                 crate::music::stop(&state);
             }
@@ -607,11 +634,13 @@ pub fn update_settings(
             cfg.music_volume = v.min(100);
             state.music.set_volume(cfg.music_volume as f32 / 100.0);
         }
+        // Save sync and music are desktop only (see mobile::adjust_config).
+        let desktop = !cfg!(target_os = "android");
         if let Some(v) = patch.save_sync {
-            cfg.save_sync = v;
+            cfg.save_sync = v && desktop;
         }
         if let Some(v) = patch.state_sync {
-            cfg.state_sync = v;
+            cfg.state_sync = v && desktop;
         }
         if let Some(v) = patch.fast_renderer {
             cfg.fast_renderer = v;
@@ -687,6 +716,9 @@ pub fn open_keyboard() {
 /// Add Romulus itself to Steam as one non-Steam shortcut.
 #[tauri::command]
 pub async fn add_to_steam(state: State<'_, AppState>) -> Res<String> {
+    if cfg!(target_os = "android") {
+        return Err("Steam is not on Android".into());
+    }
     let dir = state.paths.data_dir.clone();
     tokio::task::spawn_blocking(move || crate::steam::add_romulus(&dir))
         .await

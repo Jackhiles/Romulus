@@ -8,3 +8,5 @@ node_modules/
 /flatpak-build
 /flatpak-repo
 .flatpak-builder
+/src-tauri/plugins/*/android/.tauri
+Romulus-android.apk*
