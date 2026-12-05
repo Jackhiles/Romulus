@@ -2,7 +2,8 @@ name: Release
 
 # Push a tag like v0.2.0 (matching the version in Cargo.toml) to publish a release, or one
 # like v0.2.0-test1 for a pre-release test build. The app's updater (crates/updater)
-# downloads the AppImage or Flatpak named below (and its .sha256) from the latest non-pre-release.
+# downloads the AppImage, Flatpak or Android APK named below (and its .sha256) from the
+# latest non-pre-release.
 #
 # It can also be started by hand (Actions → Release → Run workflow) with a tag name; the
 # release then creates that tag on the commit it was run from.
@@ -76,4 +77,56 @@ jobs:
             Romulus-x86_64.flatpak.sha256
           generate_release_notes: true
           # Tags with a dash (v0.1.2-test1) are test builds: pre-releases, which the updater ignores.
+          prerelease: ${{ contains(env.TAG, '-') }}
+
+  android:
+    # Built alongside the AppImage; published once the release exists.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - run: npm ci
+        working-directory: ui
+      - name: Build APK
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: tools/android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Romulus-android
+          path: |
+            Romulus-android.apk
+            Romulus-android.apk.sha256
+
+  android-release:
+    needs: [appimage, android]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Romulus-android
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          files: |
+            Romulus-android.apk
+            Romulus-android.apk.sha256
           prerelease: ${{ contains(env.TAG, '-') }}
