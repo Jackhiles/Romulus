@@ -34,6 +34,21 @@ for how it works.
 Romulus updates itself: when a new release is out it shows a message on start, and you
 install it from Settings.
 
+## Android (handhelds like the Retroid Pocket, AYN Odin, Anbernic)
+
+1. Download `Romulus-android.apk` from the
+   [latest release](https://github.com/Jackhiles/Romulus/releases/latest) and install it
+   (Android asks you to allow installing apps from your browser or file manager).
+2. Sign in as on the Deck. Settings → **Storage access** → allow "All files access", so
+   games can go in the shared `ROMs` folder (`ROMs/<system>`, the same layout ES-DE uses,
+   so ES-DE and emulators find them). Settings → **ROMs folder** switches to an SD card.
+3. **Play** opens the game in the emulator you pick (Android's "open with").
+
+Not on Android (yet): save and state sync (they know RetroDECK's emulators, not
+Android's), BIOS downloads, game music, and play time tracking. The app is landscape and
+controller-first; the Android back gesture works like B. Updates install from Settings
+through Android's installer.
+
 ## Controls
 
 | Button | Action |

@@ -201,6 +201,34 @@ Mirrors KlikCore2's `launcher/update.rs`:
 and a `latest.json` manifest. The KlikCore2 approach is simpler and already proven on your
 Deck, so it's the default. We can switch later if signed updates become important.)
 
+## Android
+
+The same app, built as an APK by `tools/android/build.sh` (CI job `android`; the release
+workflow publishes `Romulus-android.apk` and its `.sha256`). `src-tauri/gen/android` is
+generated on every build and not committed; what Romulus adds to Android is in
+`src-tauri/plugins/android-host` (a Tauri plugin with a Kotlin half):
+
+- **Storage**: `MANAGE_EXTERNAL_STORAGE` ("All files access"; `WRITE_EXTERNAL_STORAGE` on
+  Android 10 and older). Games go in `<storage>/ROMs/<ES-DE system folder>`
+  (`src-tauri/src/mobile.rs`); the system folder is made on the first download, as the
+  ROMs folder starts empty. `config.retrodeck_roms` holds a non-default ROMs folder (an
+  SD card).
+- **Playing**: an `ACTION_VIEW` chooser with a `FileProvider` content URI. Romulus can't
+  tell when the emulator exits, so there is no save sync or play time on Android.
+- **Updates**: the updater crate downloads `Romulus-android.apk` (checked against its
+  `.sha256`) into the cache folder and the plugin hands it to the package installer
+  (`REQUEST_INSTALL_PACKAGES`). Android only installs it over the old version when both
+  are signed with the same key: the `ANDROID_KEYSTORE` (base64 .jks),
+  `ANDROID_KEYSTORE_PASS` and `ANDROID_KEY_ALIAS` repository secrets. Without them CI
+  signs with a throwaway key.
+- **Input**: the web view's Gamepad API (no gilrs on Android) and the keyboard; the
+  plugin turns Android's back into the UI's B. The plugin keeps the activity landscape
+  and hides the system bars.
+- **Paths**: Tauri's path API (the app's private folders), so on Android the app state is
+  created in `setup` instead of before the builder.
+- Desktop-only code is behind `cfg(target_os = "android")`: gilrs, the keyring migration,
+  rodio (music), Steam, the WebKitGTK renderer switch and RetroDECK detection.
+
 ## Steam integration
 
 One shortcut for Romulus itself, added from settings ("Add Romulus to Steam"), using the

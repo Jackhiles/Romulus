@@ -39,7 +39,8 @@ the UI build and test on Windows.
 - `crates/romm-api`, `crates/library-cache`, `crates/updater` (later `crates/launcher`,
   `crates/sync`): Rust library crates, no Tauri dependency.
 - `src-tauri/`: Tauri shell (commands, gamepad input, config, secrets, logging, Steam
-  shortcut).
+  shortcut). `src-tauri/plugins/android-host`: the Android bridge (Kotlin); desktop-only
+  code is behind `cfg(target_os = "android")` (see ARCHITECTURE.md, Android).
 - `ui/`: Svelte 5 + TypeScript frontend. `ui/src/lib` has the logic (grid math, input
   routing, API wrappers), `ui/src/screens` one component per screen.
 - `tools/mock-romm/`: fake RomM server (`python3 tools/mock-romm/server.py`) for
