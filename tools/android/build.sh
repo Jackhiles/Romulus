@@ -15,9 +15,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# From src-tauri: `android init` records the CLI's path relative to where it was started,
-# and Gradle runs it again from src-tauri to build the Rust library.
-tauri() { (cd src-tauri && node ../ui/node_modules/@tauri-apps/cli/tauri.js "$@"); }
+# Gradle builds the Rust library by running `node tauri android android-studio-script`
+# in src-tauri (what `android init` records), so a `tauri` script there loads the CLI
+# from ui/. Removed again when the build ends.
+echo "require('../ui/node_modules/@tauri-apps/cli/tauri.js')" > src-tauri/tauri
+trap 'rm -f src-tauri/tauri' EXIT
+tauri() { (cd src-tauri && node tauri "$@"); }
 : "${ANDROID_HOME:?set ANDROID_HOME to the Android SDK}"
 if [ -z "${NDK_HOME:-}" ]; then
   NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"

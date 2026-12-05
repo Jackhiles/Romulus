@@ -10,3 +10,4 @@ node_modules/
 .flatpak-builder
 /src-tauri/plugins/*/android/.tauri
 Romulus-android.apk*
+/src-tauri/tauri
