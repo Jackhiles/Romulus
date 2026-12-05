@@ -24,7 +24,7 @@
 
     <application android:requestLegacyExternalStorage="true">
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="io.github.jackhiles.romulus.host.RomulusFileProvider"
             android:authorities="${applicationId}.romulus.files"
             android:exported="false"
             android:grantUriPermissions="true">
