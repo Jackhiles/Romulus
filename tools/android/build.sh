@@ -40,7 +40,10 @@ else
 fi
 rm -rf "$icons"
 
-tauri android build --ci --apk --target aarch64
+# The UI is built here: the CLI runs beforeBuildCommand from the wrong folder when
+# started in src-tauri.
+npm --prefix ui run build
+tauri android build --ci --apk --target aarch64 --config '{"build":{"beforeBuildCommand":""}}'
 
 unsigned=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)
 [ -n "$unsigned" ] || { echo "no release APK was built"; exit 1; }
