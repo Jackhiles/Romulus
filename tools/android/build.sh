@@ -15,7 +15,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-TAURI=ui/node_modules/.bin/tauri
+# By absolute path: `android init` records how it was started, and Gradle runs that
+# again from src-tauri/gen/android to build the Rust library.
+tauri() { node "$PWD/ui/node_modules/@tauri-apps/cli/tauri.js" "$@"; }
 : "${ANDROID_HOME:?set ANDROID_HOME to the Android SDK}"
 if [ -z "${NDK_HOME:-}" ]; then
   NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
@@ -26,11 +28,11 @@ echo "SDK: $ANDROID_HOME, NDK: $NDK_HOME"
 rustup target add aarch64-linux-android
 
 rm -rf src-tauri/gen/android
-"$TAURI" android init --ci --skip-targets-install
+tauri android init --ci --skip-targets-install
 
 # The app icon in every Android density (`tauri icon` writes them under android/).
 icons=$(mktemp -d)
-"$TAURI" icon src-tauri/icons/icon.png --output "$icons"
+tauri icon src-tauri/icons/icon.png --output "$icons"
 if [ -d "$icons/android" ]; then
   cp -r "$icons"/android/* src-tauri/gen/android/app/src/main/res/
 else
@@ -38,7 +40,7 @@ else
 fi
 rm -rf "$icons"
 
-"$TAURI" android build --ci --apk --target aarch64
+tauri android build --ci --apk --target aarch64
 
 unsigned=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)
 [ -n "$unsigned" ] || { echo "no release APK was built"; exit 1; }
