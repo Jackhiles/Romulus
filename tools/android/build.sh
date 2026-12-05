@@ -15,9 +15,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# By absolute path: `android init` records how it was started, and Gradle runs that
-# again from src-tauri/gen/android to build the Rust library.
-tauri() { node "$PWD/ui/node_modules/@tauri-apps/cli/tauri.js" "$@"; }
+# From src-tauri: `android init` records the CLI's path relative to where it was started,
+# and Gradle runs it again from src-tauri to build the Rust library.
+tauri() { (cd src-tauri && node ../ui/node_modules/@tauri-apps/cli/tauri.js "$@"); }
 : "${ANDROID_HOME:?set ANDROID_HOME to the Android SDK}"
 if [ -z "${NDK_HOME:-}" ]; then
   NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
@@ -32,7 +32,7 @@ tauri android init --ci --skip-targets-install
 
 # The app icon in every Android density (`tauri icon` writes them under android/).
 icons=$(mktemp -d)
-tauri icon src-tauri/icons/icon.png --output "$icons"
+tauri icon icons/icon.png --output "$icons"
 if [ -d "$icons/android" ]; then
   cp -r "$icons"/android/* src-tauri/gen/android/app/src/main/res/
 else
