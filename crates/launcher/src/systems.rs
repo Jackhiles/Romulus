@@ -26,19 +26,27 @@ const ALIASES: &[(&str, &str)] = &[
     ("win3x", "windows3x"),
 ];
 
+/// Folder names a platform may use, preferred first. Only safe single names.
+fn candidates<'a>(fs_slug: &'a str, slug: &'a str) -> impl Iterator<Item = &'a str> {
+    ALIASES
+        .iter()
+        .filter(move |(from, _)| *from == fs_slug || *from == slug)
+        .map(|(_, to)| *to)
+        .chain([fs_slug, slug])
+        .filter(|c| !c.is_empty() && !c.contains(['/', '\\']) && *c != "." && *c != "..")
+}
+
 /// The RetroDECK folder name for a platform, if one exists under `roms`.
 pub fn folder_for(roms: &Path, fs_slug: &str, slug: &str) -> Option<String> {
-    let mut candidates: Vec<&str> = ALIASES
-        .iter()
-        .filter(|(from, _)| *from == fs_slug || *from == slug)
-        .map(|(_, to)| *to)
-        .collect();
-    candidates.push(fs_slug);
-    candidates.push(slug);
-    candidates
-        .into_iter()
-        .find(|c| !c.is_empty() && !c.contains(['/', '\\']) && *c != ".." && roms.join(c).is_dir())
+    candidates(fs_slug, slug)
+        .find(|c| roms.join(c).is_dir())
         .map(str::to_string)
+}
+
+/// The ES-DE folder name for a platform, for making the folder where none exists yet
+/// (Android, where the ROMs folder starts empty).
+pub fn folder_name(fs_slug: &str, slug: &str) -> Option<String> {
+    candidates(fs_slug, slug).next().map(str::to_string)
 }
 
 #[cfg(test)]
@@ -59,5 +67,13 @@ mod tests {
         assert_eq!(folder_for(dir.path(), "psx", "psx").as_deref(), Some("psx"));
         assert_eq!(folder_for(dir.path(), "win", "win"), None);
         assert_eq!(folder_for(dir.path(), "..", ".."), None);
+    }
+
+    #[test]
+    fn folder_name_prefers_es_de_names() {
+        assert_eq!(folder_name("dc", "dc").as_deref(), Some("dreamcast"));
+        assert_eq!(folder_name("snes", "snes").as_deref(), Some("snes"));
+        assert_eq!(folder_name("", "gba").as_deref(), Some("gba"));
+        assert_eq!(folder_name("..", "a/b"), None);
     }
 }

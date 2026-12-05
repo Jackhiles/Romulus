@@ -4,6 +4,9 @@
 //! its media framework. Playback runs on its own thread; [`Player`] only sends it
 //! commands, so the UI never waits on audio.
 
+// Android has no playback (see `run`), so the fade helpers go unused there.
+#![cfg_attr(target_os = "android", allow(dead_code, unused_imports))]
+
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
@@ -58,6 +61,14 @@ pub fn fade(elapsed: Duration, len: Duration, to: f32) -> f32 {
     (elapsed.as_secs_f32() / len.as_secs_f32()).clamp(0.0, 1.0) * to
 }
 
+#[cfg(target_os = "android")]
+fn run(rx: Receiver<Cmd>, _volume: f32) {
+    tracing::info!("game music is not available on Android");
+    // Drain commands until the last Player is dropped.
+    while rx.recv().is_ok() {}
+}
+
+#[cfg(not(target_os = "android"))]
 fn run(rx: Receiver<Cmd>, mut volume: f32) {
     let stream = match rodio::DeviceSinkBuilder::open_default_sink() {
         Ok(s) => s,

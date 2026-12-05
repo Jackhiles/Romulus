@@ -7,4 +7,7 @@ license.workspace = true
 
 [dependencies]
 tracing.workspace = true
+
+# No native audio on Android (it would need AAudio, API 26+); music stays off there.
+[target.'cfg(not(target_os = "android"))'.dependencies]
 rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "vorbis", "flac", "wav"] }

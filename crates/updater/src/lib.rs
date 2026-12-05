@@ -25,6 +25,8 @@ use tokio::io::AsyncWriteExt;
 pub const ASSET_NAME: &str = "Romulus-x86_64.AppImage";
 /// Release asset the Flatpak updates from.
 pub const FLATPAK_ASSET: &str = "Romulus-x86_64.flatpak";
+/// Release asset the Android app updates from.
+pub const ANDROID_ASSET: &str = "Romulus-android.apk";
 /// Smallest plausible AppImage; anything smaller is an error page or a cut-off download.
 const MIN_SIZE: u64 = 1024 * 1024;
 
@@ -107,7 +109,9 @@ pub fn is_flatpak() -> bool {
 
 /// The release asset this copy updates from.
 pub fn asset_name() -> &'static str {
-    if is_flatpak() {
+    if cfg!(target_os = "android") {
+        ANDROID_ASSET
+    } else if is_flatpak() {
         FLATPAK_ASSET
     } else {
         ASSET_NAME
@@ -123,7 +127,8 @@ pub fn is_dev_build() -> bool {
 
 /// Can this copy update itself? `Err` says why not.
 pub fn updatable() -> std::result::Result<(), &'static str> {
-    if is_flatpak() {
+    // Android: the app downloads the APK and hands it to the system installer.
+    if cfg!(target_os = "android") || is_flatpak() {
         Ok(())
     } else if is_dev_build() {
         Err("development build")
