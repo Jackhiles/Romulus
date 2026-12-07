@@ -60,9 +60,6 @@ jobs:
           # (the Vita has no shared memory or dlopen).
           CFLAGS_armv7_sony_vita_newlibeabihf: -I${{ github.workspace }}/vita/shim/include
           LIBSQLITE3_FLAGS: -DSQLITE_OMIT_WAL -DSQLITE_MAX_MMAP_SIZE=0 -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_TEMP_STORE=3
-          # vita-elf-create appends ~4 KB of SCE tables after the code segment and fails
-          # when the data segment starts closer than that; a 64 KB page keeps them apart.
-          RUSTFLAGS: -C link-arg=-Wl,-z,max-page-size=0x10000
         run: cargo vita build vpk --release
       - name: Segment layout
         if: failure()
