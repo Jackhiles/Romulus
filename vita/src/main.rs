@@ -6,6 +6,8 @@ mod backend;
 mod gfx;
 mod input;
 mod platform;
+#[cfg(target_os = "vita")]
+mod shims;
 mod store;
 mod systems;
 

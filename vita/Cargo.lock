@@ -1071,8 +1071,7 @@ dependencies = [
 [[package]]
 name = "ring"
 version = "0.17.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
+source = "git+https://github.com/vita-rust/ring?rev=502a916e86dce91ffa9ad96ef62a6e9fc6f96755#502a916e86dce91ffa9ad96ef62a6e9fc6f96755"
 dependencies = [
  "cc",
  "cfg-if",

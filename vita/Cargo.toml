@@ -54,3 +54,8 @@ vita_make_fself_flags = []
 panic = "unwind"
 lto = true
 opt-level = 2
+
+# ring only builds its ARM assembly for the OSes it knows; vita-rust's branch adds the
+# Vita (same 0.17.14 release, pinned to a reviewed commit).
+[patch.crates-io]
+ring = { git = "https://github.com/vita-rust/ring", rev = "502a916e86dce91ffa9ad96ef62a6e9fc6f96755" }
