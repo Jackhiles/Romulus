@@ -36,6 +36,7 @@ vitasdk-sys = { version = "0.3.3", features = [
     "SceAppMgr_stub",
     "SceAppUtil_stub",
     "SceIofilemgr_stub",
+    "SceLibKernel_stub",
     "SceProcessmgr_stub",
     "ScePower_stub",
     "SceSysmodule_stub",
