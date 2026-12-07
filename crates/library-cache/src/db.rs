@@ -187,6 +187,34 @@ pub enum DiscoverPool {
 
 pub struct Cache {
     conn: Connection,
+    /// Each platform's version/disc groups, worked out from every game's JSON: costly
+    /// for a big platform, so kept until a write changes the platform's games.
+    groups: std::cell::RefCell<HashMap<i64, std::sync::Arc<GroupIndex>>>,
+}
+
+/// A platform's groups, and which group each of its ROMs is in.
+struct GroupIndex {
+    groups: Vec<crate::group::Group>,
+    of: HashMap<i64, usize>,
+}
+
+impl GroupIndex {
+    fn new(groups: Vec<crate::group::Group>) -> Self {
+        let mut of = HashMap::new();
+        for (i, g) in groups.iter().enumerate() {
+            for id in std::iter::once(g.rep)
+                .chain(g.versions.iter().copied())
+                .chain(g.parts.iter().copied())
+            {
+                of.insert(id, i);
+            }
+        }
+        Self { groups, of }
+    }
+
+    fn get(&self, rom_id: i64) -> Option<&crate::group::Group> {
+        self.of.get(&rom_id).map(|&i| &self.groups[i])
+    }
 }
 
 /// "The Legend of Zelda" sorts under L, like RomM's own sort key.
@@ -226,7 +254,10 @@ impl Cache {
             tx.pragma_update(None, "user_version", i + 1)?;
         }
         tx.commit()?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            groups: Default::default(),
+        })
     }
 
     // ---- meta --------------------------------------------------------------------------
@@ -287,6 +318,7 @@ impl Cache {
     }
 
     pub fn upsert_roms(&mut self, roms: &[Rom]) -> Result<()> {
+        self.groups_changed();
         let tx = self.conn.transaction()?;
         {
             // Contentless FTS rows are replaced by deleting with the old values.
@@ -346,6 +378,7 @@ impl Cache {
     /// Remove platforms (and their ROMs) the server no longer lists. Returns how many
     /// were removed.
     pub fn retain_platforms(&mut self, keep: &[i64]) -> Result<usize> {
+        self.groups_changed();
         let keep: HashSet<i64> = keep.iter().copied().collect();
         let gone: Vec<i64> = self
             .ids("SELECT id FROM platforms")?
@@ -390,6 +423,7 @@ impl Cache {
     }
 
     fn delete_roms(&mut self, ids: &[i64]) -> Result<()> {
+        self.groups_changed();
         let tx = self.conn.transaction()?;
         {
             let mut old = tx.prepare_cached("SELECT title, json FROM roms WHERE id = ?1")?;
@@ -474,6 +508,24 @@ impl Cache {
 
     /// A platform's entries grouped into games (see [`crate::group`]).
     pub fn platform_groups(&self, platform_id: i64) -> Result<Vec<crate::group::Group>> {
+        Ok(self.group_index(platform_id)?.groups.clone())
+    }
+
+    /// Forget cached groups after games changed.
+    fn groups_changed(&self) {
+        self.groups.borrow_mut().clear();
+    }
+
+    fn group_index(&self, platform_id: i64) -> Result<std::sync::Arc<GroupIndex>> {
+        if let Some(g) = self.groups.borrow().get(&platform_id) {
+            return Ok(g.clone());
+        }
+        let g = std::sync::Arc::new(GroupIndex::new(self.compute_groups(platform_id)?));
+        self.groups.borrow_mut().insert(platform_id, g.clone());
+        Ok(g)
+    }
+
+    fn compute_groups(&self, platform_id: i64) -> Result<Vec<crate::group::Group>> {
         let mut st = self.conn.prepare_cached(
             "SELECT id, fs_name, json_extract(json, '$.sibling_roms'), json_extract(json, '$.rom_user.is_main_sibling')
              FROM roms WHERE platform_id = ?1",
@@ -503,10 +555,7 @@ impl Cache {
         let Some((row, _)) = self.rom(rom_id)? else {
             return Ok(None);
         };
-        Ok(self
-            .platform_groups(row.platform_id)?
-            .into_iter()
-            .find(|g| g.rep == rom_id || g.versions.contains(&rom_id) || g.parts.contains(&rom_id)))
+        Ok(self.group_index(row.platform_id)?.get(rom_id).cloned())
     }
 
     /// A game's versions (itself included) as list rows, best first.
@@ -526,20 +575,19 @@ impl Cache {
     /// Keep one row per game: representatives get their version count; versions and
     /// disc parts are replaced by (or merged into) their representative.
     fn collapse(&self, rows: Vec<RomRow>) -> Result<Vec<RomRow>> {
-        let mut groups: HashMap<i64, Vec<crate::group::Group>> = HashMap::new();
+        let mut groups: HashMap<i64, std::sync::Arc<GroupIndex>> = HashMap::new();
         let mut seen = HashSet::new();
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             let gs = match groups.get(&row.platform_id) {
-                Some(g) => g,
+                Some(g) => g.clone(),
                 None => {
-                    let g = self.platform_groups(row.platform_id)?;
-                    groups.entry(row.platform_id).or_insert(g)
+                    let g = self.group_index(row.platform_id)?;
+                    groups.insert(row.platform_id, g.clone());
+                    g
                 }
             };
-            let g = gs.iter().find(|g| {
-                g.rep == row.id || g.versions.contains(&row.id) || g.parts.contains(&row.id)
-            });
+            let g = gs.get(row.id);
             let (rep, versions) = g.map_or((row.id, 0), |g| (g.rep, g.versions.len() as u32));
             if !seen.insert(rep) {
                 continue;
@@ -737,6 +785,7 @@ impl Cache {
 
     /// Store this user's data for a ROM (`rom_user`) as RomM returned it after a change.
     pub fn set_rom_user(&self, rom_id: i64, user: &serde_json::Value) -> Result<()> {
+        self.groups_changed();
         self.conn.execute(
             "UPDATE roms SET json = json_set(json, '$.rom_user', json(?2)) WHERE id = ?1",
             params![rom_id, user.to_string()],
@@ -1008,6 +1057,57 @@ pub(crate) mod tests {
             json!({"id": id, "slug": name, "fs_slug": name, "name": name, "rom_count": 0}),
         )
         .unwrap()
+    }
+
+    /// Timing for big libraries: `cargo test -p library-cache --release -- --ignored big_platform --nocapture`.
+    #[test]
+    #[ignore]
+    fn big_platform_timing() {
+        let mut c = Cache::open_in_memory().unwrap();
+        c.upsert_platforms(&[platform(1, "psx")]).unwrap();
+        let roms: Vec<Rom> = (1..=8000)
+            .map(|i| {
+                // Every fourth game has a second version (a sibling).
+                let mut r = rom(i, 1, &format!("Game {}", (i + 1) / 2));
+                if i % 4 < 2 {
+                    let other = if i % 2 == 1 { i + 1 } else { i - 1 };
+                    r.extra
+                        .insert("sibling_roms".into(), json!([{"id": other}]));
+                }
+                r
+            })
+            .collect();
+        c.upsert_roms(&roms).unwrap();
+        let t = std::time::Instant::now();
+        let n = c.roms(1, SortOrder::Title).unwrap().len();
+        eprintln!("roms(): {n} rows in {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        for id in [1, 4000, 7999] {
+            c.group_of(id).unwrap();
+        }
+        eprintln!("group_of() x3: {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        let n = c.search("game 1", 200).unwrap().len();
+        eprintln!("search(): {n} rows in {:?}", t.elapsed());
+    }
+
+    #[test]
+    fn cached_groups_follow_changes() {
+        let mut c = Cache::open_in_memory().unwrap();
+        c.upsert_platforms(&[platform(1, "snes")]).unwrap();
+        c.upsert_roms(&[rom(1, 1, "Zelda (USA)"), rom(2, 1, "Zelda (Europe)")])
+            .unwrap();
+        assert_eq!(c.roms(1, SortOrder::Title).unwrap().len(), 2);
+        // RomM now says they are versions of one game: the list shows one entry.
+        let mut a = rom(1, 1, "Zelda (USA)");
+        a.extra.insert("sibling_roms".into(), json!([{"id": 2}]));
+        let mut b = rom(2, 1, "Zelda (Europe)");
+        b.extra.insert("sibling_roms".into(), json!([{"id": 1}]));
+        c.upsert_roms(&[a, b]).unwrap();
+        assert_eq!(c.roms(1, SortOrder::Title).unwrap().len(), 1);
+        // And a removed version leaves the group.
+        c.retain_roms(&[1]).unwrap();
+        assert_eq!(c.group_of(1).unwrap().map(|g| g.versions), Some(vec![]));
     }
 
     #[test]
