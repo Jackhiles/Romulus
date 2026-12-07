@@ -6,6 +6,8 @@ pub const APP_NAME: &str = "Romulus";
 /// Lowercase id used for folders, the keyring service and log files.
 pub const APP_ID: &str = "romulus";
 /// GitHub `owner/name` that publishes releases for the updater.
+/// The app identifier (tauri.conf.json `identifier`, the Flatpak and Android app id).
+pub const APP_IDENTIFIER: &str = "io.github.jackhiles.romulus";
 pub const RELEASE_REPO: &str = "Jackhiles/Romulus";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

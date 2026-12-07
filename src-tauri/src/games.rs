@@ -62,6 +62,81 @@ fn record(cache: &Mutex<Cache>, rom_id: i64) -> Option<Installed> {
     serde_json::from_str(&json).ok()
 }
 
+/// A RetroDECK folder Romulus can't write to.
+#[derive(Serialize)]
+pub struct ReadOnlyFolder {
+    name: &'static str,
+    path: String,
+    error: String,
+}
+
+/// Folder access problems, for a message on start.
+#[derive(Serialize)]
+pub struct FolderAccess {
+    read_only: Vec<ReadOnlyFolder>,
+    /// Romulus runs as a Flatpak (so the fix is a permission for the sandbox).
+    flatpak: bool,
+    /// Command that gives the Flatpak access to those folders.
+    fix: Option<String>,
+}
+
+/// The `flatpak override` command that lets Romulus write to `paths`.
+pub fn flatpak_fix(app_id: &str, paths: &[std::path::PathBuf]) -> Option<String> {
+    if paths.is_empty() {
+        return None;
+    }
+    let mut dirs: Vec<String> = paths
+        .iter()
+        .map(|p| format!("--filesystem=\"{}\"", p.display()))
+        .collect();
+    dirs.dedup();
+    Some(format!(
+        "flatpak override --user {} {app_id}",
+        dirs.join(" ")
+    ))
+}
+
+/// Which of RetroDECK's folders (ROMs, saves, states, BIOS) Romulus can't write to.
+#[tauri::command]
+pub async fn folder_access(state: State<'_, AppState>) -> Res<FolderAccess> {
+    let Some(rd) = retrodeck(&state) else {
+        return Ok(FolderAccess {
+            read_only: vec![],
+            flatpak: false,
+            fix: None,
+        });
+    };
+    let bad = tokio::task::spawn_blocking(move || rd.unwritable())
+        .await
+        .map_err(err)?;
+    for (name, path, e) in &bad {
+        tracing::warn!(
+            "can't write to RetroDECK's {name} folder {}: {e}",
+            path.display()
+        );
+    }
+    let flatpak = launcher::env::in_flatpak();
+    let fix = if flatpak {
+        let id = std::env::var("FLATPAK_ID").unwrap_or_else(|_| crate::app::APP_IDENTIFIER.into());
+        let paths: Vec<_> = bad.iter().map(|(_, p, _)| p.clone()).collect();
+        flatpak_fix(&id, &paths)
+    } else {
+        None
+    };
+    Ok(FolderAccess {
+        read_only: bad
+            .into_iter()
+            .map(|(name, path, error)| ReadOnlyFolder {
+                name,
+                path: path.to_string_lossy().into_owned(),
+                error,
+            })
+            .collect(),
+        flatpak,
+        fix,
+    })
+}
+
 #[derive(Serialize)]
 pub struct RetroDeckStatus {
     found: bool,
@@ -1249,4 +1324,24 @@ pub async fn restore_backup(state: State<'_, AppState>, rom_id: i64, label: Stri
     sync::local::restore(&game.spec, &dir.join(&label), &dir, &sync::run::stamp()).map_err(err)?;
     tracing::info!("restored save backup {label} for rom {rom_id}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flatpak_fix_quotes_each_folder() {
+        assert_eq!(flatpak_fix("a.b.c", &[]), None);
+        let paths = [
+            std::path::PathBuf::from("/mnt/Games 2/retrodeck/saves"),
+            std::path::PathBuf::from("/mnt/Games 2/retrodeck/saves"),
+            std::path::PathBuf::from("/data/states"),
+        ];
+        assert_eq!(
+            flatpak_fix("a.b.c", &paths).unwrap(),
+            "flatpak override --user --filesystem=\"/mnt/Games 2/retrodeck/saves\" \
+             --filesystem=\"/data/states\" a.b.c"
+        );
+    }
 }

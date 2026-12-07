@@ -20,6 +20,13 @@ export interface Status {
   platform: string
 }
 
+/** RetroDECK folders Romulus can't write to (a Flatpak without access to them). */
+export interface FolderAccess {
+  read_only: { name: string; path: string; error: string }[]
+  flatpak: boolean
+  fix: string | null
+}
+
 /** Android: shared storage access and the ROMs folder (`android: false` elsewhere). */
 export interface StorageInfo {
   android: boolean
@@ -128,6 +135,7 @@ export const api = {
   debugInfo: () => invoke<string>('debug_info'),
   openKeyboard: () => invoke<void>('open_keyboard'),
   addToSteam: () => invoke<string>('add_to_steam'),
+  folderAccess: () => invoke<FolderAccess>('folder_access'),
   storageAccess: () => invoke<StorageInfo>('storage_access'),
   requestStorageAccess: () => invoke<void>('request_storage_access'),
   setRomsFolder: (path: string) => invoke<void>('set_roms_folder', { path }),

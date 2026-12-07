@@ -137,6 +137,7 @@ pub fn run() {
             bios::bios_status,
             bios::download_bios,
             games::retrodeck_status,
+            games::folder_access,
             games::install_status,
             games::installed_ids,
             games::download_rom,

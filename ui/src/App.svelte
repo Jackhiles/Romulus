@@ -61,6 +61,16 @@
       }
       ready = true
 
+      const access = await api.folderAccess().catch(() => null)
+      if (access?.read_only.length) {
+        const names = access.read_only.map((f) => f.name).join(', ')
+        toast(
+          `Romulus can't write to RetroDECK's ${names} folder${access.read_only.length === 1 ? '' : 's'}${access.flatpak ? ' (the Flatpak has no access)' : ''}. See Settings → Folder access.`,
+          'error',
+          10000,
+        )
+      }
+
       const notes = await api.whatsNew().catch(() => null)
       if (notes !== null) toast(`Updated to ${s.version}.`, 'info', 5000)
       if (settings.check_updates && s.updatable) {

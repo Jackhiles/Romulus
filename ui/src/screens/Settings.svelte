@@ -2,7 +2,7 @@
   import { writeText } from '@tauri-apps/plugin-clipboard-manager'
   import { onDestroy } from 'svelte'
   import Footer from '../components/Footer.svelte'
-  import { api, onUpdateProgress, type Release, type Settings, type Status, type StorageInfo } from '../lib/api'
+  import { api, onUpdateProgress, type Release, type FolderAccess, type Settings, type Status, type StorageInfo } from '../lib/api'
   import { ANDROID } from '../lib/app'
   import { ago, size } from '../lib/format'
   import { onAction, setWebGamepad, type Action } from '../lib/input'
@@ -16,6 +16,7 @@
   let status = $state<Status | null>(null)
   let settings = $state<Settings | null>(null)
   let storage = $state<StorageInfo | null>(null)
+  let access = $state<FolderAccess | null>(null)
   let release = $state<Release | null>(null)
   let checking = $state(false)
   let installing = $state<string | null>(null)
@@ -29,7 +30,12 @@
   const SYSTEMS_VIEW_LABEL: Record<string, string> = { carousel: 'Carousel', list: 'List', grid: 'Grid' }
 
   async function load() {
-    ;[status, settings, storage] = await Promise.all([api.status(), api.settings(), api.storageAccess()])
+    ;[status, settings, storage, access] = await Promise.all([
+      api.status(),
+      api.settings(),
+      api.storageAccess(),
+      api.folderAccess().catch(() => null),
+    ])
   }
   load()
 
@@ -117,6 +123,20 @@
     }
   }
 
+  async function copyFix() {
+    if (!access?.read_only.length) return
+    if (!access.fix) {
+      toast(`Check the folder's owner and permissions: ${access.read_only.map((f) => f.path).join(', ')}`, 'error', 10000)
+      return
+    }
+    try {
+      await writeText(access.fix)
+      toast('Command copied. Run it in a terminal, then restart Romulus.', 'info', 8000)
+    } catch (e) {
+      toast(`Could not copy: ${e}`, 'error')
+    }
+  }
+
   async function copyDebug() {
     try {
       await writeText(await api.debugInfo())
@@ -187,6 +207,15 @@
         value: downloadCount() ? `${downloadCount()} running or waiting` : 'None',
         run: () => push({ name: 'downloads' }),
       },
+      ...(access?.read_only.length
+        ? [
+            {
+              label: 'Folder access',
+              value: `Can't write to ${access.read_only.map((f) => f.path).join(', ')} · ${access.fix ? 'copy the fix' : 'show why'}`,
+              run: copyFix,
+            },
+          ]
+        : []),
       { label: 'Storage', value: 'Space used by downloaded games; free some up', run: () => push({ name: 'storage' }) },
       ...android,
       { desktop: true, label: 'BIOS', value: 'Get BIOS files from RomM', run: () => push({ name: 'bios' }) },
