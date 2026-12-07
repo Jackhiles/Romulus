@@ -231,6 +231,11 @@ pub fn remove(inst: &Installed) -> Result<()> {
             }
         }
     }
+    // The `.psvita` file Romulus wrote for a Vita archive (the game stays in Vita3K).
+    #[cfg(feature = "desktop")]
+    if crate::vita::is_archive(&inst.system_dir, &inst.launch) {
+        crate::vita::remove_ticket(&inst.launch)?;
+    }
     // Empty folders left behind, deepest first, up to and including the game folder.
     if inside(&inst.root) && inst.root.is_dir() {
         let mut dirs: Vec<PathBuf> = inst
@@ -401,5 +406,30 @@ mod tests {
             size_bytes: 1,
         };
         assert!(matches!(remove(&inst), Err(Error::BadLayout(_))));
+    }
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn removing_a_vita_archive_removes_its_psvita_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let sys = dir.path().join("psvita");
+        std::fs::create_dir(&sys).unwrap();
+        let game = sys.join("Tearaway (USA).vpk");
+        std::fs::write(&game, b"PK").unwrap();
+        let other = sys.join("Other.psvita");
+        std::fs::write(&other, "PCSE00001").unwrap();
+        let ticket = crate::vita::write_ticket(&game, "PCSA00099").unwrap();
+        let inst = Installed {
+            rom_id: 1,
+            system_dir: sys.clone(),
+            root: game.clone(),
+            launch: game.clone(),
+            files: vec![game.clone()],
+            size_bytes: 2,
+        };
+        remove(&inst).unwrap();
+        assert!(!game.exists());
+        assert!(!ticket.exists());
+        assert!(other.exists());
     }
 }

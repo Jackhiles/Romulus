@@ -18,12 +18,14 @@ sha1 = "0.10"
 md-5 = "0.10"
 fs4 = { version = "1", optional = true }
 futures-util = "0.3"
+# Reading PS Vita archives (.vpk/.zip) for their title ID.
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 
 [features]
 # Starting games as processes, RetroDECK and free-space checks: everything but the PS Vita
 # build, which launches through the system and checks space itself.
 default = ["desktop"]
-desktop = ["dep:fs4", "tokio/process"]
+desktop = ["dep:fs4", "dep:zip", "tokio/process"]
 
 [dev-dependencies]
 tempfile.workspace = true

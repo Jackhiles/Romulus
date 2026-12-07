@@ -5,6 +5,7 @@
 //! - [`plan`]: which files of a ROM to download, where to, and which one to launch.
 //! - [`install`]: downloading (resumable, checked) and removing installs.
 //! - [`play`]: starting a game and timing the session.
+//! - [`vita`]: PS Vita games, which Vita3K installs before RetroDECK can start them.
 //!
 //! Nothing here touches save data: installs only ever create and remove the ROM files
 //! they downloaded, inside the ROM folder.
@@ -18,13 +19,15 @@ pub mod plan;
 pub mod play;
 pub mod retrodeck;
 pub mod systems;
+#[cfg(feature = "desktop")]
+pub mod vita;
 
 #[cfg(feature = "desktop")]
 pub use env::host_command;
 pub use install::{Installed, install, remove};
 pub use plan::{Plan, PlannedFile, plan};
 #[cfg(feature = "desktop")]
-pub use play::{Session, play};
+pub use play::{Session, play, play_vita};
 pub use retrodeck::RetroDeck;
 
 #[derive(Debug, thiserror::Error)]

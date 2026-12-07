@@ -160,5 +160,24 @@ backup.
   (`MK-51035`, `file-prefix`).
 - Vita (Vita3K): games must be installed into Vita3K first and RomM has no
   `save_target` for them; not synced.
+
+## PS Vita (Vita3K, checked 2026-12-07 on a desktop RetroDECK install)
+
+- ES-DE's `psvita` system only takes `.psvita` files: `Vita3K -r %INJECT%=%BASENAME%.psvita`.
+  RetroDECK's `libexec/run_game.sh` replaces `%INJECT%` with the contents of
+  `<rom folder>/<basename>.psvita`, so the file holds the title ID (`PCSE00082`) of a
+  game already installed in Vita3K.
+- Vita3K's `config.yml` is `~/.var/app/net.retrodeck.retrodeck/config/Vita3K/config.yml`;
+  RetroDECK sets `pref-path: <storage_path>/psvita/Vita3K/`, so installed games are
+  `<storage>/psvita/Vita3K/ux0/app/<TITLE_ID>/` and `ux0/user/00/savedata` links to
+  `saves/psvita/vita3k`.
+- Vita3K (v0.2.1) is not on RetroDECK's `PATH`; its start script is
+  `/app/retrodeck/components/vita3k/component_launcher.sh` (prints `log: command not
+  found` when run outside RetroDECK, harmlessly). `Vita3K <archive>` installs a
+  `.vpk`/`.zip` (or folder) and runs it.
+- Romulus: a `.vpk`/`.zip` in `roms/psvita` is installed into Vita3K on its first play
+  (Vita3K started with the archive), then `<game>.psvita` is written next to it and later
+  plays go through RetroDECK. Removing the game removes the archive and the `.psvita`
+  file; the game stays installed in Vita3K. `.pkg` + zRIF is not handled.
 - BIOS: RomM's 23 PS1/PS2 files are all in `bios/` and match RomM's md5; GBA's
   `gba_bios.bin` is missing; Switch and Xbox firmware need their own layouts.

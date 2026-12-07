@@ -38,6 +38,53 @@ pub async fn play(game: &Path) -> Result<Session> {
     run("flatpak", &["run", FLATPAK_ID, &game]).await
 }
 
+/// Vita3K's start script in the RetroDECK Flatpak (sets up its libraries, then runs
+/// Vita3K with the arguments it is given).
+const VITA3K_LAUNCHER: &str = "/app/retrodeck/components/vita3k/component_launcher.sh";
+
+/// Play a PS Vita `.vpk`/`.zip` (see [`crate::vita`]). Once Vita3K has the game (checked
+/// in `ux0` when known, else by the `.psvita` file Romulus wrote after installing it),
+/// RetroDECK starts it from the `.psvita` file. Otherwise the archive goes to Vita3K,
+/// which installs and runs it, and the `.psvita` file is written when it is installed.
+pub async fn play_vita(archive: &Path, ux0: Option<&Path>) -> Result<Session> {
+    let title_id = {
+        let a = archive.to_path_buf();
+        tokio::task::spawn_blocking(move || crate::vita::archive_title_id(&a))
+            .await
+            .map_err(|e| Error::Launch(e.to_string()))??
+    };
+    let installed = || match ux0 {
+        Some(u) => crate::vita::is_installed(u, &title_id),
+        None => crate::vita::ticket_path(archive).is_file(),
+    };
+    if installed() {
+        let ticket = crate::vita::write_ticket(archive, &title_id)?;
+        return play(&ticket).await;
+    }
+    tracing::info!("installing {title_id} into Vita3K");
+    let a = archive.to_string_lossy().into_owned();
+    let session = run(
+        "flatpak",
+        &[
+            "run",
+            &format!("--command={VITA3K_LAUNCHER}"),
+            FLATPAK_ID,
+            &a,
+        ],
+    )
+    .await?;
+    let now_installed = match ux0 {
+        Some(u) => crate::vita::is_installed(u, &title_id),
+        None => !session.failed_to_start(),
+    };
+    if now_installed {
+        crate::vita::write_ticket(archive, &title_id)?;
+    } else {
+        tracing::warn!("{title_id} is not installed in Vita3K after running it");
+    }
+    Ok(session)
+}
+
 /// Run `program args` and time it.
 pub async fn run(program: &str, args: &[&str]) -> Result<Session> {
     let start = OffsetDateTime::now_utc();

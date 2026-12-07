@@ -15,8 +15,8 @@ const SKIP: &[&str] = &["manual", "walkthrough", "soundtrack", "screenshot"];
 /// Launch preference among a game folder's top-level files: playlists and cue sheets
 /// first (they reference the rest), then disc images.
 const LAUNCH_ORDER: &[&str] = &[
-    "m3u", "cue", "gdi", "ccd", "mds", "chd", "rvz", "gcz", "wbfs", "iso", "cso", "pbp", "nsp",
-    "xci", "wua", "rpx",
+    "psvita", "vpk", "m3u", "cue", "gdi", "ccd", "mds", "chd", "rvz", "gcz", "wbfs", "iso", "cso",
+    "pbp", "nsp", "xci", "wua", "rpx",
 ];
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

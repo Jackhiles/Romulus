@@ -907,7 +907,12 @@ pub async fn play_rom(
     let _ = app.emit("game", GameEvent::Started { rom_id });
 
     tauri::async_runtime::spawn(async move {
-        let result = launcher::play(&inst.launch).await;
+        let result = if launcher::vita::is_archive(&inst.system_dir, &inst.launch) {
+            let ux0 = launcher::vita::ux0(&home());
+            launcher::play_vita(&inst.launch, ux0.as_deref()).await
+        } else {
+            launcher::play(&inst.launch).await
+        };
         let st = app.state::<AppState>();
         let web_gamepad = lock(&st.config).web_gamepad;
         st.input_paused.store(web_gamepad, Ordering::Relaxed);
