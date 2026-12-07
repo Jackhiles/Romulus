@@ -8,6 +8,7 @@ mod input;
 mod platform;
 #[cfg(target_os = "vita")]
 mod shims;
+mod sqlite_vfs;
 mod store;
 mod systems;
 
@@ -47,28 +48,7 @@ fn main() {
     }
 }
 
-/// The Vita's file system has no POSIX record locks, so SQLite's default unix VFS
-/// can't lock its database. Only Romulus opens the file, so use the lock-free variant.
-#[cfg(target_os = "vita")]
-fn sqlite_without_locks() {
-    use rusqlite::ffi;
-    // SAFETY: called once at start, before any connection; the VFS is static in SQLite.
-    unsafe {
-        let vfs = ffi::sqlite3_vfs_find(c"unix-none".as_ptr());
-        if vfs.is_null() {
-            tracing::warn!("SQLite has no unix-none VFS");
-        } else {
-            ffi::sqlite3_vfs_register(vfs, 1);
-        }
-    }
-}
-
 fn run(data: std::path::PathBuf) -> Result<(), String> {
-    #[cfg(target_os = "vita")]
-    sqlite_without_locks();
-    let cache = Cache::open(&data.join("library.sqlite")).map_err(|e| e.to_string())?;
-    let cache = Arc::new(Mutex::new(cache));
-
     let sdl = sdl2::init()?;
     let video = sdl.video()?;
     let window = video
@@ -83,6 +63,18 @@ fn run(data: std::path::PathBuf) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     let mut g = gfx::Gfx::new(canvas)?;
+    let mut events = sdl.event_pump()?;
+
+    let opened = vita_sqlite()
+        .and_then(|()| Cache::open(&data.join("library.sqlite")).map_err(|e| e.to_string()));
+    let cache = match opened {
+        Ok(c) => Arc::new(Mutex::new(c)),
+        Err(e) => {
+            tracing::error!("{e}");
+            fatal(&mut g, &mut events, &e);
+            return Ok(());
+        }
+    };
 
     // The Vita's own controls are joystick 0; on a PC, any game controller.
     let js = sdl.joystick()?;
@@ -103,7 +95,6 @@ fn run(data: std::path::PathBuf) -> Result<(), String> {
     let be = backend::start(data, cache.clone(), evt_tx);
     let mut app = app::App::new(cache, be);
     let mut input = input::Input::default();
-    let mut events = sdl.event_pump()?;
     let text_input = video.text_input();
     let mut actions = Vec::new();
 
@@ -160,4 +151,62 @@ fn run(data: std::path::PathBuf) -> Result<(), String> {
     }
     tracing::info!("quitting");
     Ok(())
+}
+
+/// On the Vita, SQLite needs Vita paths and no file locks (see `sqlite_vfs`).
+fn vita_sqlite() -> Result<(), String> {
+    if cfg!(target_os = "vita") {
+        sqlite_vfs::install()
+    } else {
+        Ok(())
+    }
+}
+
+/// Show an error that stops Romulus from starting, until a button is pressed (instead
+/// of closing at once, which looks like a crash).
+fn fatal(g: &mut gfx::Gfx, events: &mut sdl2::EventPump, msg: &str) {
+    use gfx::{Weight, rgb};
+    let lines = g.wrap(msg, 22, Weight::Regular, gfx::W - 160, 6);
+    loop {
+        for e in events.poll_iter() {
+            if matches!(
+                e,
+                Event::Quit { .. }
+                    | Event::KeyDown { .. }
+                    | Event::JoyButtonDown { .. }
+                    | Event::ControllerButtonDown { .. }
+            ) {
+                return;
+            }
+        }
+        g.clear(rgb(0x0b0d12));
+        g.text_center(
+            "Romulus can't start",
+            gfx::W / 2,
+            150,
+            34,
+            Weight::Bold,
+            rgb(0xffffff),
+        );
+        for (i, l) in lines.iter().enumerate() {
+            g.text_center(
+                l,
+                gfx::W / 2,
+                220 + i as i32 * 32,
+                22,
+                Weight::Regular,
+                rgb(0xc8ccd6),
+            );
+        }
+        g.text_center(
+            "Details are in ux0:data/Romulus/romulus.log. Press any button to quit.",
+            gfx::W / 2,
+            470,
+            18,
+            Weight::Regular,
+            rgb(0x8a90a0),
+        );
+        g.present();
+        std::thread::sleep(Duration::from_millis(16));
+    }
 }

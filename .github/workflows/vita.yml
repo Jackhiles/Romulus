@@ -59,7 +59,7 @@ jobs:
           # Bundled SQLite: a header VitaSDK lacks, and no WAL, mmap or extensions
           # (the Vita has no shared memory or dlopen).
           CFLAGS_armv7_sony_vita_newlibeabihf: -I${{ github.workspace }}/vita/shim/include
-          LIBSQLITE3_FLAGS: -DSQLITE_OMIT_WAL -DSQLITE_MAX_MMAP_SIZE=0 -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION
+          LIBSQLITE3_FLAGS: -DSQLITE_OMIT_WAL -DSQLITE_MAX_MMAP_SIZE=0 -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_TEMP_STORE=3
         run: cargo vita build vpk --release
       - name: Collect
         run: |
