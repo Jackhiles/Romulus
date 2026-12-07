@@ -8,9 +8,11 @@
 //! - [`duckstation`]: which memory card file DuckStation uses for a game.
 //! - [`disc`]: GameCube and Wii disc IDs, for Dolphin's save names.
 //! - [`states`]: save state files, synced one by one.
+//! - [`cheevos`]: whether the emulators are signed in to RetroAchievements.
 //!
 //! Saves on the device are never overwritten or removed without a backup first.
 
+pub mod cheevos;
 pub mod disc;
 pub mod duckstation;
 pub mod emulator;
