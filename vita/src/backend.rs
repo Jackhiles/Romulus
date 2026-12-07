@@ -273,13 +273,27 @@ impl Backend {
                 platform: "psvita",
                 client_version: env!("CARGO_PKG_VERSION"),
             };
-            let init = match client.device_auth_init(&info).await {
-                Ok(i) => i,
-                Err(e) => {
-                    let _ = evt.send(Evt::Error(format!("Could not reach RomM: {e}")));
-                    return;
-                }
-            };
+            tracing::info!("pairing: asking {} for a code", client.base());
+            let init =
+                match tokio::time::timeout(Duration::from_secs(30), client.device_auth_init(&info))
+                    .await
+                {
+                    Ok(Ok(i)) => i,
+                    Ok(Err(e)) => {
+                        tracing::warn!("pairing failed: {e:?}");
+                        let _ = evt.send(Evt::Error(format!("Could not reach RomM: {e}")));
+                        return;
+                    }
+                    Err(_) => {
+                        tracing::warn!("pairing: no answer in 30 s");
+                        let _ = evt.send(Evt::Error(
+                            "RomM didn't answer in 30 seconds. Check the address and the Wi-Fi."
+                                .into(),
+                        ));
+                        return;
+                    }
+                };
+            tracing::info!("pairing: got a code");
             let _ = evt.send(Evt::Pairing {
                 code: init.user_code.clone(),
                 url: client.verification_url(&init),

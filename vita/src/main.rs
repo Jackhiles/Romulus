@@ -24,7 +24,8 @@ fn start_logging(data: &std::path::Path) {
     let Ok(file) = std::fs::File::create(data.join("romulus.log")) else {
         return;
     };
-    let level = if cfg!(debug_assertions) {
+    // An empty `debug` file in the data folder turns on detailed logs (network included).
+    let level = if cfg!(debug_assertions) || data.join("debug").exists() {
         tracing::Level::DEBUG
     } else {
         tracing::Level::INFO
