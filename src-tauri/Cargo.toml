@@ -22,7 +22,7 @@ launcher.workspace = true
 sync.workspace = true
 music.workspace = true
 tauri = { version = "2", features = ["protocol-asset"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "process", "io-util"] }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -10,16 +10,20 @@
 //! they downloaded, inside the ROM folder.
 
 pub mod bios;
+#[cfg(feature = "desktop")]
 pub mod env;
 pub mod install;
 pub mod plan;
+#[cfg(feature = "desktop")]
 pub mod play;
 pub mod retrodeck;
 pub mod systems;
 
+#[cfg(feature = "desktop")]
 pub use env::host_command;
 pub use install::{Installed, install, remove};
 pub use plan::{Plan, PlannedFile, plan};
+#[cfg(feature = "desktop")]
 pub use play::{Session, play};
 pub use retrodeck::RetroDeck;
 

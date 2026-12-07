@@ -13,6 +13,7 @@ import argparse
 import json
 import random
 import struct
+import time
 import zlib
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -100,6 +101,23 @@ def build(n_games, seed=1):
             "updated_at": iso(BASE_TIME + timedelta(minutes=rid)),
         })
     return platforms, roms
+
+
+def file_size(file_id):
+    """Mock files are small, whatever the listed game size."""
+    return 1_000_000 + (file_id * 7919) % 3_000_000
+
+
+def detail(r):
+    """`DetailedRomSchema`: the list fields plus the files (one per game here)."""
+    d = dict(r)
+    d["fs_path"] = f"roms/{r['platform_fs_slug']}"
+    d["has_simple_single_file"] = True
+    d["files"] = [{
+        "id": r["id"], "rom_id": r["id"], "file_name": r["fs_name"], "file_path": d["fs_path"],
+        "file_size_bytes": file_size(r["id"]), "is_top_level": True, "category": "game", "sha1_hash": None,
+    }]
+    return d
 
 
 class State:
@@ -191,12 +209,39 @@ class Handler(BaseHTTPRequestHandler):
             limit = int(q.get("limit", ["50"])[0])
             offset = int(q.get("offset", ["0"])[0])
             return self.send_json({"items": items[offset:offset + limit], "total": len(items), "limit": limit, "offset": offset})
+        if path.startswith("/api/roms/") and "/files/content/" in path:
+            return self.send_file(int(path.split("/")[3]))
         if path.startswith("/api/roms/"):
             rid = path.rsplit("/", 1)[-1]
             for r in State.roms:
                 if str(r["id"]) == rid:
-                    return self.send_json(r)
+                    return self.send_json(detail(r))
         self.send_json({"detail": "Not Found"}, 404)
+
+    def send_file(self, file_id):
+        """A ROM file's bytes (made up, a few MB, served slowly), with Range support."""
+        size = file_size(file_id)
+        start = 0
+        rng = self.headers.get("Range", "")
+        if rng.startswith("bytes="):
+            start = min(int(rng[6:].split("-")[0] or 0), size)
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{size - 1}/{size}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Length", str(size - start))
+        self.send_header("Content-Type", "application/octet-stream")
+        self.end_headers()
+        block = bytes((file_id + i) % 251 for i in range(65536))
+        pos = start
+        try:
+            while pos < size:
+                n = min(65536 - pos % 65536, size - pos)
+                self.wfile.write(block[pos % 65536:pos % 65536 + n])
+                pos += n
+                time.sleep(0.02)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
 
 def main():

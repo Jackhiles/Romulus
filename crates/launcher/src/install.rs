@@ -95,8 +95,21 @@ async fn hash_existing(path: &Path, hasher: &mut Sha1) -> std::io::Result<()> {
 }
 
 /// Free and total bytes of the drive holding `dir`.
+#[cfg(feature = "desktop")]
 pub fn space(dir: &Path) -> std::io::Result<(u64, u64)> {
     Ok((fs4::available_space(dir)?, fs4::total_space(dir)?))
+}
+
+/// Free bytes on the drive holding `dir`. Without the desktop feature the caller checks
+/// space itself (the PS Vita asks its own system), so this never refuses.
+fn available(dir: &Path) -> std::io::Result<u64> {
+    #[cfg(feature = "desktop")]
+    return fs4::available_space(dir);
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = dir;
+        Ok(u64::MAX)
+    }
 }
 
 /// Would `need` more bytes fit on a drive with `free` bytes, leaving the margin every
@@ -116,7 +129,7 @@ pub async fn install(
 ) -> Result<Installed> {
     let total = plan.total_bytes;
     let need = remaining(plan);
-    let free = fs4::available_space(system_dir)?;
+    let free = available(system_dir)?;
     if !fits(need, free) {
         return Err(Error::NoSpace {
             need_mb: need.div_ceil(1 << 20),

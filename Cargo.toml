@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["src-tauri", "src-tauri/plugins/android-host", "crates/romm-api", "crates/library-cache", "crates/updater", "crates/launcher", "crates/sync", "crates/music"]
+# The PS Vita app has its own workspace (nightly toolchain, VitaSDK); see vita/README.md.
+exclude = ["vita"]
 
 [workspace.package]
 version = "0.8.0"
@@ -17,7 +19,9 @@ launcher = { path = "crates/launcher" }
 sync = { path = "crates/sync" }
 music = { path = "crates/music" }
 
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "time", "sync"] }
+# Only what the library crates need on every platform (the PS Vita included); crates that
+# start processes or want the multi-threaded runtime add those features themselves.
+tokio = { version = "1", features = ["rt", "macros", "fs", "time", "sync"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "stream", "multipart"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
