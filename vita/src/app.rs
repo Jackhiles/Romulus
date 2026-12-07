@@ -953,7 +953,7 @@ impl App {
             let runner = systems::runner(&slug, &fs_slug);
             let how = match runner {
                 Runner::RetroArch(core) => format!("RetroArch · {core}"),
-                Runner::Adrenaline => "Adrenaline".into(),
+                Runner::Adrenaline => "Adrenaline · ux0:pspemu/ISO".into(),
                 Runner::Vita => "Vita app (VPK)".into(),
                 Runner::Unsupported => "No emulator on the Vita yet".into(),
             };
@@ -991,6 +991,7 @@ impl App {
                 g.rrect(bx, by, bw, 46, 12, rgb(ACCENT));
                 let label = match runner {
                     Runner::RetroArch(_) => "Play",
+                    Runner::Adrenaline => "Open Adrenaline",
                     _ => "How to play",
                 };
                 g.text_center(label, bx + bw / 2, by + 11, 19, Weight::Bold, rgb(TEXT));

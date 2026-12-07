@@ -19,6 +19,8 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 const USER_AGENT: &str = concat!("Romulus-Vita/", env!("CARGO_PKG_VERSION"));
 /// Covers are decoded no taller than this (the Vita's screen is 544 pixels high).
 const COVER_MAX_H: u32 = 400;
+/// Adrenaline's title id (TheOfficialFloW's Adrenaline and its forks).
+const ADRENALINE: &str = "PSPEMUCFW";
 /// Room kept free on the memory card after a download.
 const SPACE_MARGIN: u64 = 64 << 20;
 
@@ -521,9 +523,19 @@ impl Backend {
                     ))),
                 }
             }
-            Runner::Adrenaline => self.emit(Evt::Toast(
-                "It's in ux0:pspemu/ISO: start it from Adrenaline's game list.".into(),
-            )),
+            Runner::Adrenaline => {
+                // Adrenaline lists everything in ux0:pspemu/ISO under Game → Memory
+                // Stick. Starting one game directly needs a helper bubble (later).
+                match platform::launch_uri(&format!("psgm:play?titleid={ADRENALINE}")) {
+                    Ok(()) => {
+                        let _ = lock(&self.cache).mark_played_now(rom);
+                        self.emit(Evt::Launched);
+                    }
+                    Err(e) => self.emit(Evt::Error(format!(
+                        "Could not start Adrenaline: {e}. Is Adrenaline installed?"
+                    ))),
+                }
+            }
             Runner::Vita => self.emit(Evt::Toast(format!(
                 "Install it with VitaShell from {}.",
                 inst.launch.display()
