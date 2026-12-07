@@ -34,6 +34,19 @@ for how it works.
 Romulus updates itself: when a new release is out it shows a message on start, and you
 install it from Settings.
 
+## Other Linux desktops (CachyOS, Arch, Fedora, ...)
+
+The AppImage and the Flatpak both work; RetroDECK must be installed as a Flatpak.
+
+- **AppImage** (no sandbox, simplest): make it executable and run it. On Arch-based
+  systems install `fuse2` first if it doesn't start.
+- **Flatpak**: it can write to your home folder, `/mnt`, `/media` and `/run/media`. If
+  RetroDECK's folders are somewhere else (another drive mounted elsewhere, or a symlink
+  out of your home), Romulus warns on start that it can't write to them, and
+  Settings → **Folder access** copies the command that grants access, e.g.
+  `flatpak override --user --filesystem="/data/retrodeck" io.github.jackhiles.romulus`.
+  Run it, then restart Romulus.
+
 ## Android (handhelds like the Retroid Pocket, AYN Odin, Anbernic)
 
 1. Download `Romulus-android.apk` from the

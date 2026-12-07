@@ -23,6 +23,8 @@ finish-args:
   - --device=all
   - --filesystem=home
   - --filesystem=/run/media
+  # Where Arch-based desktops (CachyOS, EndeavourOS) usually mount extra drives.
+  - --filesystem=/mnt
   - --filesystem=/media
   - --filesystem=~/.var/app/net.retrodeck.retrodeck
   - --filesystem=/var/lib/flatpak/app/net.retrodeck.retrodeck:ro
