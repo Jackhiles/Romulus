@@ -36,7 +36,7 @@
     position: fixed;
     inset: 0;
     z-index: 50;
-    background: rgb(0 0 0 / 0.6);
+    background: var(--scrim);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -73,7 +73,7 @@
     font: inherit;
     font-weight: 600;
     color: var(--text);
-    background: rgb(255 255 255 / 0.08);
+    background: rgb(var(--tint) / 0.08);
     cursor: pointer;
   }
   .yes {

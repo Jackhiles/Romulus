@@ -305,7 +305,7 @@
     font-weight: 600;
   }
   .row.focused.dim {
-    background: rgb(255 255 255 / 0.1);
+    background: rgb(var(--tint) / 0.1);
   }
   .panel {
     flex: 1;
@@ -328,7 +328,7 @@
     height: 100%;
     border-radius: 12px;
     overflow: hidden;
-    background: rgb(255 255 255 / 0.04);
+    background: rgb(var(--tint) / 0.04);
     box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
   }
   .shot img {

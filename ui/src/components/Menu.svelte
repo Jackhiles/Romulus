@@ -82,7 +82,7 @@
     position: fixed;
     inset: 0;
     z-index: 50;
-    background: rgb(0 0 0 / 0.6);
+    background: var(--scrim);
     display: flex;
     align-items: center;
     justify-content: center;

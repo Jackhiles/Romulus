@@ -290,7 +290,7 @@
     justify-content: flex-end;
     gap: 6px;
     background: linear-gradient(155deg, hsl(var(--hue) 38% 24%), hsl(var(--hue) 30% 11%));
-    border: 1px solid rgb(255 255 255 / 0.08);
+    border: 1px solid rgb(var(--tint) / 0.08);
     box-shadow: 0 12px 30px rgb(0 0 0 / 0.45);
     transition:
       transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
@@ -403,7 +403,7 @@
     gap: 4px;
     position: relative;
     background: linear-gradient(150deg, hsl(var(--hue) 35% 22%), hsl(var(--hue) 28% 12%));
-    border: 1px solid rgb(255 255 255 / 0.06);
+    border: 1px solid rgb(var(--tint) / 0.06);
     transition: transform 110ms ease-out;
   }
   .tile::after {
@@ -426,5 +426,19 @@
   }
   .tile.focused {
     transform: scale(1.05);
+  }
+
+  /* Handheld theme: white tiles with a wash of the system's colour. */
+  :global(:root[data-theme='handheld']) .card,
+  :global(:root[data-theme='handheld']) .tile {
+    background: linear-gradient(155deg, #fff 30%, hsl(var(--hue) 75% 92%) 100%);
+    border: 2px solid #fff;
+    box-shadow: 0 10px 26px rgb(30 40 60 / 0.14);
+  }
+  :global(:root[data-theme='handheld']) .card.focused {
+    border-color: hsl(var(--hue) 70% 70%);
+  }
+  :global(:root[data-theme='handheld']) .abbr {
+    color: hsl(var(--hue, 220) 55% 45%);
   }
 </style>

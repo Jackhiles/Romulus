@@ -59,7 +59,7 @@
   .pill {
     padding: 2px 9px;
     border-radius: 999px;
-    border: 1px solid rgb(255 255 255 / 0.16);
+    border: 1px solid rgb(var(--tint) / 0.16);
     font-size: 13px;
   }
   p {

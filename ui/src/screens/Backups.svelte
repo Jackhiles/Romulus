@@ -149,7 +149,7 @@
     font-size: 17px;
   }
   .row.current {
-    background: rgb(255 255 255 / 0.06);
+    background: rgb(var(--tint) / 0.06);
   }
   .row.focused {
     background: var(--accent);

@@ -264,7 +264,7 @@
   h1 {
     margin: 0;
     font-size: 40px;
-    background: linear-gradient(90deg, #ff7a45, #e0457b);
+    background: linear-gradient(90deg, var(--accent), #e0457b);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;

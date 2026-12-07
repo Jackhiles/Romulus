@@ -173,7 +173,7 @@
     align-items: center;
     padding: 8px 12px;
     border-radius: 8px;
-    background: rgb(255 255 255 / 0.04);
+    background: rgb(var(--tint) / 0.04);
   }
   .fname {
     font-size: 15px;

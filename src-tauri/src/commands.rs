@@ -601,10 +601,10 @@ pub struct SettingsPatch {
     reduce_motion: Option<bool>,
 }
 
-/// Looks the UI knows (ui/src/lib/theme.ts).
+/// Looks the UI knows (ui/src/lib/look.svelte.ts).
 pub const THEMES: &[&str] = &["default", "handheld"];
-/// Highlight colours the UI knows (ui/src/lib/theme.ts).
-pub const ACCENTS: &[&str] = &["orange", "blue", "green", "purple", "red", "pink"];
+/// Highlight colours the UI knows (ui/src/app.css); auto is the theme's own.
+pub const ACCENTS: &[&str] = &["auto", "orange", "blue", "green", "purple", "red", "pink"];
 pub const UI_SCALES: &[u16] = &[90, 100, 110, 125, 150];
 
 /// Apply the text/UI size to the window.

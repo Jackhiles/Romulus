@@ -24,7 +24,7 @@ for how it works.
    "Is executable").
 2. Start it, enter your RomM server address and approve the pairing code on your phone
    (or sign in with your username and password).
-3. Settings (☰) → **Add to Steam**. This closes Steam, adds one shortcut (with its library
+3. Settings (☰) → System → **Add to Steam**. This closes Steam, adds one shortcut (with its library
    artwork: capsule, banner, hero, logo and icon) and starts Steam again. Artwork you set
    yourself in Steam is kept; a shortcut added by an older version gets the missing
    images the next time Romulus starts.
@@ -43,7 +43,7 @@ The AppImage and the Flatpak both work; RetroDECK must be installed as a Flatpak
 - **Flatpak**: it can write to your home folder, `/mnt`, `/media` and `/run/media`. If
   RetroDECK's folders are somewhere else (another drive mounted elsewhere, or a symlink
   out of your home), Romulus warns on start that it can't write to them, and
-  Settings → **Folder access** copies the command that grants access, e.g.
+  Settings → Library & account → **Folder access** copies the command that grants access, e.g.
   `flatpak override --user --filesystem="/data/retrodeck" io.github.jackhiles.romulus`.
   Run it, then restart Romulus.
 
@@ -52,9 +52,9 @@ The AppImage and the Flatpak both work; RetroDECK must be installed as a Flatpak
 1. Download `Romulus-android.apk` from the
    [latest release](https://github.com/Jackhiles/Romulus/releases/latest) and install it
    (Android asks you to allow installing apps from your browser or file manager).
-2. Sign in as on the Deck. Settings → **Storage access** → allow "All files access", so
+2. Sign in as on the Deck. Settings → Library & account → **Storage access** → allow "All files access", so
    games can go in the shared `ROMs` folder (`ROMs/<system>`, the same layout ES-DE uses,
-   so ES-DE and emulators find them). Settings → **ROMs folder** switches to an SD card.
+   so ES-DE and emulators find them). Settings → Library & account → **ROMs folder** switches to an SD card.
 3. **Play** opens the game in the emulator you pick (Android's "open with").
 
 Not on Android (yet): save and state sync (they know RetroDECK's emulators, not
@@ -81,6 +81,13 @@ through Android's installer.
 | ☰ (Start, in a collection) | Download every game in it (after checking they fit) |
 | ☰ (Start) | Settings |
 
+## Looks
+
+Settings → Appearance has two themes: **Dark** (the default) and **Handheld**, a bright,
+rounded look in the spirit of handheld console home menus. It also sets the highlight
+colour, the UI size, the clock format, battery and network in the top bar, and **Reduce
+effects** (no screenshot backdrops or animations, for older hardware).
+
 ## Where files go
 
 | What | Where |
@@ -89,7 +96,7 @@ through Android's installer.
 | Library cache | `~/.local/share/romulus/library-*.db` |
 | Covers | `~/.cache/romulus/covers/` (pruned at 1 GB) |
 | Logs | `~/.local/state/romulus/logs/` |
-| Save backups | `~/.local/share/romulus/backups/<game id>/` (every save Romulus replaces; restore from Settings → Save backups); replaced save states in `backups/states/<game id>/` |
+| Save backups | `~/.local/share/romulus/backups/<game id>/` (every save Romulus replaces; restore from Settings → Saves & BIOS → Save backups); replaced save states in `backups/states/<game id>/` |
 | Your own game music | `~/.local/share/romulus/music/` (a file named like the game, e.g. `Katamari Damacy.mp3`) |
 | Credentials | `~/.config/romulus/credentials.json` (readable only by you) |
 

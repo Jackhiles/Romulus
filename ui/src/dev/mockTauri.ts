@@ -37,6 +37,12 @@ const settings = {
   music_volume: 40,
   systems_view: 'carousel',
   games_view: {} as Record<string, string>,
+  theme: 'default',
+  accent: 'auto',
+  ui_scale: 100,
+  clock: 'auto',
+  status_bar: true,
+  reduce_motion: false,
 }
 const sortKey = (t: string) => t.toLowerCase().replace(/^(the|a|an)\s+/, '')
 const row = (r: FixtureRom) => {
@@ -179,6 +185,7 @@ const handlers: Record<string, (a: any) => unknown> = {
     gaming_mode: false,
   }),
   settings: () => settings,
+  system_status: () => ({ battery: 68, charging: false, network: 'wifi' }),
   update_settings: ({ patch }) => Object.assign(settings, patch),
   set_games_view: ({ platform, view }) => (settings.games_view[platform] = view),
   platforms: () => lib.platforms,

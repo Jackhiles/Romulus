@@ -120,7 +120,7 @@
   .bar {
     height: 8px;
     border-radius: 4px;
-    background: rgb(255 255 255 / 0.12);
+    background: rgb(var(--tint) / 0.12);
     overflow: hidden;
   }
   .fill {

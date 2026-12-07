@@ -91,6 +91,23 @@ export interface Settings {
   music_volume: number
   systems_view: SystemsView
   games_view: Record<string, GamesView>
+  theme: Theme
+  accent: Accent
+  ui_scale: number
+  clock: ClockFormat
+  status_bar: boolean
+  reduce_motion: boolean
+}
+
+export type Theme = 'default' | 'handheld'
+export type Accent = 'auto' | 'orange' | 'blue' | 'green' | 'purple' | 'red' | 'pink'
+export type ClockFormat = 'auto' | '12h' | '24h' | 'off'
+
+/** Battery and network for the top bar (empty when unknown). */
+export interface SystemStatus {
+  battery: number | null
+  charging: boolean
+  network: 'wifi' | 'ethernet' | null
 }
 
 export type SystemsView = 'carousel' | 'list' | 'grid'
@@ -139,6 +156,7 @@ export const api = {
   storageAccess: () => invoke<StorageInfo>('storage_access'),
   requestStorageAccess: () => invoke<void>('request_storage_access'),
   setRomsFolder: (path: string) => invoke<void>('set_roms_folder', { path }),
+  systemStatus: () => invoke<SystemStatus>('system_status'),
   quit: () => invoke<void>('quit'),
 }
 

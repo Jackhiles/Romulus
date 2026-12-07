@@ -18,12 +18,15 @@ export type Screen = Saved &
     | { name: 'discover'; pool?: DiscoverPool; ids?: number[] }
     | { name: 'manual'; title: string; path: string }
     | { name: 'storage' }
-    | { name: 'settings' }
+    | { name: 'settings'; page?: SettingsPage }
     | { name: 'bios' }
     | { name: 'downloads' }
     | { name: 'backups' }
     | { name: 'achievements'; romId: number; title: string }
   )
+
+/** Settings sub-pages; none is the main menu. */
+export type SettingsPage = 'library' | 'appearance' | 'sound' | 'saves' | 'system'
 
 export const nav = $state({ stack: [] as Screen[] })
 

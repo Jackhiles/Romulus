@@ -1,17 +1,26 @@
 <script lang="ts">
+  // Settings, laid out like a console menu: a main menu of categories, each opening a
+  // page of uppercase rows with switches, ◀ value ▶ selectors and sliders. Every page is
+  // its own stack entry, so B goes back one page and each page remembers its row.
   import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-  import { onDestroy } from 'svelte'
+  import { onDestroy, tick } from 'svelte'
+  import Backdrop from '../components/Backdrop.svelte'
   import Footer from '../components/Footer.svelte'
+  import Header from '../components/Header.svelte'
   import { api, onUpdateProgress, type Release, type FolderAccess, type Settings, type Status, type StorageInfo } from '../lib/api'
   import { ANDROID } from '../lib/app'
   import { ago, size } from '../lib/format'
   import { onAction, setWebGamepad, type Action } from '../lib/input'
   import { library, refresh } from '../lib/library.svelte'
-  import { push } from '../lib/nav.svelte'
+  import { ACCENTS, CLOCKS, THEMES, UI_SCALES, applyLook, cycle } from '../lib/look.svelte'
+  import { back, push, type Screen, type SettingsPage } from '../lib/nav.svelte'
   import { downloadCount } from '../lib/play.svelte'
   import { toast } from '../lib/toast.svelte'
 
-  let { onsignout }: { onsignout: () => void } = $props()
+  let { entry = $bindable(), onsignout }: { entry: Screen; onsignout: () => void } = $props()
+
+  // svelte-ignore state_referenced_locally
+  const page: SettingsPage | undefined = entry.name === 'settings' ? entry.page : undefined
 
   let status = $state<Status | null>(null)
   let settings = $state<Settings | null>(null)
@@ -21,19 +30,35 @@
   let checking = $state(false)
   let installing = $state<string | null>(null)
   let installed = $state(false)
-  // Start on "Library", the first row that does something.
-  let index = $state(2)
-  let rowsEl: HTMLElement | undefined = $state()
+  // svelte-ignore state_referenced_locally
+  let index = $state(entry.index ?? 0)
+  let listEl: HTMLElement | undefined = $state()
+  let canUp = $state(false)
+  let canDown = $state(false)
 
+  $effect(() => {
+    entry.index = index
+  })
+
+  const TITLES: Record<SettingsPage, string> = {
+    library: 'Library & account',
+    appearance: 'Appearance',
+    sound: 'Sound',
+    saves: 'Saves & BIOS',
+    system: 'System',
+  }
   const LEVELS = ['error', 'warn', 'info', 'debug', 'trace']
-  const SYSTEMS_VIEWS: Settings['systems_view'][] = ['carousel', 'list', 'grid']
-  const SYSTEMS_VIEW_LABEL: Record<string, string> = { carousel: 'Carousel', list: 'List', grid: 'Grid' }
+  const SYSTEMS_VIEWS: { id: Settings['systems_view']; label: string }[] = [
+    { id: 'carousel', label: 'Carousel' },
+    { id: 'list', label: 'List' },
+    { id: 'grid', label: 'Grid' },
+  ]
 
   async function load() {
     ;[status, settings, storage, access] = await Promise.all([
       api.status(),
       api.settings(),
-      api.storageAccess(),
+      api.storageAccess().catch(() => null),
       api.folderAccess().catch(() => null),
     ])
   }
@@ -45,6 +70,18 @@
   }
   document.addEventListener('visibilitychange', onVisible)
   onDestroy(() => document.removeEventListener('visibilitychange', onVisible))
+
+  async function patch(p: Partial<Settings>) {
+    try {
+      await api.updateSettings(p)
+    } catch (e) {
+      toast(String(e), 'error')
+      return
+    }
+    if (p.web_gamepad !== undefined) setWebGamepad(p.web_gamepad)
+    applyLook(p)
+    await load()
+  }
 
   async function allowStorage() {
     try {
@@ -66,12 +103,6 @@
     } catch (e) {
       toast(String(e), 'error')
     }
-  }
-
-  async function patch(p: Partial<Settings>) {
-    await api.updateSettings(p)
-    if (p.web_gamepad !== undefined) setWebGamepad(p.web_gamepad)
-    await load()
   }
 
   async function checkUpdate() {
@@ -146,163 +177,321 @@
     }
   }
 
-  interface Row {
-    label: string
-    value: string
-    run?: () => void
-    cycle?: (dir: 1 | -1) => void
-    /** Steam Deck/desktop only: hidden on Android. */
-    desktop?: true
+  async function changeRenderer(s: Settings) {
+    await patch({ fast_renderer: !s.fast_renderer })
+    toast(
+      s.fast_renderer
+        ? 'Compatible renderer after a restart.'
+        : 'Fast renderer after a restart. If the window stays blank, add ROMULUS_RENDERER=compatible %command% to the Steam launch options.',
+      'info',
+      8000,
+    )
   }
 
-  const rows = $derived.by<Row[]>(() => {
-    if (!status || !settings) return []
-    const s = settings
-    const updateRow: Row = installed
-      ? { label: 'Update', value: 'Restart to finish', run: () => api.restartApp() }
-      : release
-        ? { label: 'Update', value: installing ? `Installing ${installing}` : `Install version ${release.version}`, run: installUpdate }
-        : { label: 'Updates', value: checking ? 'Checking…' : `Version ${status.version} · check now`, run: checkUpdate }
-    if (!status.updatable && !installed && release) updateRow.value = `Version ${release.version} available (updates only work in the AppImage or Flatpak)`
-    const android: Row[] = storage?.android
-      ? [
-          {
-            label: 'Storage access',
-            value: storage.granted ? 'Allowed' : 'Needed to download games · allow',
-            run: storage.granted ? undefined : allowStorage,
-          },
-          {
-            label: 'ROMs folder',
-            value: `${storage.roms ?? ''}${storage.choices.length > 1 ? ' · change' : ''}`,
-            cycle: cycleRomsFolder,
-          },
-        ]
-      : []
-    const all: Row[] = [
-      { label: 'Server', value: status.server_url ?? 'not set' },
+  type Row =
+    /** Opens a page or screen. */
+    | { kind: 'link'; label: string; note?: string; run: () => void }
+    | { kind: 'toggle'; label: string; note?: string; on: boolean; set: (on: boolean) => void }
+    | { kind: 'select'; label: string; note?: string; value: string; cycle: (d: 1 | -1) => void }
+    | { kind: 'slider'; label: string; note?: string; level: number; value: string; cycle: (d: 1 | -1) => void }
+    /** Does something; `value` says what or how it stands. */
+    | { kind: 'action'; label: string; note?: string; value: string; run?: () => void; danger?: boolean }
+    | { kind: 'back'; label: string }
+
+  const sub = (p: SettingsPage) => () => push({ name: 'settings', page: p })
+  const desktop = !ANDROID
+
+  function mainRows(st: Status): Row[] {
+    const rows: Row[] = [
+      { kind: 'link', label: TITLES.library, note: 'Server, sync, downloads and storage', run: sub('library') },
+      { kind: 'link', label: TITLES.appearance, note: 'Theme, colour, size, clock and effects', run: sub('appearance') },
+    ]
+    if (desktop) {
+      rows.push(
+        { kind: 'link', label: TITLES.sound, note: 'Game music', run: sub('sound') },
+        { kind: 'link', label: TITLES.saves, note: 'Save sync, backups and BIOS files', run: sub('saves') },
+      )
+    }
+    rows.push(
+      { kind: 'link', label: TITLES.system, note: 'Updates, controller, Steam and troubleshooting', run: sub('system') },
       {
-        label: 'Account',
-        value: status.signed_in
-          ? `Signed in${s.username ? ` as ${s.username}` : ' (paired device)'}`
-          : 'Not signed in',
-      },
-      {
-        label: 'Library',
-        value: library.refreshing ? library.progress : `${status.rom_count} games · synced ${ago(library.lastSync ?? status.last_sync_at)} · sync now`,
-        run: () => refresh(),
-      },
-      updateRow,
-      { label: 'Check for updates on start', value: s.check_updates ? 'On' : 'Off', cycle: () => patch({ check_updates: !s.check_updates }) },
-      { desktop: true, label: 'Fullscreen', value: s.fullscreen ? 'On' : 'Off', cycle: () => patch({ fullscreen: !s.fullscreen }) },
-      {
-        label: 'Systems screen',
-        value: SYSTEMS_VIEW_LABEL[s.systems_view] ?? 'Carousel',
-        cycle: (d) => {
-          const i = SYSTEMS_VIEWS.indexOf(s.systems_view)
-          patch({ systems_view: SYSTEMS_VIEWS[(i + d + SYSTEMS_VIEWS.length) % SYSTEMS_VIEWS.length] })
+        kind: 'action',
+        label: 'Sign out',
+        note: 'Forget this device’s RomM credentials',
+        value: '',
+        run: async () => {
+          await api.signOut()
+          onsignout()
         },
       },
+      { kind: 'action', label: `Quit ${st.app_name}`, value: '', run: () => api.quit(), danger: true },
+    )
+    return rows
+  }
+
+  function libraryRows(st: Status, s: Settings): Row[] {
+    const rows: Row[] = [
+      { kind: 'action', label: 'Server', value: st.server_url ?? 'Not set' },
       {
+        kind: 'action',
+        label: 'Account',
+        value: st.signed_in ? (s.username ? `Signed in as ${s.username}` : 'Paired device') : 'Not signed in',
+      },
+      {
+        kind: 'action',
+        label: 'Sync library now',
+        note: library.refreshing ? library.progress : `${st.rom_count} games · synced ${ago(library.lastSync ?? st.last_sync_at)}`,
+        value: library.refreshing ? 'Syncing…' : '',
+        run: () => refresh(),
+      },
+      {
+        kind: 'link',
         label: 'Downloads',
-        value: downloadCount() ? `${downloadCount()} running or waiting` : 'None',
+        note: downloadCount() ? `${downloadCount()} running or waiting` : 'None running',
         run: () => push({ name: 'downloads' }),
       },
-      ...(access?.read_only.length
-        ? [
-            {
-              label: 'Folder access',
-              value: `Can't write to ${access.read_only.map((f) => f.path).join(', ')} · ${access.fix ? 'copy the fix' : 'show why'}`,
-              run: copyFix,
-            },
-          ]
-        : []),
-      { label: 'Storage', value: 'Space used by downloaded games; free some up', run: () => push({ name: 'storage' }) },
-      ...android,
-      { desktop: true, label: 'BIOS', value: 'Get BIOS files from RomM', run: () => push({ name: 'bios' }) },
-      { desktop: true, label: 'Save backups', value: 'Saves Romulus replaced; restore one', run: () => push({ name: 'backups' }) },
-      { desktop: true, label: 'Game music', value: s.music ? 'On' : 'Off', cycle: () => patch({ music: !s.music }) },
+      { kind: 'link', label: 'Storage', note: 'Space used by downloaded games; free some up', run: () => push({ name: 'storage' }) },
+    ]
+    if (access?.read_only.length) {
+      rows.push({
+        kind: 'action',
+        label: 'Folder access',
+        note: `Can't write to ${access.read_only.map((f) => f.path).join(', ')}`,
+        value: access.fix ? 'Copy the fix' : 'Show why',
+        run: copyFix,
+      })
+    }
+    if (storage?.android) {
+      rows.push(
+        {
+          kind: 'action',
+          label: 'Storage access',
+          value: storage.granted ? 'Allowed' : 'Allow',
+          note: storage.granted ? undefined : 'Needed to download games',
+          run: storage.granted ? undefined : allowStorage,
+        },
+        storage.choices.length > 1
+          ? { kind: 'select', label: 'ROMs folder', value: storage.roms ?? '', cycle: cycleRomsFolder }
+          : { kind: 'action', label: 'ROMs folder', value: storage.roms ?? '' },
+      )
+    }
+    return rows
+  }
+
+  function appearanceRows(s: Settings): Row[] {
+    const label = <T,>(list: { id: T; label: string }[], id: T) => list.find((x) => x.id === id)?.label ?? String(id)
+    const rows: Row[] = [
       {
-        desktop: true,
+        kind: 'select',
+        label: 'Theme',
+        note: s.theme === 'handheld' ? 'Bright and rounded, like a handheld home menu' : 'Dark, easy on the eyes',
+        value: label(THEMES, s.theme),
+        cycle: (d) => patch({ theme: cycle(THEMES, s.theme, d) }),
+      },
+      {
+        kind: 'select',
+        label: 'Highlight colour',
+        value: label(ACCENTS, s.accent),
+        cycle: (d) => patch({ accent: cycle(ACCENTS, s.accent, d) }),
+      },
+    ]
+    if (desktop) {
+      rows.push({
+        kind: 'select',
+        label: 'UI size',
+        value: `${s.ui_scale}%`,
+        cycle: (d) => {
+          const i = Math.max(0, UI_SCALES.indexOf(s.ui_scale))
+          patch({ ui_scale: UI_SCALES[Math.min(UI_SCALES.length - 1, Math.max(0, i + d))] })
+        },
+      })
+    }
+    rows.push(
+      {
+        kind: 'select',
+        label: 'Systems screen',
+        value: label(SYSTEMS_VIEWS, s.systems_view),
+        cycle: (d) => patch({ systems_view: cycle(SYSTEMS_VIEWS, s.systems_view, d) }),
+      },
+      { kind: 'select', label: 'Clock', value: label(CLOCKS, s.clock), cycle: (d) => patch({ clock: cycle(CLOCKS, s.clock, d) }) },
+    )
+    if (desktop) {
+      rows.push({
+        kind: 'toggle',
+        label: 'Battery and network',
+        note: 'In the top bar',
+        on: s.status_bar,
+        set: (on) => patch({ status_bar: on }),
+      })
+    }
+    rows.push({
+      kind: 'toggle',
+      label: 'Reduce effects',
+      note: 'No screenshot backdrops or animations',
+      on: s.reduce_motion,
+      set: (on) => patch({ reduce_motion: on }),
+    })
+    if (desktop) {
+      rows.push({ kind: 'toggle', label: 'Fullscreen', on: s.fullscreen, set: (on) => patch({ fullscreen: on }) })
+    }
+    return rows
+  }
+
+  function soundRows(s: Settings): Row[] {
+    return [
+      { kind: 'toggle', label: 'Game music', note: 'Plays a game’s soundtrack on its page, when RomM has one', on: s.music, set: (on) => patch({ music: on }) },
+      {
+        kind: 'slider',
         label: 'Music volume',
+        level: s.music_volume / 100,
         value: `${s.music_volume}%`,
         cycle: (d) => patch({ music_volume: Math.min(100, Math.max(0, s.music_volume + d * 10)) }),
       },
-      {
-        desktop: true,
-        label: 'Save sync',
-        value: s.save_sync ? 'On · before and after playing' : 'Off',
-        cycle: () => patch({ save_sync: !s.save_sync }),
-      },
-      {
-        desktop: true,
-        label: 'Save state sync',
-        value: s.state_sync ? 'On · same emulator only' : 'Off',
-        cycle: () => patch({ state_sync: !s.state_sync }),
-      },
-      {
-        desktop: true,
-        label: 'Renderer',
-        value: s.fast_renderer ? 'Fast' : 'Compatible (slower)',
-        cycle: async () => {
-          await patch({ fast_renderer: !s.fast_renderer })
-          toast(
-            s.fast_renderer
-              ? 'Compatible renderer after a restart.'
-              : 'Fast renderer after a restart. If the window stays blank, add ROMULUS_RENDERER=compatible %command% to the Steam launch options.',
-            'info',
-            8000,
-          )
+    ]
+  }
+
+  function savesRows(s: Settings): Row[] {
+    return [
+      { kind: 'toggle', label: 'Save sync', note: 'Before and after playing', on: s.save_sync, set: (on) => patch({ save_sync: on }) },
+      { kind: 'toggle', label: 'Save state sync', note: 'Same emulator only', on: s.state_sync, set: (on) => patch({ state_sync: on }) },
+      { kind: 'link', label: 'Save backups', note: 'Saves Romulus replaced; restore one', run: () => push({ name: 'backups' }) },
+      { kind: 'link', label: 'BIOS files', note: 'Get BIOS files from RomM', run: () => push({ name: 'bios' }) },
+    ]
+  }
+
+  function systemRows(st: Status, s: Settings): Row[] {
+    const update: Row = installed
+      ? { kind: 'action', label: 'Update', value: 'Restart to finish', run: () => api.restartApp() }
+      : release
+        ? {
+            kind: 'action',
+            label: 'Update',
+            note: st.updatable || ANDROID ? undefined : 'Updates only work in the AppImage or Flatpak',
+            value: installing ? `Installing ${installing}` : `Install ${release.version}`,
+            run: installUpdate,
+          }
+        : { kind: 'action', label: 'Check for updates', note: `Version ${st.version}`, value: checking ? 'Checking…' : '', run: checkUpdate }
+    const rows: Row[] = [
+      update,
+      { kind: 'toggle', label: 'Check for updates on start', on: s.check_updates, set: (on) => patch({ check_updates: on }) },
+    ]
+    if (desktop) {
+      rows.push(
+        {
+          kind: 'select',
+          label: 'Controller input',
+          note: s.web_gamepad ? 'Fallback for controllers the native input misses' : 'Recommended',
+          value: s.web_gamepad ? 'Browser' : 'Native',
+          cycle: () => patch({ web_gamepad: !s.web_gamepad }),
         },
-      },
+        {
+          kind: 'select',
+          label: 'Renderer',
+          note: 'Applies after a restart',
+          value: s.fast_renderer ? 'Fast' : 'Compatible',
+          cycle: () => changeRenderer(s),
+        },
+        {
+          kind: 'action',
+          label: 'Add to Steam',
+          note: st.in_steam ? undefined : st.gaming_mode ? 'Do this once from Desktop Mode' : 'One shortcut for Romulus; restarts Steam',
+          value: st.in_steam ? 'Done' : '',
+          run: addToSteam,
+        },
+      )
+    }
+    rows.push(
       {
-        desktop: true,
-        label: 'Controller input',
-        value: s.web_gamepad ? 'Browser Gamepad API (fallback)' : 'Native (recommended)',
-        cycle: () => patch({ web_gamepad: !s.web_gamepad }),
-      },
-      {
+        kind: 'select',
         label: 'Log level',
         value: s.log_level,
         cycle: (d) => patch({ log_level: LEVELS[(LEVELS.indexOf(s.log_level) + d + LEVELS.length) % LEVELS.length] }),
       },
-      {
-        desktop: true,
-        label: 'Add to Steam',
-        value: status.in_steam
-          ? 'Already in your Steam library'
-          : status.gaming_mode
-            ? 'Do this once from Desktop Mode'
-            : 'Add one shortcut for Romulus (restarts Steam)',
-        run: addToSteam,
-      },
-      { label: 'Copy debug info', value: 'Versions, paths and recent log lines', run: copyDebug },
-      { label: 'Sign out', value: 'Forget this device’s RomM credentials', run: async () => { await api.signOut(); onsignout() } },
-      { label: `Quit ${status.app_name}`, value: '', run: () => api.quit() },
-    ]
-    return storage?.android ? all.filter((r) => !r.desktop) : all
+      { kind: 'action', label: 'Copy debug info', note: 'Versions, paths and recent log lines', value: '', run: copyDebug },
+    )
+    return rows
+  }
+
+  const rows = $derived.by<Row[]>(() => {
+    if (!status || !settings) return []
+    let rows: Row[]
+    switch (page) {
+      case 'library':
+        rows = libraryRows(status, settings)
+        break
+      case 'appearance':
+        rows = appearanceRows(settings)
+        break
+      case 'sound':
+        rows = soundRows(settings)
+        break
+      case 'saves':
+        rows = savesRows(settings)
+        break
+      case 'system':
+        rows = systemRows(status, settings)
+        break
+      default:
+        return mainRows(status)
+    }
+    return [...rows, { kind: 'back', label: 'Back' }]
   })
 
+  const title = $derived(page ? TITLES[page] : 'Main menu')
+
+  function updateArrows() {
+    if (!listEl) return
+    canUp = listEl.scrollTop > 2
+    canDown = listEl.scrollTop + listEl.clientHeight < listEl.scrollHeight - 2
+  }
+
   $effect(() => {
-    const el = rowsEl?.children[index] as HTMLElement | undefined
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    const el = listEl?.children[index] as HTMLElement | undefined
+    void rows.length
+    el?.scrollIntoView({ block: 'nearest' })
+    tick().then(updateArrows)
   })
+
+  function activate(r: Row | undefined) {
+    if (!r) return
+    switch (r.kind) {
+      case 'link':
+        r.run()
+        break
+      case 'toggle':
+        r.set(!r.on)
+        break
+      case 'select':
+      case 'slider':
+        r.cycle(1)
+        break
+      case 'action':
+        r.run?.()
+        break
+      case 'back':
+        back()
+        break
+    }
+  }
 
   const off = onAction(({ action }) => {
     const r = rows[index]
     switch (action) {
       case 'up':
-        index = Math.max(index - 1, 0)
+        index = (index - 1 + rows.length) % Math.max(rows.length, 1)
         return true
       case 'down':
-        index = Math.min(index + 1, rows.length - 1)
+        index = (index + 1) % Math.max(rows.length, 1)
         return true
       case 'left':
-      case 'right':
-        r?.cycle?.(action === 'right' ? 1 : -1)
+      case 'right': {
+        const d = action === 'right' ? 1 : -1
+        if (r?.kind === 'select' || r?.kind === 'slider') r.cycle(d)
+        else if (r?.kind === 'toggle') r.set(d === 1)
         return true
+      }
       case 'a':
-        if (r?.run) r.run()
-        else r?.cycle?.(1)
+        activate(r)
         return true
       case 'start':
         return true
@@ -314,81 +503,291 @@
   const hints = $derived.by<[Action, string][]>(() => {
     const r = rows[index]
     const h: [Action, string][] = []
-    if (r?.run) h.push(['a', 'Select'])
-    if (r?.cycle) h.push(['a', 'Change'])
+    if (r?.kind === 'select' || r?.kind === 'slider') h.push(['left', 'Choose'])
+    if (r?.kind === 'toggle') h.push(['a', 'Toggle'])
+    else if (r?.kind === 'link' || r?.kind === 'back' || (r?.kind === 'action' && r.run)) h.push(['a', 'Select'])
+    else if (r?.kind === 'select' || r?.kind === 'slider') h.push(['a', 'Next'])
     h.push(['b', 'Back'])
     return h
   })
 </script>
 
-<header><h1>Settings</h1></header>
-<main bind:this={rowsEl}>
-  {#each rows as row, i (row.label)}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div
-      class="row"
-      class:focused={i === index}
-      class:action={!!row.run || !!row.cycle}
-      role="button"
-      tabindex="-1"
-      onclick={() => {
-        index = i
-        if (row.run) row.run()
-        else row.cycle?.(1)
-      }}
-    >
-      <span class="label">{row.label}</span>
-      <span class="value">{#if row.cycle}‹ {row.value} ›{:else}{row.value}{/if}</span>
+<Backdrop hue={220} />
+<Header title="Settings" />
+<main>
+  <section class="panel">
+    <div class="head">
+      <span class="arrow" class:show={canUp}>▲</span>
+      <h2>{title}</h2>
+      <span class="arrow" class:show={canDown}>▼</span>
     </div>
-  {/each}
+    <div class="list" bind:this={listEl} onscroll={updateArrows}>
+      {#each rows as row, i (row.label)}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div
+          class="row {row.kind}"
+          class:focused={i === index}
+          class:danger={row.kind === 'action' && row.danger}
+          class:inert={row.kind === 'action' && !row.run}
+          role="button"
+          tabindex="-1"
+          onclick={() => {
+            index = i
+            activate(row)
+          }}
+        >
+          {#if row.kind === 'back'}
+            <span class="label">{row.label}</span>
+          {:else}
+            <span class="text">
+              <span class="label">{row.label}</span>
+              {#if row.note}<span class="note">{row.note}</span>{/if}
+            </span>
+            {#if row.kind === 'link'}
+              <span class="chev">›</span>
+            {:else if row.kind === 'toggle'}
+              <span class="switch" class:on={row.on}><span class="knob"></span></span>
+            {:else if row.kind === 'select'}
+              <span class="select"><span class="tri">◀</span><span class="v">{row.value}</span><span class="tri">▶</span></span>
+            {:else if row.kind === 'slider'}
+              <span class="slider">
+                <span class="track"><span class="fill" style:transform="scaleX({row.level})"></span></span>
+                <span class="v">{row.value}</span>
+              </span>
+            {:else if row.value}
+              <span class="value">{row.value}</span>
+            {/if}
+          {/if}
+        </div>
+      {/each}
+    </div>
+  </section>
 </main>
 <Footer {hints} />
 
 <style>
-  header {
-    padding: 22px 32px 8px;
-  }
-  h1 {
-    margin: 0;
-    font-size: 28px;
-  }
   main {
+    position: relative;
+    z-index: 1;
     flex: 1;
     min-height: 0;
-    overflow: hidden;
-    padding: 8px 32px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 4px 32px 8px;
+  }
+  .panel {
+    width: min(940px, 100%);
+    max-height: 100%;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: calc(var(--radius) + 6px);
+    box-shadow: 0 18px 50px rgb(0 0 0 / 0.35);
+    overflow: hidden;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    padding: 20px 24px 14px;
+    border-bottom: 1px solid rgb(var(--tint) / 0.08);
+  }
+  h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-align: center;
+  }
+  .arrow {
+    color: var(--accent);
+    font-size: 14px;
+    opacity: 0;
+    transition: opacity 150ms;
+  }
+  .arrow.show {
+    opacity: 1;
+  }
+  .list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+    padding: 6px 0;
   }
   .row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 24px;
-    padding: 14px 18px;
-    border-radius: 10px;
-    background: var(--surface);
-    flex: none;
+    min-height: 58px;
+    padding: 8px 28px;
+    border-bottom: 1px solid rgb(var(--tint) / 0.05);
+    cursor: pointer;
   }
-  .row.focused {
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 2px var(--accent);
+  .row:last-child {
+    border-bottom: 0;
+  }
+  .text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
   }
   .label {
-    font-size: 17px;
-    font-weight: 600;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     white-space: nowrap;
-  }
-  .value {
-    color: var(--muted);
-    font-size: 15px;
-    text-align: right;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
-  .row:not(.action) .label {
+  .note {
+    font-size: 13px;
     color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row.inert .label {
+    color: var(--text-2);
+  }
+  .row.danger .label {
+    color: var(--danger);
+  }
+  .value,
+  .v {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 440px;
+  }
+  .value {
+    text-transform: none;
+    color: var(--muted);
+  }
+  .chev {
+    font-size: 28px;
+    line-height: 1;
+    color: var(--muted);
+  }
+  .select {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: none;
+  }
+  .tri {
+    font-size: 12px;
+    color: var(--accent);
+  }
+  .switch {
+    position: relative;
+    flex: none;
+    width: 52px;
+    height: 28px;
+    border-radius: 14px;
+    background: rgb(var(--tint) / 0.16);
+    transition: background-color 150ms;
+  }
+  .switch.on {
+    background: var(--accent);
+  }
+  .knob {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+    transition: transform 150ms ease-out;
+  }
+  .switch.on .knob {
+    transform: translateX(24px);
+  }
+  .slider {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex: none;
+  }
+  .track {
+    width: 220px;
+    height: 8px;
+    border-radius: 4px;
+    background: rgb(var(--tint) / 0.16);
+    overflow: hidden;
+  }
+  .fill {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transform-origin: left;
+    transition: transform 150ms ease-out;
+  }
+  .slider .v {
+    width: 52px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .row.back {
+    justify-content: center;
+  }
+  .row.back .label {
+    letter-spacing: 0.14em;
+  }
+
+  /* Focus: a solid bar in the highlight colour; everything on it turns white. */
+  .row.focused {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .row.focused .label,
+  .row.focused .note,
+  .row.focused .value,
+  .row.focused .v,
+  .row.focused .chev,
+  .row.focused .tri {
+    color: var(--on-accent);
+  }
+  .row.focused .note {
+    opacity: 0.85;
+  }
+  .row.focused .switch {
+    background: rgb(0 0 0 / 0.22);
+  }
+  .row.focused .switch.on {
+    background: rgb(255 255 255 / 0.4);
+  }
+  .row.focused .track {
+    background: rgb(0 0 0 / 0.22);
+  }
+  .row.focused .fill {
+    background: #fff;
+  }
+
+  :global(:root[data-theme='handheld']) .panel {
+    box-shadow:
+      0 10px 30px rgb(30 40 60 / 0.12),
+      inset 0 1px 0 #fff;
+  }
+  :global(:root[data-theme='handheld']) .row.focused {
+    margin: 0 10px;
+    padding: 8px 18px;
+    border-radius: 14px;
+    box-shadow: 0 4px 14px rgb(var(--accent-rgb) / 0.35);
   }
 </style>

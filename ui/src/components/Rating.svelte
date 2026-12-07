@@ -17,7 +17,7 @@
     line-height: 1;
   }
   .empty {
-    color: rgb(255 255 255 / 0.18);
+    color: rgb(var(--tint) / 0.18);
   }
   .full {
     position: absolute;

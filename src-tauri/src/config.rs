@@ -41,7 +41,7 @@ pub struct Config {
     pub systems_view: String,
     /// Look: "default" (dark) or "handheld" (light, rounded, 3DS/Wii U style).
     pub theme: String,
-    /// Highlight colour: orange, blue, green, purple, red or pink.
+    /// Highlight colour: auto (the theme's), orange, blue, green, purple, red or pink.
     pub accent: String,
     /// Size of everything on screen, in percent (100, 110, 125, 150).
     pub ui_scale: u16,
@@ -76,7 +76,7 @@ impl Default for Config {
             retrodeck_roms: None,
             systems_view: "carousel".into(),
             theme: "default".into(),
-            accent: "orange".into(),
+            accent: "auto".into(),
             ui_scale: 100,
             clock: "auto".into(),
             status_bar: true,

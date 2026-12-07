@@ -165,7 +165,7 @@
   .bar {
     height: 14px;
     border-radius: 7px;
-    background: rgb(255 255 255 / 0.1);
+    background: rgb(var(--tint) / 0.1);
     overflow: hidden;
     display: flex;
   }
@@ -175,10 +175,10 @@
   }
   .seg.other,
   .dot.other {
-    background: rgb(255 255 255 / 0.35);
+    background: rgb(var(--tint) / 0.35);
   }
   .dot.free {
-    background: rgb(255 255 255 / 0.1);
+    background: rgb(var(--tint) / 0.1);
   }
   .legend,
   .systems {

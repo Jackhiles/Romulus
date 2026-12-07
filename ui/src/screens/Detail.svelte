@@ -455,7 +455,7 @@
     cursor: pointer;
   }
   .play.disabled {
-    background: rgb(255 255 255 / 0.12);
+    background: rgb(var(--tint) / 0.12);
     box-shadow: none;
     color: var(--muted);
   }
@@ -502,7 +502,7 @@
     font-size: 13px;
     padding: 2px 10px;
     border-radius: 999px;
-    background: rgb(255 255 255 / 0.1);
+    background: rgb(var(--tint) / 0.1);
     color: var(--text-2);
   }
   .progress {
@@ -517,7 +517,7 @@
   .bar {
     height: 10px;
     border-radius: 5px;
-    background: rgb(255 255 255 / 0.12);
+    background: rgb(var(--tint) / 0.12);
     overflow: hidden;
   }
   .fill {
@@ -534,7 +534,7 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: rgb(255 255 255 / 0.25);
+    background: rgb(var(--tint) / 0.25);
   }
   .dots .on {
     background: var(--accent);

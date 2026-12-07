@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { mount } from 'svelte'
+import '@fontsource-variable/nunito/wght.css'
 import './app.css'
 import App from './App.svelte'
 import { startInput } from './lib/input'

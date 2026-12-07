@@ -1,19 +1,76 @@
 :root {
   --bg: #0b0d12;
+  --bg-rgb: 11 13 18;
   --surface: #161921;
   --surface-2: #20242f;
   --text: #f1f3f7;
   --text-2: #c3c8d3;
   --muted: #8a91a0;
   --accent: #ff7a45;
+  --accent-rgb: 255 122 69;
+  --on-accent: #fff;
   --danger: #ef5350;
   --ok: #4caf7d;
   --radius: 10px;
+  /* Light overlays on surfaces: white on the dark theme, ink on the light one. */
+  --tint: 255 255 255;
+  /* Panels floating over the screen (menus, dialogs, settings). */
+  --panel: #13161d;
+  --panel-border: rgb(255 255 255 / 0.08);
+  --scrim: rgb(0 0 0 / 0.6);
+  /* System colour glow behind screens (lightness of the two gradients). */
+  --glow-1: 18%;
+  --glow-2: 10%;
+  --font: 'Inter', 'Noto Sans', system-ui, sans-serif;
+  --font-display: var(--font);
   color-scheme: dark;
-  font-family: 'Inter', 'Noto Sans', system-ui, sans-serif;
+  font-family: var(--font);
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Highlight colours (Settings → Appearance). "auto" keeps the theme's own. */
+:root[data-accent='orange'] { --accent: #ff7a45; --accent-rgb: 255 122 69; }
+:root[data-accent='blue'] { --accent: #3d8bfd; --accent-rgb: 61 139 253; }
+:root[data-accent='green'] { --accent: #2fb67a; --accent-rgb: 47 182 122; }
+:root[data-accent='purple'] { --accent: #9b6bff; --accent-rgb: 155 107 255; }
+:root[data-accent='red'] { --accent: #e5484d; --accent-rgb: 229 72 77; }
+:root[data-accent='pink'] { --accent: #f2559b; --accent-rgb: 242 85 155; }
+
+/* Handheld: a bright, rounded look in the spirit of handheld console home menus.
+   Light dotted backdrop, white cards, soft shadows and a rounded typeface. */
+:root[data-theme='handheld'] {
+  --bg: #e8eaf0;
+  --bg-rgb: 232 234 240;
+  --surface: #ffffff;
+  --surface-2: #f1f3f8;
+  --text: #23262e;
+  --text-2: #464b57;
+  --muted: #7a8090;
+  --accent: #1d9bd7;
+  --accent-rgb: 29 155 215;
+  --danger: #e0483e;
+  --ok: #2fa86a;
+  --radius: 18px;
+  --tint: 30 40 60;
+  --panel: rgb(250 251 253 / 0.97);
+  --panel-border: rgb(255 255 255 / 0.9);
+  --scrim: rgb(225 228 236 / 0.7);
+  --glow-1: 88%;
+  --glow-2: 92%;
+  --font: 'Nunito Variable', 'Nunito', 'Inter', system-ui, sans-serif;
+  --font-display: var(--font);
+  color-scheme: light;
+}
+
+/* Fewer effects: nothing slides or fades. */
+:root[data-reduce-motion] *,
+:root[data-reduce-motion] *::before,
+:root[data-reduce-motion] *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
 }
 
 * {
@@ -46,7 +103,7 @@ input {
   font: inherit;
   color: var(--text);
   background: var(--surface);
-  border: 1px solid #2c3140;
+  border: 1px solid rgb(var(--tint) / 0.14);
   border-radius: 10px;
   padding: 12px 14px;
   font-size: 18px;
@@ -57,7 +114,7 @@ input {
 
 input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgb(255 122 69 / 0.35);
+  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.35);
 }
 
 button {

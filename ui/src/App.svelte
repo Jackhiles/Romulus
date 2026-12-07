@@ -4,6 +4,7 @@
   import Toasts from './components/Toasts.svelte'
   import { api } from './lib/api'
   import { onAction, setWebGamepad } from './lib/input'
+  import { applyLook } from './lib/look.svelte'
   import { initLibrary, library, refresh } from './lib/library.svelte'
   import { back, current, nav, reset } from './lib/nav.svelte'
   import { device, initDevice, loadInstalled } from './lib/play.svelte'
@@ -51,6 +52,7 @@
       library.refreshing = s.refreshing
       const settings = await api.settings()
       setWebGamepad(settings.web_gamepad)
+      applyLook(settings)
       if (s.server_url && s.signed_in) {
         // Show the cache immediately, then sync in the background.
         reset({ name: 'platforms' })
@@ -65,7 +67,7 @@
       if (access?.read_only.length) {
         const names = access.read_only.map((f) => f.name).join(', ')
         toast(
-          `Romulus can't write to RetroDECK's ${names} folder${access.read_only.length === 1 ? '' : 's'}${access.flatpak ? ' (the Flatpak has no access)' : ''}. See Settings → Folder access.`,
+          `Romulus can't write to RetroDECK's ${names} folder${access.read_only.length === 1 ? '' : 's'}${access.flatpak ? ' (the Flatpak has no access)' : ''}. See Settings → Library & account → Folder access.`,
           'error',
           10000,
         )
@@ -75,7 +77,7 @@
       if (notes !== null) toast(`Updated to ${s.version}.`, 'info', 5000)
       if (settings.check_updates && s.updatable) {
         const r = await api.checkUpdate().catch(() => null)
-        if (r) toast(`Version ${r.version} is available. Install it from Settings (☰).`, 'info', 7000)
+        if (r) toast(`Version ${r.version} is available. Install it from Settings (☰) → System.`, 'info', 7000)
       }
     } catch (e) {
       ready = true
@@ -115,7 +117,7 @@
       {:else if top.name === 'bios'}
         <Bios />
       {:else if top.name === 'settings'}
-        <Settings onsignout={toSetup} />
+        <Settings bind:entry={nav.stack[nav.stack.length - 1]} onsignout={toSetup} />
       {/if}
     {/key}
   {/if}
