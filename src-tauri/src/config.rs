@@ -39,6 +39,18 @@ pub struct Config {
     pub retrodeck_roms: Option<String>,
     /// Systems screen layout: carousel, list or grid.
     pub systems_view: String,
+    /// Look: "default" (dark) or "handheld" (light, rounded, 3DS/Wii U style).
+    pub theme: String,
+    /// Highlight colour: orange, blue, green, purple, red or pink.
+    pub accent: String,
+    /// Size of everything on screen, in percent (100, 110, 125, 150).
+    pub ui_scale: u16,
+    /// Clock in the top bar: auto (the system's format), 12h, 24h or off.
+    pub clock: String,
+    /// Battery and network in the top bar.
+    pub status_bar: bool,
+    /// Fewer effects: no screenshot backdrops, no slide and fade animations.
+    pub reduce_motion: bool,
     /// Games screen layout per platform slug: list, grid, covers or carousel (list when
     /// missing).
     pub games_view: std::collections::BTreeMap<String, String>,
@@ -63,6 +75,12 @@ impl Default for Config {
             last_run_version: None,
             retrodeck_roms: None,
             systems_view: "carousel".into(),
+            theme: "default".into(),
+            accent: "orange".into(),
+            ui_scale: 100,
+            clock: "auto".into(),
+            status_bar: true,
+            reduce_motion: false,
             games_view: Default::default(),
         }
     }

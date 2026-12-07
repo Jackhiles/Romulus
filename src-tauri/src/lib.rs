@@ -15,6 +15,7 @@ mod state;
 // Steam is desktop only; on Android only its pure helpers are compiled.
 #[cfg_attr(target_os = "android", allow(dead_code))]
 mod steam;
+mod system;
 
 use state::{AppState, lock};
 use tauri::Manager;
@@ -61,10 +62,18 @@ pub fn run() {
             #[cfg(target_os = "android")]
             app.manage(init(paths::Paths::from_app(&handle)?));
             let st = app.state::<AppState>();
-            let (fullscreen, web_gamepad, server) = {
+            let (fullscreen, web_gamepad, server, scale) = {
                 let c = lock(&st.config);
-                (c.fullscreen, c.web_gamepad, c.server_url.clone())
+                (
+                    c.fullscreen,
+                    c.web_gamepad,
+                    c.server_url.clone(),
+                    c.ui_scale,
+                )
             };
+            if scale != 100 {
+                commands::apply_scale(&handle, scale);
+            }
             #[cfg(not(target_os = "android"))]
             {
                 if let Some(w) = app.get_webview_window("main") {
@@ -128,6 +137,7 @@ pub fn run() {
             commands::open_keyboard,
             commands::add_to_steam,
             commands::log_ui,
+            system::system_status,
             mobile::storage_access,
             mobile::request_storage_access,
             mobile::set_roms_folder,

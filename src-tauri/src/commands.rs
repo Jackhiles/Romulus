@@ -593,10 +593,33 @@ pub struct SettingsPatch {
     state_sync: Option<bool>,
     music: Option<bool>,
     music_volume: Option<u8>,
+    theme: Option<String>,
+    accent: Option<String>,
+    ui_scale: Option<u16>,
+    clock: Option<String>,
+    status_bar: Option<bool>,
+    reduce_motion: Option<bool>,
+}
+
+/// Looks the UI knows (ui/src/lib/theme.ts).
+pub const THEMES: &[&str] = &["default", "handheld"];
+/// Highlight colours the UI knows (ui/src/lib/theme.ts).
+pub const ACCENTS: &[&str] = &["orange", "blue", "green", "purple", "red", "pink"];
+pub const UI_SCALES: &[u16] = &[90, 100, 110, 125, 150];
+
+/// Apply the text/UI size to the window.
+pub fn apply_scale(app: &AppHandle, percent: u16) {
+    #[cfg(not(target_os = "android"))]
+    if let Some(w) = app.get_webview_window("main")
+        && let Err(e) = w.set_zoom(f64::from(percent) / 100.0)
+    {
+        tracing::warn!("could not set the UI size: {e}");
+    }
+    #[cfg(target_os = "android")]
+    let _ = (app, percent);
 }
 
 #[tauri::command]
-#[cfg_attr(target_os = "android", allow(unused_variables))]
 pub fn update_settings(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -644,6 +667,37 @@ pub fn update_settings(
         }
         if let Some(v) = patch.fast_renderer {
             cfg.fast_renderer = v;
+        }
+        if let Some(v) = patch.theme {
+            if !THEMES.contains(&v.as_str()) {
+                return Err("unknown theme".into());
+            }
+            cfg.theme = v;
+        }
+        if let Some(v) = patch.accent {
+            if !ACCENTS.contains(&v.as_str()) {
+                return Err("unknown colour".into());
+            }
+            cfg.accent = v;
+        }
+        if let Some(v) = patch.ui_scale {
+            if !UI_SCALES.contains(&v) {
+                return Err("unknown size".into());
+            }
+            cfg.ui_scale = v;
+            apply_scale(&app, v);
+        }
+        if let Some(v) = patch.clock {
+            if !["auto", "12h", "24h", "off"].contains(&v.as_str()) {
+                return Err("unknown clock format".into());
+            }
+            cfg.clock = v;
+        }
+        if let Some(v) = patch.status_bar {
+            cfg.status_bar = v;
+        }
+        if let Some(v) = patch.reduce_motion {
+            cfg.reduce_motion = v;
         }
         if let Some(v) = patch.systems_view {
             if !["carousel", "list", "grid"].contains(&v.as_str()) {
