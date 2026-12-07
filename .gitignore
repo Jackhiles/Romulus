@@ -11,3 +11,5 @@ node_modules/
 /src-tauri/plugins/*/android/.tauri
 Romulus-android.apk*
 /src-tauri/tauri
+/vita/target
+vita-data/

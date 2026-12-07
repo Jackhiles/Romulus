@@ -1,0 +1,68 @@
+name: PS Vita
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["vita/**", "crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/vita.yml"]
+  pull_request:
+    paths: ["vita/**", "crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/vita.yml"]
+  workflow_dispatch:
+
+jobs:
+  # The app on a PC: tests and lints (the UI also runs there for development).
+  host:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: vita
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDL2
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vita
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  vpk:
+    runs-on: ubuntu-24.04
+    env:
+      VITASDK: /usr/local/vitasdk
+    steps:
+      - uses: actions/checkout@v4
+      - name: VitaSDK
+        run: |
+          sudo mkdir -p "$VITASDK" && sudo chown "$USER" "$VITASDK"
+          git clone --depth 1 https://github.com/vitasdk/vdpm /tmp/vdpm
+          cd /tmp/vdpm
+          ./bootstrap-vitasdk.sh
+          export PATH="$VITASDK/bin:$PATH"
+          vdpm install sdl2 zlib
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vita
+          cache-targets: false
+      - name: cargo-vita
+        run: cargo install cargo-vita --locked
+      - name: Build the VPK
+        working-directory: vita
+        run: cargo vita build vpk --release
+      - name: Collect
+        run: |
+          mkdir -p out
+          cp vita/target/armv7-sony-vita-newlibeabihf/release/romulus-vita.vpk out/Romulus.vpk
+          sha256sum out/Romulus.vpk | sed 's#out/##' > out/Romulus.vpk.sha256
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Romulus-vita
+          path: out/

@@ -1,0 +1,54 @@
+[package]
+name = "romulus-vita"
+description = "Romulus for the PS Vita"
+# Keep in step with the version in the root Cargo.toml.
+version = "0.8.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Its own workspace: it builds with nightly for armv7-sony-vita-newlibeabihf (and for the
+# host, to try the UI on a PC).
+[workspace]
+
+[dependencies]
+romm-api = { path = "../crates/romm-api" }
+library-cache = { path = "../crates/library-cache" }
+launcher = { path = "../crates/launcher", default-features = false }
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "fs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+time = "0.3"
+url = "2"
+sdl2 = { version = "0.37", default-features = false, features = ["unsafe_textures"] }
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+qrcode = { version = "0.14", default-features = false }
+
+[target.'cfg(target_os = "vita")'.dependencies]
+# pkg-config finds SDL2 and the libraries it links in VitaSDK.
+sdl2 = { version = "0.37", default-features = false, features = ["unsafe_textures", "use-pkgconfig"] }
+vitasdk-sys = { version = "0.3.3", features = [
+    "SceAppMgr_stub",
+    "SceAppUtil_stub",
+    "SceIofilemgr_stub",
+    "SceProcessmgr_stub",
+    "ScePower_stub",
+    "SceSysmodule_stub",
+] }
+
+[package.metadata.vita]
+# Nine characters: four letters, five digits. Shown on the LiveArea bubble as Romulus.
+title_id = "RMLS00001"
+title_name = "Romulus"
+assets = "./static"
+# Reading files in ux0:pspemu and launching other apps needs the full permissions.
+vita_make_fself_flags = []
+
+[profile.release]
+panic = "unwind"
+lto = true
+opt-level = 2
