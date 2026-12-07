@@ -132,6 +132,7 @@ pub fn run() {
             mobile::request_storage_access,
             mobile::set_roms_folder,
             achievements::achievements,
+            achievements::achievements_setup,
             music::preview_music,
             music::stop_music,
             bios::bios_status,

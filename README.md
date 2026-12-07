@@ -76,7 +76,7 @@ through Android's installer.
 | LT / RT | Jump to previous / next letter; on a game's page, switch between its versions |
 | RT (systems screen) | Surprise me: a random game (Select on its page picks another) |
 | LT (systems screen) | Discover: flick through random games. A opens one, Y keeps it (adds it to Favourites), X skips, Select picks from the whole library, this Deck or games never played here |
-| Y (game page) | RetroAchievements list |
+| Y (game page) | RetroAchievements list (and a note if RetroDECK's emulators aren't signed in to RetroAchievements, or are signed in as a different account than RomM's) |
 | ☰ (Start, game page) | Game menu: Favourite, Now playing, Backlog, status (finished, completed 100%, ...), your rating and the manual, all saved on RomM |
 | ☰ (Start, in a collection) | Download every game in it (after checking they fit) |
 | ☰ (Start) | Settings |

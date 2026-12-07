@@ -307,6 +307,13 @@ export const backups = {
   restore: (romId: number, label: string) => invoke<void>('restore_backup', { romId, label }),
 }
 
+/** Are RetroDECK's emulators signed in to RetroAchievements (as RomM's account)? */
+export interface AchievementsSetup {
+  romm_user: string | null
+  emulators: { emulator: string; found: boolean; enabled: boolean; username: string | null; hardcore: boolean }[]
+  advice: string | null
+}
+export const achievementsSetup = () => invoke<AchievementsSetup>('achievements_setup')
 export const achievements = (romId: number) => invoke<Achievements | null>('achievements', { romId })
 
 export type BiosState = 'present' | 'missing' | 'different' | 'unsupported'

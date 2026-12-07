@@ -175,6 +175,14 @@ decky-romm-sync. Save states, BIOS and other standalone emulators are still to d
 - BIOS: `GET /api/firmware?platform_id=` → download → check md5/sha1 → copy into the bios
   folder (backing up any file it would replace) → per-platform ready/missing status.
 
+## RetroAchievements sign-in
+
+`sync::cheevos` reads (never writes) whether RetroArch (`retroarch.cfg`: `cheevos_enable`,
+`cheevos_username` with a token or password), PCSX2 (`[Achievements]`) and DuckStation
+(`[Cheevos]`) are signed in. The achievements page compares that with the RetroAchievements
+account linked in RomM (cached as `ra_username` at each library sync) and says what to fix:
+sign in with RetroDECK's Configurator, which logs in every emulator at once.
+
 ## Updater
 
 Mirrors KlikCore2's `launcher/update.rs`:

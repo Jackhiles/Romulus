@@ -6,7 +6,7 @@
   import Footer from '../components/Footer.svelte'
   import Header from '../components/Header.svelte'
   import VirtualList from '../components/VirtualList.svelte'
-  import { achievements, type Achievement, type Achievements } from '../lib/api'
+  import { achievements, achievementsSetup, type Achievement, type Achievements } from '../lib/api'
   import { onAction } from '../lib/input'
 
   let { romId, title }: { romId: number; title: string } = $props()
@@ -17,6 +17,11 @@
   // Mounted per stack entry, so the initial id is the only one.
   // svelte-ignore state_referenced_locally
   achievements(romId).then((a) => (data = a))
+  // Whether playing will unlock anything: the emulators' own sign-in.
+  let advice = $state<string | null>(null)
+  achievementsSetup()
+    .then((s) => (advice = s.advice))
+    .catch(() => {})
 
   const off = onAction(({ action }) => {
     const n = data?.list.length ?? 0
@@ -45,6 +50,7 @@
   {title}
   subtitle={data ? `${data.earned} of ${data.total} achievements · ${data.points_earned} of ${data.points_total} points` : ''}
 />
+{#if advice}<p class="advice">{advice}</p>{/if}
 <main>
   {#if data}
     <VirtualList items={data.list} bind:index bind:rows rowHeight={76}>
@@ -67,6 +73,14 @@
 <Footer hints={[['lb', 'Page'], ['b', 'Back']]} />
 
 <style>
+  .advice {
+    margin: 0 24px 12px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    color: var(--text);
+    font-size: 15px;
+  }
   main {
     flex: 1;
     min-height: 0;

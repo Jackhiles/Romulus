@@ -9,6 +9,8 @@ use tauri::State;
 
 /// Cache meta key for the user's progress (JSON of `RaProgression`).
 pub const META_KEY: &str = "ra_progression";
+/// Cache meta key for the RetroAchievements username linked in RomM.
+pub const META_USER: &str = "ra_username";
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Achievement {
@@ -118,16 +120,93 @@ pub async fn achievements(
     Ok(build(&rom, progress.as_ref()))
 }
 
+/// Are RetroDECK's emulators signed in to RetroAchievements, and as the account RomM
+/// tracks? For the achievements page.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Setup {
+    /// The RetroAchievements account linked in RomM (None: not linked or not synced yet).
+    romm_user: Option<String>,
+    emulators: Vec<sync::cheevos::EmulatorLogin>,
+    /// One sentence for the page, or None when everything is signed in as `romm_user`.
+    advice: Option<String>,
+}
+
+/// What to tell the player about their emulators' RetroAchievements sign-in.
+pub fn advice(
+    romm_user: Option<&str>,
+    emulators: &[sync::cheevos::EmulatorLogin],
+) -> Option<String> {
+    let found: Vec<_> = emulators.iter().filter(|e| e.found).collect();
+    if found.is_empty() {
+        return None;
+    }
+    const HOW: &str = "sign in with RetroDECK's Configurator (Desktop Mode) → RetroAchievements";
+    let out: Vec<&str> = found
+        .iter()
+        .filter(|e| !e.enabled || e.username.is_none())
+        .map(|e| e.emulator)
+        .collect();
+    if out.len() == found.len() {
+        return Some(format!("Achievements won't unlock while you play: {HOW}."));
+    }
+    if let Some(user) = romm_user {
+        let other: Vec<String> = found
+            .iter()
+            .filter_map(|e| {
+                e.username
+                    .as_deref()
+                    .filter(|u| !u.eq_ignore_ascii_case(user))
+                    .map(|u| format!("{} as {u}", e.emulator))
+            })
+            .collect();
+        if !other.is_empty() {
+            return Some(format!(
+                "{} is signed in, but RomM tracks {user}: progress won't show here.",
+                other.join(", ")
+            ));
+        }
+    }
+    (!out.is_empty()).then(|| format!("Not signed in: {}. To fix, {HOW}.", out.join(", ")))
+}
+
+#[tauri::command]
+pub async fn achievements_setup(state: State<'_, AppState>) -> Result<Setup, String> {
+    let romm_user = {
+        let s = state.session.read().await;
+        s.as_ref()
+            .and_then(|s| lock(&s.cache).meta(META_USER).ok().flatten())
+            .filter(|u| !u.is_empty())
+    };
+    let emulators = match crate::games::retrodeck(&state) {
+        Some(rd) if !cfg!(target_os = "android") => {
+            let home = dirs::home_dir().unwrap_or_default();
+            let saves = rd.saves.unwrap_or_else(|| rd.roms.join("../saves"));
+            let d = sync::layout::Dirs::retrodeck(&home, saves);
+            tokio::task::spawn_blocking(move || sync::cheevos::logins(&d))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        _ => vec![],
+    };
+    Ok(Setup {
+        advice: advice(romm_user.as_deref(), &emulators),
+        romm_user,
+        emulators,
+    })
+}
+
 /// Fetch and cache the user's RetroAchievements progress (after a library sync).
 pub async fn refresh_progress(
     client: &romm_api::Client,
     cache: &std::sync::Mutex<library_cache::Cache>,
 ) {
     match client.ra_progression().await {
-        Ok(Some((_, p))) => {
+        Ok(Some((user, p))) => {
+            let c = lock(cache);
             if let Ok(j) = serde_json::to_string(&p) {
-                let _ = lock(cache).set_meta(META_KEY, &j);
+                let _ = c.set_meta(META_KEY, &j);
             }
+            let _ = c.set_meta(META_USER, &user);
         }
         Ok(None) => {}
         Err(e) => tracing::info!("RetroAchievements progress not updated: {e}"),
@@ -138,6 +217,60 @@ pub async fn refresh_progress(
 mod tests {
     use super::*;
     use serde_json::json;
+    use sync::cheevos::EmulatorLogin;
+
+    fn emu(name: &'static str, enabled: bool, user: Option<&str>) -> EmulatorLogin {
+        EmulatorLogin {
+            emulator: name,
+            found: true,
+            enabled,
+            username: user.map(str::to_string),
+            hardcore: false,
+        }
+    }
+
+    #[test]
+    fn advice_covers_each_case() {
+        // No RetroDECK settings at all: nothing to say.
+        assert_eq!(advice(Some("tako"), &[]), None);
+        let all_ok = [
+            emu("RetroArch", true, Some("Tako")),
+            emu("PCSX2", true, Some("tako")),
+        ];
+        assert_eq!(advice(Some("tako"), &all_ok), None);
+        assert!(
+            advice(
+                Some("tako"),
+                &[emu("RetroArch", false, None), emu("PCSX2", true, None)]
+            )
+            .unwrap()
+            .starts_with("Achievements won't unlock")
+        );
+        assert_eq!(
+            advice(
+                Some("tako"),
+                &[
+                    emu("RetroArch", true, Some("bob")),
+                    emu("PCSX2", true, Some("tako"))
+                ]
+            )
+            .unwrap(),
+            "RetroArch as bob is signed in, but RomM tracks tako: progress won't show here."
+        );
+        assert!(
+            advice(
+                None,
+                &[
+                    emu("RetroArch", true, Some("bob")),
+                    emu("PCSX2", false, None)
+                ]
+            )
+            .unwrap()
+            .starts_with("Not signed in: PCSX2.")
+        );
+        // RomM has no RA account linked: any signed-in emulator is fine.
+        assert_eq!(advice(None, &[emu("RetroArch", true, Some("bob"))]), None);
+    }
 
     #[test]
     fn combines_list_and_progress() {
