@@ -45,7 +45,25 @@ fn main() {
     }
 }
 
+/// The Vita's file system has no POSIX record locks, so SQLite's default unix VFS
+/// can't lock its database. Only Romulus opens the file, so use the lock-free variant.
+#[cfg(target_os = "vita")]
+fn sqlite_without_locks() {
+    use rusqlite::ffi;
+    // SAFETY: called once at start, before any connection; the VFS is static in SQLite.
+    unsafe {
+        let vfs = ffi::sqlite3_vfs_find(c"unix-none".as_ptr());
+        if vfs.is_null() {
+            tracing::warn!("SQLite has no unix-none VFS");
+        } else {
+            ffi::sqlite3_vfs_register(vfs, 1);
+        }
+    }
+}
+
 fn run(data: std::path::PathBuf) -> Result<(), String> {
+    #[cfg(target_os = "vita")]
+    sqlite_without_locks();
     let cache = Cache::open(&data.join("library.sqlite")).map_err(|e| e.to_string())?;
     let cache = Arc::new(Mutex::new(cache));
 

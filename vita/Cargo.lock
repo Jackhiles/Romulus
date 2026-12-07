@@ -1106,6 +1106,7 @@ dependencies = [
  "library-cache",
  "qrcode",
  "romm-api",
+ "rusqlite",
  "sdl2",
  "serde",
  "serde_json",
