@@ -42,7 +42,7 @@ jobs:
           cd /tmp/vdpm
           ./bootstrap-vitasdk.sh
           export PATH="$VITASDK/bin:$PATH"
-          vdpm install sdl2 zlib
+          VDPM_NONINTERACTIVE=1 vdpm install sdl2 zlib < /dev/null
           echo "$VITASDK/bin" >> "$GITHUB_PATH"
       - uses: dtolnay/rust-toolchain@nightly
         with:
