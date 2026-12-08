@@ -12,6 +12,8 @@ export const device = $state({
   downloads: {} as Record<number, { done: number; total: number; queued?: number }>,
   playing: null as number | null,
   playingTitle: '',
+  /** The game has closed and its save is syncing with RomM. */
+  syncing: false,
   /** Bumped when an install changes, so screens can re-check a game. */
   revision: 0,
 })
@@ -72,10 +74,15 @@ export function initDevice() {
     switch (e.stage) {
       case 'started':
         device.playing = e.rom_id
+        device.syncing = false
         playSound('launch')
+        break
+      case 'exited':
+        if (device.playing === e.rom_id) device.syncing = true
         break
       case 'ended': {
         device.playing = null
+        device.syncing = false
         const min = Math.round(e.duration_ms / 60000)
         const played = e.duration_ms >= 30000 ? `Played for ${min < 1 ? 'under a minute' : `${min} min`}. ` : ''
         const save = saveMessage(e.save, 'after')
@@ -86,6 +93,7 @@ export function initDevice() {
       }
       case 'failed':
         device.playing = null
+        device.syncing = false
         toast(`Could not start the game: ${e.message}`, 'error', 7000)
         break
     }

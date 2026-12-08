@@ -142,5 +142,5 @@
     {/key}
   {/if}
 </div>
-{#if device.playing !== null}<Playing title={device.playingTitle} />{/if}
+{#if device.playing !== null}<Playing title={device.playingTitle} syncing={device.syncing} />{/if}
 <Toasts />

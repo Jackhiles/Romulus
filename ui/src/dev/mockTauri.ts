@@ -132,6 +132,7 @@ const handlers: Record<string, (a: any) => unknown> = {
       }
     }
     emit('game', { stage: 'started', rom_id: romId })
+    setTimeout(() => emit('game', { stage: 'exited', rom_id: romId }), 1500)
     setTimeout(() => emit('game', { stage: 'ended', rom_id: romId, duration_ms: 95 * 60000, save: 'uploaded' }), 2500)
     return { state: 'started', save: choice === 'use_server' ? 'downloaded' : null, warning: null }
   },

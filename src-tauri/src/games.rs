@@ -593,6 +593,10 @@ enum GameEvent {
     Started {
         rom_id: i64,
     },
+    /// The emulator has closed; the save is being synced before `Ended`.
+    Exited {
+        rom_id: i64,
+    },
     /// `save` says what happened to the save afterwards (see [`save_note`]), `states`
     /// how many save states were uploaded.
     Ended {
@@ -995,6 +999,7 @@ pub async fn play_rom(
                 );
             }
             Ok(s) => {
+                let _ = app.emit("game", GameEvent::Exited { rom_id });
                 // Save first: it matters more than the play time.
                 let mut save = None;
                 if let Some(game) = &located {
@@ -1029,7 +1034,8 @@ pub async fn play_rom(
                     }
                 }
                 st.playing.store(false, Ordering::SeqCst);
-                // Very short runs are failed starts, not play.
+                // Very short runs are failed starts, not play. The play time goes to RomM
+                // in the background: RomM is slow to take it, and nothing waits on it.
                 if s.duration_ms >= 30_000 {
                     let q = QueuedSession {
                         rom_id,
@@ -1040,10 +1046,13 @@ pub async fn play_rom(
                     if let Err(e) = lock(&cache).queue_play_session(&q) {
                         tracing::warn!("could not queue play session: {e}");
                     }
-                    if let Err(e) = client.mark_played(rom_id).await {
-                        tracing::warn!("could not update last played: {e}");
-                    }
-                    report_play_sessions(&client, &cache).await;
+                    let (client, cache) = (client.clone(), cache.clone());
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(e) = client.mark_played(rom_id).await {
+                            tracing::warn!("could not update last played: {e}");
+                        }
+                        report_play_sessions(&client, &cache).await;
+                    });
                 }
                 let _ = app.emit(
                     "game",
@@ -1270,6 +1279,9 @@ fn fmt(t: time::OffsetDateTime) -> String {
 
 /// Send queued play sessions to RomM; they stay queued if that fails (offline).
 pub async fn report_play_sessions(client: &Client, cache: &Mutex<Cache>) {
+    // One report at a time, so two can't send the same queued sessions.
+    static REPORTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = REPORTING.lock().await;
     let queued = match lock(cache).queued_play_sessions() {
         Ok(q) if !q.is_empty() => q,
         _ => return,

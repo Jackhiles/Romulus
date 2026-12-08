@@ -271,6 +271,8 @@ export type DownloadEvent =
 
 export type GameEvent =
   | { stage: 'started'; rom_id: number }
+  /** The emulator closed; the save is syncing before `ended`. */
+  | { stage: 'exited'; rom_id: number }
   | { stage: 'ended'; rom_id: number; duration_ms: number; save: string | null; states?: number }
   | { stage: 'failed'; rom_id: number; message: string }
 

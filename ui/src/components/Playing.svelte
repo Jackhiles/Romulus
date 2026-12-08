@@ -3,16 +3,16 @@
   import { onDestroy } from 'svelte'
   import { onAction } from '../lib/input'
 
-  let { title }: { title: string } = $props()
+  let { title, syncing = false }: { title: string; syncing?: boolean } = $props()
   const off = onAction(() => true)
   onDestroy(off)
 </script>
 
 <div class="playing">
   <div class="dot"></div>
-  <div class="label">Now playing</div>
+  <div class="label">{syncing ? 'Saving' : 'Now playing'}</div>
   <h1>{title}</h1>
-  <p>Romulus will be back when you quit the game.</p>
+  <p>{syncing ? 'Syncing your save with RomM…' : 'Romulus will be back when you quit the game.'}</p>
 </div>
 
 <style>
