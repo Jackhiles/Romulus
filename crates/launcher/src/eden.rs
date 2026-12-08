@@ -434,6 +434,135 @@ pub fn choose_emulator(
     Ok(true)
 }
 
+/// The Steam Virtual Gamepad, which Steam Input shows games in Gaming Mode (SDL GUID).
+const STEAM_PAD: &str = "03000000de280000ff11000001000000";
+
+/// Player 1 on the Steam Deck's controller, Nintendo layout (A right, B bottom), as
+/// RetroDECK's yuzu config had it, with Eden's key names.
+fn deck_controls() -> Vec<(&'static str, String)> {
+    let b = |n: u8| format!("\"button:{n},guid:{STEAM_PAD},port:0,engine:sdl\"");
+    let hat = |d: &str| format!("\"hat:0,direction:{d},guid:{STEAM_PAD},port:0,engine:sdl\"");
+    let trigger = |a: u8| {
+        format!("\"threshold:0.500000,axis:{a},guid:{STEAM_PAD},port:0,invert:+,engine:sdl\"")
+    };
+    let stick = |x: u8, y: u8| {
+        format!(
+            "\"deadzone:0.150000,invert_y:+,invert_x:+,offset_y:0.000000,axis_y:{y},offset_x:-0.000000,axis_x:{x},guid:{STEAM_PAD},port:0,engine:sdl\""
+        )
+    };
+    vec![
+        ("player_0_type", "0".into()),
+        ("player_0_connected", "true".into()),
+        ("player_0_button_a", b(1)),
+        ("player_0_button_b", b(0)),
+        ("player_0_button_x", b(3)),
+        ("player_0_button_y", b(2)),
+        ("player_0_button_lstick", b(9)),
+        ("player_0_button_rstick", b(10)),
+        ("player_0_button_l", b(4)),
+        ("player_0_button_r", b(5)),
+        ("player_0_button_zl", trigger(2)),
+        ("player_0_button_zr", trigger(5)),
+        ("player_0_button_plus", b(7)),
+        ("player_0_button_minus", b(6)),
+        ("player_0_button_dleft", hat("left")),
+        ("player_0_button_dup", hat("up")),
+        ("player_0_button_dright", hat("right")),
+        ("player_0_button_ddown", hat("down")),
+        ("player_0_button_slleft", b(4)),
+        ("player_0_button_srleft", b(5)),
+        ("player_0_button_slright", b(4)),
+        ("player_0_button_srright", b(5)),
+        ("player_0_button_home", b(8)),
+        ("player_0_lstick", stick(0, 1)),
+        ("player_0_rstick", stick(3, 4)),
+    ]
+}
+
+/// `ini` (Eden's `qt-config.ini`, empty when Eden hasn't run yet) with player 1 on the
+/// Steam Deck's controller. None when player 1 already uses a controller (the player's
+/// own bindings are kept): only Eden's keyboard defaults are replaced.
+pub fn with_deck_controls(ini: &str) -> Option<String> {
+    let mut lines: Vec<String> = ini.lines().map(str::to_string).collect();
+    let start = lines.iter().position(|l| l.trim() == "[Controls]");
+    let end = |start: usize, lines: &[String]| {
+        lines[start + 1..]
+            .iter()
+            .position(|l| l.trim_start().starts_with('['))
+            .map_or(lines.len(), |i| start + 1 + i)
+    };
+    if let Some(st) = start {
+        let section = &lines[st + 1..end(st, &lines)];
+        let a = section
+            .iter()
+            .find_map(|l| l.strip_prefix("player_0_button_a="));
+        if a.is_some_and(|v| !v.contains("engine:keyboard")) {
+            return None;
+        }
+    }
+    let st = match start {
+        Some(st) => st,
+        None => {
+            if lines.last().is_some_and(|l| !l.trim().is_empty()) {
+                lines.push(String::new());
+            }
+            lines.push("[Controls]".into());
+            lines.len() - 1
+        }
+    };
+    let controls = deck_controls();
+    let ours = |l: &str| {
+        controls.iter().any(|(k, _)| {
+            l.strip_prefix(k)
+                .is_some_and(|r| r.starts_with('=') || r.starts_with("\\default="))
+        })
+    };
+    let e = end(st, &lines);
+    let mut section: Vec<String> = lines[st + 1..e]
+        .iter()
+        .filter(|l| !ours(l))
+        .cloned()
+        .collect();
+    let mut add = Vec::new();
+    for (k, v) in &controls {
+        add.push(format!("{k}\\default=false"));
+        add.push(format!("{k}={v}"));
+    }
+    add.append(&mut section);
+    lines.splice(st + 1..e, add);
+    let mut out = lines.join("\n");
+    out.push('\n');
+    Some(out)
+}
+
+/// Give Eden (in RetroDECK, user `home`) Steam Deck controls for player 1 unless it has a
+/// controller set up already; the old `qt-config.ini` is copied into `backups` first.
+/// Returns whether anything changed.
+pub fn set_deck_controls(home: &Path, backups: &Path) -> Result<bool> {
+    let path = home
+        .join(".var/app")
+        .join(FLATPAK_ID)
+        .join("config/eden/qt-config.ini");
+    let old = std::fs::read_to_string(&path).ok();
+    let Some(new) = with_deck_controls(old.as_deref().unwrap_or_default()) else {
+        return Ok(false);
+    };
+    if let Some(old) = &old {
+        std::fs::create_dir_all(backups)?;
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default();
+        std::fs::write(backups.join(format!("qt-config-{secs}.ini")), old)?;
+    }
+    std::fs::create_dir_all(path.parent().unwrap_or(home))?;
+    let tmp = path.with_extension("ini.romulus-part");
+    std::fs::write(&tmp, new)?;
+    std::fs::rename(&tmp, &path)?;
+    tracing::info!("set Eden's player 1 to the Steam Deck controller");
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -637,5 +766,47 @@ mod tests {
         std::fs::write(&broken, "#!/bin/sh\necho 'not an AppImage' >&2\nexit 1\n").unwrap();
         let e = unpack(&broken, d.path()).await.unwrap_err().to_string();
         assert!(e.contains("not an AppImage"), "{e}");
+    }
+
+    #[test]
+    fn deck_controls_replace_only_keyboard_defaults() {
+        // As Eden wrote it on the Deck: player 1 on the keyboard.
+        let ini = "[Controls]\ntouch_from_button_maps\\size=1\nplayer_0_type\\default=true\nplayer_0_type=0\nplayer_0_button_a\\default=true\nplayer_0_button_a=\"engine:keyboard,code:67,toggle:0\"\nplayer_0_button_screenshot=\"engine:keyboard,code:0,toggle:0\"\n\n[Core]\nuse_multi_core=true\n";
+        let out = with_deck_controls(ini).unwrap();
+        assert!(out.contains(&format!(
+            "player_0_button_a\\default=false\nplayer_0_button_a=\"button:1,guid:{STEAM_PAD},port:0,engine:sdl\""
+        )));
+        assert!(out.contains("player_0_button_zr=\"threshold:0.500000,axis:5,"));
+        assert_eq!(out.matches("player_0_button_a=").count(), 1);
+        assert_eq!(out.matches("player_0_type=").count(), 1);
+        // Other settings stay, in their sections.
+        assert!(out.contains("touch_from_button_maps\\size=1"));
+        assert!(out.contains("player_0_button_screenshot=\"engine:keyboard,code:0"));
+        assert!(out.contains("[Core]\nuse_multi_core=true"));
+        assert!(out.find("player_0_button_a=").unwrap() < out.find("[Core]").unwrap());
+        // Once on a controller (ours or the player's), it's left alone.
+        assert_eq!(with_deck_controls(&out), None);
+        // No config yet: just the controls.
+        let fresh = with_deck_controls("").unwrap();
+        assert!(fresh.starts_with("[Controls]\nplayer_0_type\\default=false\n"));
+    }
+
+    #[test]
+    fn deck_controls_back_up_the_config() {
+        let home = tempfile::tempdir().unwrap();
+        let backups = home.path().join("backups");
+        let cfg = home
+            .path()
+            .join(".var/app/net.retrodeck.retrodeck/config/eden/qt-config.ini");
+        // Eden hasn't run: the file is made, nothing to back up.
+        assert!(set_deck_controls(home.path(), &backups).unwrap());
+        assert!(!backups.exists());
+        assert!(!set_deck_controls(home.path(), &backups).unwrap());
+        let mine = "[Controls]\nplayer_0_button_a=\"engine:keyboard,code:67,toggle:0\"\n";
+        std::fs::write(&cfg, mine).unwrap();
+        assert!(set_deck_controls(home.path(), &backups).unwrap());
+        let saved: Vec<_> = std::fs::read_dir(&backups).unwrap().flatten().collect();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(std::fs::read_to_string(saved[0].path()).unwrap(), mine);
     }
 }

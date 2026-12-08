@@ -120,6 +120,11 @@ pub async fn install_eden(app: AppHandle, state: State<'_, AppState>) -> Res<Str
         &backups,
     )
     .map_err(|e| format!("Eden is installed, but ES-DE could not be set to use it: {e}"))?;
+    if eden::is_steam_deck()
+        && let Err(e) = eden::set_deck_controls(&home(), &state.paths.data_dir.join("backups/eden"))
+    {
+        tracing::warn!("could not set Eden's controls: {e}");
+    }
     // Keys and firmware from RomM, when it has them (best effort).
     if let Err(e) = crate::bios::ensure_switch(&state).await {
         tracing::warn!("could not get Switch keys and firmware from RomM: {e}");

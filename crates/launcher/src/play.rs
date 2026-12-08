@@ -112,7 +112,13 @@ pub async fn play_eden(launcher: &str, game: &Path) -> Result<Session> {
     let g = game.to_string_lossy().into_owned();
     run(
         "flatpak",
-        &["run", &format!("--command={launcher}"), FLATPAK_ID, &g],
+        &[
+            "run",
+            &format!("--command={launcher}"),
+            FLATPAK_ID,
+            "--fullscreen",
+            &g,
+        ],
     )
     .await
 }

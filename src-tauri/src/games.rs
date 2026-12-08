@@ -861,6 +861,15 @@ pub async fn play_rom(
                 return Err(why);
             }
             eden_launcher = launcher::switch::eden_launcher(&home());
+            // Player 1 on the Deck's controller, unless Eden has a controller set up.
+            if launcher::eden::is_steam_deck()
+                && let Err(e) = launcher::eden::set_deck_controls(
+                    &home(),
+                    &state.paths.data_dir.join("backups/eden"),
+                )
+            {
+                tracing::warn!("could not set Eden's controls: {e}");
+            }
         }
     }
     if state.playing.swap(true, Ordering::SeqCst) {
