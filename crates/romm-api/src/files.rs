@@ -20,8 +20,25 @@ pub struct RomFile {
     /// game, dlc, update, soundtrack, manual, ... (RomFileCategory).
     #[serde(default)]
     pub category: Option<String>,
+    /// SHA-1 of the file; for an archive, RomM 5.4.1 hashes its members instead (in
+    /// path order), so this never matches the archive as downloaded.
     #[serde(default)]
     pub sha1_hash: Option<String>,
+    /// The files inside an archive (`RomArchiveMember`), when RomM read it.
+    #[serde(default)]
+    pub archive_members: Option<Vec<ArchiveMember>>,
+}
+
+/// One file inside an archive ROM (`RomArchiveMember`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ArchiveMember {
+    /// Path inside the archive.
+    pub name: String,
+    #[serde(default)]
+    pub size: u64,
+    /// CRC32 as 8 hex digits.
+    #[serde(default)]
+    pub crc_hash: Option<String>,
 }
 
 /// The parts of a ROM's detail record needed to install it.

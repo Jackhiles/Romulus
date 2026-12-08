@@ -209,6 +209,17 @@ backup.
   `save_target`), as a zip, emulator `rpcs3`. Not yet: `.pkg` + `.rap` PSN games, the
   serial of an ISO, firmware, save states.
 
+## Archive hashes (RomM 5.4.1, checked 2026-12-08)
+
+- RomM's `crc_hash`/`md5_hash`/`sha1_hash` for an archive ROM file (`.zip`, `.7z`, `.tar`,
+  ...) are not the archive's: for a single archive it hashes the members (ASCII path
+  order, minus its excluded files) and lists them in `archive_members` (`name`, `size`,
+  `crc_hash`, ...); inside a multi-file ROM it hashes the zip's contents. Downwell.zip
+  (PS Vita) downloads at the right size but its SHA-1 is not RomM's, which is why Vita
+  `.zip` downloads failed as "damaged". Romulus checks archives by size, and zips also by
+  their central directory against `archive_members` (all 64 of Downwell's matched; RomM
+  lists no folders). Chaos;Child's zip has no members listed: size only.
+
 ## Switch (Eden, checked 2026-12-07 from RetroDECK 0.10.10b and Eden's source)
 
 - RetroDECK no longer bundles a Switch emulator: Ryubing and Eden moved to

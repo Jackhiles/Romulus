@@ -3,7 +3,9 @@
 //! Each file goes to `<dest>.romulus-part` first. An interrupted download keeps its part
 //! file and continues with an HTTP Range request next time. A finished file is checked
 //! against RomM's size and SHA-1 before it is renamed into place, so RetroDECK never
-//! sees a half-written game.
+//! sees a half-written game. Archives are the exception: RomM's hashes for a `.zip` or
+//! `.7z` are of the files inside it, so an archive is checked by size, and a zip also by
+//! its table of contents against RomM's list of members (names, sizes and CRCs).
 
 use crate::plan::Plan;
 use crate::{Error, Result};
@@ -154,10 +156,9 @@ pub async fn install(
             tokio::fs::remove_file(&part).await?;
             have = 0;
         }
-        let want_sha1 = pf
-            .file
-            .sha1_hash
-            .as_deref()
+        let want_sha1 = (!is_archive(&pf.file))
+            .then_some(pf.file.sha1_hash.as_deref())
+            .flatten()
             .filter(|h| h.len() == 40)
             .map(str::to_ascii_lowercase);
         let mut hasher = Sha1::new();
@@ -201,7 +202,12 @@ pub async fn install(
         let hash_ok = want_sha1
             .as_ref()
             .is_none_or(|w| hex::encode(hasher.finalize()) == *w);
-        if !size_ok || !hash_ok {
+        let members_ok = size_ok && hash_ok && zip_matches(&part, &pf.file).await;
+        if !size_ok || !hash_ok || !members_ok {
+            tracing::warn!(
+                "{} failed its check (size {size_ok}, hash {hash_ok}, members {members_ok})",
+                pf.file.file_name
+            );
             let _ = tokio::fs::remove_file(&part).await;
             return Err(Error::Corrupt(pf.file.file_name.clone()));
         }
@@ -209,6 +215,74 @@ pub async fn install(
         tracing::info!("downloaded {}", pf.dest.display());
     }
     Ok(installed_record(plan, system_dir))
+}
+
+/// Extensions RomM reads as archives (its `ARCHIVE_READERS` and single-file readers).
+const ARCHIVE_EXTS: &[&str] = &["zip", "7z", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz"];
+
+/// Is RomM's hash for this file one of its contents rather than of the file itself?
+fn is_archive(file: &romm_api::RomFile) -> bool {
+    let ext = Path::new(&file.file_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    file.archive_members.as_ref().is_some_and(|m| !m.is_empty())
+        || ARCHIVE_EXTS.contains(&ext.as_str())
+}
+
+/// Does the downloaded zip at `path` hold every member RomM lists for `file`, with the
+/// same size and CRC? Reads only the zip's central directory. True when there is nothing
+/// to compare (not a zip, no member list, or no zip support in this build).
+async fn zip_matches(path: &Path, file: &romm_api::RomFile) -> bool {
+    let Some(members) = file.archive_members.clone().filter(|m| !m.is_empty()) else {
+        return true;
+    };
+    if !file.file_name.to_ascii_lowercase().ends_with(".zip") {
+        return true;
+    }
+    #[cfg(feature = "desktop")]
+    {
+        let path = path.to_path_buf();
+        tokio::task::spawn_blocking(move || zip_members_match(&path, &members))
+            .await
+            .unwrap_or(false)
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = (path, members);
+        true
+    }
+}
+
+#[cfg(feature = "desktop")]
+fn zip_members_match(path: &Path, members: &[romm_api::ArchiveMember]) -> bool {
+    let Ok(f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok(mut zip) = zip::ZipArchive::new(std::io::BufReader::new(f)) else {
+        return false;
+    };
+    let mut have = std::collections::HashMap::new();
+    for i in 0..zip.len() {
+        if let Ok(e) = zip.by_index_raw(i) {
+            let (size, crc) = (e.size(), e.crc32());
+            if let Ok(name) = e.name() {
+                have.insert(name.into_owned(), (size, crc));
+            }
+        }
+    }
+    members.iter().all(|m| {
+        let Some(&(size, crc)) = have.get(&m.name) else {
+            return false;
+        };
+        let crc_ok = m
+            .crc_hash
+            .as_deref()
+            .and_then(|h| u32::from_str_radix(h, 16).ok())
+            .is_none_or(|want| want == crc);
+        size == m.size && crc_ok
+    })
 }
 
 /// Remove an install's files (and its folder once empty). Only paths inside its system
@@ -372,6 +446,97 @@ mod tests {
         assert!(matches!(e, Error::Corrupt(_)));
         assert!(!p.files[0].dest.exists());
         assert!(!part_path(&p.files[0].dest).exists());
+    }
+
+    /// A zip as RomM 5.4.1 describes it: its hashes are of the members, not the zip.
+    #[cfg(feature = "desktop")]
+    fn zip_rom(zip: &[u8], members: &[(&str, &[u8])]) -> RomFiles {
+        let members: Vec<_> = members
+            .iter()
+            .map(|(n, d)| {
+                json!({"name": n, "size": d.len(),
+                       "crc_hash": format!("{:08x}", crc32fast_hash(d))})
+            })
+            .collect();
+        serde_json::from_value(
+            json!({"id": 9, "fs_name": "Downwell.zip", "fs_path": "roms/psvita",
+            "platform_fs_slug": "psvita", "files": [{"id": 1, "file_name": "Downwell.zip",
+            "file_path": "roms/psvita", "file_size_bytes": zip.len(), "category": "game",
+            "sha1_hash": sha1(b"the members, not the zip"), "archive_members": members}]}),
+        )
+        .unwrap()
+    }
+
+    #[cfg(feature = "desktop")]
+    fn crc32fast_hash(d: &[u8]) -> u32 {
+        // CRC-32 (IEEE), as zip and RomM use it.
+        let mut crc = !0u32;
+        for &b in d {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+
+    #[cfg(feature = "desktop")]
+    fn make_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::Write;
+        let mut buf = std::io::Cursor::new(Vec::new());
+        let mut z = zip::ZipWriter::new(&mut buf);
+        for (n, d) in files {
+            z.start_file(*n, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(d).unwrap();
+        }
+        z.finish().unwrap();
+        buf.into_inner()
+    }
+
+    #[cfg(feature = "desktop")]
+    #[tokio::test]
+    async fn zips_are_checked_by_their_members_not_romms_hash() {
+        let files: &[(&str, &[u8])] = &[("eboot.bin", b"game code"), ("sce_sys/param.sfo", b"sfo")];
+        let good = make_zip(files);
+        let s = MockServer::start().await;
+        Mock::given(path_regex("/api/roms/1/files/content/.*"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(good.clone()))
+            .mount(&s)
+            .await;
+        let c = client(&s).await;
+        let dir = tempfile::tempdir().unwrap();
+        let sys = dir.path().join("psvita");
+        std::fs::create_dir(&sys).unwrap();
+        // RomM's sha1 is of the members: installing must not compare it with the zip's.
+        let r = zip_rom(&good, files);
+        let p = plan(&r, &sys).unwrap();
+        install(&c, &p, &sys, &AtomicBool::new(false), |_, _| {})
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&p.files[0].dest).unwrap(), good);
+
+        // Same size, different contents: caught by the members' CRCs.
+        let other = make_zip(&[("eboot.bin", b"GAME CODE"), ("sce_sys/param.sfo", b"SFO")]);
+        assert_eq!(other.len(), good.len());
+        let s2 = MockServer::start().await;
+        Mock::given(path_regex("/api/roms/1/files/content/.*"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(other))
+            .mount(&s2)
+            .await;
+        let c2 = client(&s2).await;
+        let sys2 = dir.path().join("psvita2");
+        std::fs::create_dir(&sys2).unwrap();
+        let p2 = plan(&r, &sys2).unwrap();
+        let e = install(&c2, &p2, &sys2, &AtomicBool::new(false), |_, _| {})
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::Corrupt(_)));
+        assert!(!p2.files[0].dest.exists());
     }
 
     #[tokio::test]

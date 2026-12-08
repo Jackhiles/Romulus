@@ -290,6 +290,7 @@ fn file(id: i64, name: &str) -> romm_api::RomFile {
         is_top_level: true,
         category: Some("game".into()),
         sha1_hash: None,
+        archive_members: None,
     }
 }
 

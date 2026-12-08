@@ -20,7 +20,7 @@ mod user;
 pub use auth::{Credentials, DEFAULT_SCOPES, DeviceAuthInit, DeviceInfo, DevicePoll};
 pub use collections::{Collection, FAVOURITES_NAME};
 pub use error::{Error, Result};
-pub use files::{Download, PlaySession, RomFile, RomFiles};
+pub use files::{ArchiveMember, Download, PlaySession, RomFile, RomFiles};
 pub use firmware::Firmware;
 pub use saves::{SaveUpload, ServerSave};
 pub use states::{ServerState, strip_time_tag};
