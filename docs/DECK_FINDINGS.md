@@ -185,3 +185,52 @@ backup.
   `saves/psvita/vita3k`; Romulus follows `pref-path` and falls back to that folder.
 - BIOS: RomM's 23 PS1/PS2 files are all in `bios/` and match RomM's md5; GBA's
   `gba_bios.bin` is missing; Switch and Xbox firmware need their own layouts.
+
+## PS3 (RPCS3, checked 2026-12-07 on a desktop RetroDECK install)
+
+- ES-DE's `ps3` system takes `.desktop .iso .ps3 .ps3dir`. Its first (default) command is
+  "RPCS3 Shortcut" (`%EMULATOR_OS-SHELL% %ROM%`), which only runs `.desktop` files; the
+  others are "RPCS3 Game Serial" (`--no-gui %RPCS3_GAMEID%:<serial from .ps3 file>`),
+  "RPCS3 Directory" and "RPCS3 ISO" (`--no-gui %ROM%`).
+- RetroDECK's entry point only starts a game when the argument is a file (`-f`), and
+  `run_game.sh` treats a folder as "directory as a file" (`<dir>/<dir name>`), so a disc
+  dump folder can't be started through `flatpak run net.retrodeck.retrodeck <folder>`.
+- RPCS3's start script is `/app/retrodeck/components/rpcs3/component_launcher.sh`;
+  `--no-gui <path>` boots a game, `--installpkg` and `--installfw` install PSN packages
+  and firmware.
+- `config/rpcs3/vfs.yml`: `$(EmulatorDir): <storage_path>/rpcs3/`,
+  `/dev_hdd0/: $(EmulatorDir)dev_hdd0/`, `/games/: <roms>/ps3/`. RetroDECK links
+  `dev_hdd0/home/00000001/savedata` to `saves/ps3/rpcs3` and `config/rpcs3/savestates`
+  to `states/ps3/rpcs3`. Save folders start with the disc serial (`BLUS30443-...`).
+- Romulus: a disc dump (folder with `PS3_GAME/USRDIR/EBOOT.BIN`) is recorded with its
+  EBOOT.BIN as the launch file and booted as a folder; `.iso` images are booted as they
+  are; both with `rpcs3 --no-gui` through the start script. Saves sync like PPSSPP's:
+  the savedata folders starting with the serial from `PS3_GAME/PARAM.SFO` (else RomM's
+  `save_target`), as a zip, emulator `rpcs3`. Not yet: `.pkg` + `.rap` PSN games, the
+  serial of an ISO, firmware, save states.
+
+## Switch (Eden, checked 2026-12-07 from RetroDECK 0.10.10b and Eden's source)
+
+- RetroDECK no longer bundles a Switch emulator: Ryubing and Eden moved to
+  `archive_old` in RetroDECK's `components` repository in February 2026 (Eden's "verdict":
+  the emulator was removed). ES-DE's `switch` system still lists "Ryubing (Standalone)"
+  first and "Eden (Standalone)" second (`.nca .nro .nso .nsp .xci`).
+- `es_find_rules.xml` finds them as `/app/retrodeck/components/<name>/component_launcher.sh`
+  or `/var/data/retrodeck/external_components/<name>/component_launcher.sh`, i.e.
+  `~/.var/app/net.retrodeck.retrodeck/data/retrodeck/external_components/<name>/` on the
+  host. The developer's Deck uses Eden.
+- Run by RetroDECK, Eden lives in RetroDECK's sandbox: `config/eden/qt-config.ini` and
+  `data/eden/` (`keys/`, `nand/`, `sdmc/`). `[Data%20Storage]` `nand_directory` and
+  `save_directory` move the NAND and saves (empty means the default); `[System]
+  current_user` is the profile slot. Firmware is `nand/system/Contents/registered/*.nca`.
+- Saves (Eden `savedata_factory.cpp`): `<save root>/user/save/0000000000000000/<user>/<TITLE
+  ID>/`, where `<user>` is the profile UUID as two little-endian u64s, high half first
+  (`{:016X}{:016X}`); a newer `user/save/account/<uuid>/<title & ~0xFF>/0` is used when it
+  exists. Users are in `nand/system/save/8000000000000010/su/avators/profiles.dat` (0x10
+  header, then 0xC8-byte entries starting with the UUID).
+- RomM 5.4.1 has a `title_id` on ROMs ("Platform-native identity, e.g. 0100ABCD12340000").
+- Romulus: RomM's Switch firmware files go to Eden (`*.keys` to `keys/`, `.nca` files and
+  the NCAs of a firmware `.zip` to `registered/`, the zip only when no firmware is
+  installed); saves sync as a zip of the title's folder (emulator `eden`); a Switch game
+  isn't started when the emulator RetroDECK would use isn't installed, with a message
+  saying what to do. Not checked on the Deck yet.

@@ -105,7 +105,17 @@ pub fn plan(rom: &RomFiles, system_dir: &Path) -> Result<Plan> {
         root
     };
 
-    let launch = if files.len() == 1 {
+    // A PS3 disc dump: RPCS3 boots its folder; record the boot file as the game.
+    let ps3_eboot = (!loose)
+        .then(|| {
+            files
+                .iter()
+                .find(|f| crate::ps3::disc_root(&f.dest) == Some(root.as_path()))
+        })
+        .flatten();
+    let launch = if let Some(eboot) = ps3_eboot {
+        eboot.dest.clone()
+    } else if files.len() == 1 {
         files[0].dest.clone()
     } else {
         // Top-level game files of the folder (or the loose files), best format first,
@@ -230,6 +240,22 @@ mod tests {
         assert_eq!(p.root, p.launch);
         assert_eq!(p.files.len(), 3);
         assert_eq!(p.total_bytes, 116 + 375904839 + 403382529);
+    }
+
+    #[test]
+    fn ps3_disc_dump_launches_its_eboot() {
+        let d = "roms/ps3/Demon's Souls (USA)";
+        let r = rom(
+            json!({"id": 9, "fs_name": "Demon's Souls (USA)", "fs_path": "roms/ps3", "platform_fs_slug": "ps3",
+            "files": [f(1, "PS3_DISC.SFB", d, 8, "game"),
+                      f(2, "PARAM.SFO", &format!("{d}/PS3_GAME"), 1000, "game"),
+                      f(3, "EBOOT.BIN", &format!("{d}/PS3_GAME/USRDIR"), 30000000, "game"),
+                      f(4, "data.psarc", &format!("{d}/PS3_GAME/USRDIR"), 900000000, "game")]}),
+        );
+        let p = plan(&r, Path::new("/sd/roms/ps3")).unwrap();
+        assert_eq!(p.root, Path::new("/sd/roms/ps3/Demon's Souls (USA)"));
+        assert_eq!(p.launch, p.root.join("PS3_GAME/USRDIR/EBOOT.BIN"));
+        assert_eq!(p.files.len(), 4);
     }
 
     #[test]

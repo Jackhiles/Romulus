@@ -157,6 +157,8 @@ pub fn locate(
         }
         Emulator::Cemu => Err("Cemu has no save states".into()),
         Emulator::Vita3k => Err("Vita3K has no save states".into()),
+        Emulator::Rpcs3 => Err("state sync for RPCS3 isn't supported yet".into()),
+        Emulator::Eden => Err("Eden has no save states".into()),
         Emulator::Other { label } => Err(format!("state sync for {label} isn't supported yet")),
     }
 }
@@ -499,6 +501,9 @@ mod tests {
             dolphin_user: PathBuf::from("/data/dolphin-emu"),
             cemu_settings: PathBuf::from("/x"),
             vita3k_config: PathBuf::from("/x"),
+            rpcs3_vfs: PathBuf::from("/x"),
+            eden_config: PathBuf::from("/x"),
+            eden_data: PathBuf::from("/x"),
             flatpak_data: PathBuf::from("/data"),
         };
         let swan = Emulator::RetroArch {

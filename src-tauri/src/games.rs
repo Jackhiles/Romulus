@@ -17,7 +17,7 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-fn home() -> std::path::PathBuf {
+pub(crate) fn home() -> std::path::PathBuf {
     dirs::home_dir().unwrap_or_default()
 }
 
@@ -673,9 +673,15 @@ fn save_location(
 ) -> Result<sync::layout::Located, String> {
     let (emu, dirs, json) = game_env(state, cache, inst)?;
     // RomM has no save target for Vita games; Vita3K names saves by the title ID.
-    let vita_title = match emu {
+    let local_target = match emu {
         sync::emulator::Emulator::Vita3k => {
             launcher::vita::game_title_id(&inst.system_dir, &inst.launch)
+        }
+        // A disc dump's serial, from its PARAM.SFO (else RomM's save target).
+        sync::emulator::Emulator::Rpcs3 => launcher::ps3::serial(&inst.system_dir, &inst.launch),
+        // Eden names save folders by title ID: RomM's, else the one in the file name.
+        sync::emulator::Emulator::Eden => {
+            launcher::switch::title_id(json["title_id"].as_str(), &inst.launch)
         }
         _ => None,
     };
@@ -683,7 +689,7 @@ fn save_location(
         &emu,
         &inst.launch,
         &dirs,
-        vita_title.as_deref().or(json["save_target"].as_str()),
+        local_target.as_deref().or(json["save_target"].as_str()),
         json["save_target_layout"].as_str(),
     )
 }
@@ -830,6 +836,18 @@ pub async fn play_rom(
             states: 0,
         });
     }
+    // Switch: RetroDECK has no Switch emulator of its own; say so before it fails.
+    if inst
+        .system_dir
+        .file_name()
+        .is_some_and(|n| n == launcher::switch::SYSTEM)
+        && let Ok((emu, _, _)) = game_env(&state, &cache, &inst)
+        && let Some(why) = launcher::switch::launch_problem(&emu.label(), |n| {
+            launcher::switch::component_installed(&home(), n)
+        })
+    {
+        return Err(why);
+    }
     if state.playing.swap(true, Ordering::SeqCst) {
         return Err("a game is already running".into());
     }
@@ -917,6 +935,8 @@ pub async fn play_rom(
         let result = if launcher::vita::is_archive(&inst.system_dir, &inst.launch) {
             let ux0 = launcher::vita::ux0(&home());
             launcher::play_vita(&inst.launch, ux0.as_deref()).await
+        } else if let Some(target) = launcher::ps3::boot_target(&inst.system_dir, &inst.launch) {
+            launcher::play_rpcs3(&target).await
         } else {
             launcher::play(&inst.launch).await
         };

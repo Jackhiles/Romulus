@@ -85,6 +85,26 @@ pub async fn play_vita(archive: &Path, ux0: Option<&Path>) -> Result<Session> {
     Ok(session)
 }
 
+/// RPCS3's start script in the RetroDECK Flatpak.
+const RPCS3_LAUNCHER: &str = "/app/retrodeck/components/rpcs3/component_launcher.sh";
+
+/// Boot a PS3 disc dump folder or `.iso` (see [`crate::ps3`]) with RPCS3, without its
+/// game list, and wait until it exits.
+pub async fn play_rpcs3(target: &Path) -> Result<Session> {
+    let t = target.to_string_lossy().into_owned();
+    run(
+        "flatpak",
+        &[
+            "run",
+            &format!("--command={RPCS3_LAUNCHER}"),
+            FLATPAK_ID,
+            "--no-gui",
+            &t,
+        ],
+    )
+    .await
+}
+
 /// Run `program args` and time it.
 pub async fn run(program: &str, args: &[&str]) -> Result<Session> {
     let start = OffsetDateTime::now_utc();

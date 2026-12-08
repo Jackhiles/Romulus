@@ -24,6 +24,11 @@ pub struct Dirs {
     pub cemu_settings: PathBuf,
     /// Vita3K's `config.yml` (its `pref-path` holds `ux0`).
     pub vita3k_config: PathBuf,
+    /// RPCS3's `vfs.yml` (where `dev_hdd0` is).
+    pub rpcs3_vfs: PathBuf,
+    /// Eden's `qt-config.ini` and data folder (keys, NAND) as RetroDECK runs it.
+    pub eden_config: PathBuf,
+    pub eden_data: PathBuf,
     /// RetroDECK's flatpak data folder, which its emulators see as `/var/data`.
     pub flatpak_data: PathBuf,
 }
@@ -47,6 +52,9 @@ impl Dirs {
             dolphin_user: data.join("dolphin-emu"),
             cemu_settings: cfg.join("Cemu/settings.xml"),
             vita3k_config: cfg.join("Vita3K/config.yml"),
+            rpcs3_vfs: cfg.join("rpcs3/vfs.yml"),
+            eden_config: cfg.join("eden/qt-config.ini"),
+            eden_data: data.join("eden"),
             flatpak_data: data,
         }
     }
@@ -195,8 +203,9 @@ fn title_id(save_target: Option<&str>, layout: Option<&str>) -> Option<String> {
     }
 }
 
-/// A PS Vita title ID: four capital letters and five digits (`PCSE00082`).
-pub fn valid_vita_title(id: &str) -> bool {
+/// A PlayStation title ID: four capital letters and five digits (`PCSE00082` on the
+/// Vita, `BLUS30443` on the PS3).
+pub fn valid_title_id(id: &str) -> bool {
     id.len() == 9
         && id[..4].bytes().all(|b| b.is_ascii_uppercase())
         && id[4..].bytes().all(|b| b.is_ascii_digit())
@@ -211,6 +220,17 @@ fn yaml_value(text: &str, key: &str) -> Option<String> {
             .and_then(|s| s.strip_suffix(['"', '\'']))
             .unwrap_or(v);
         (!v.is_empty()).then(|| v.to_string())
+    })
+}
+
+/// RPCS3's `dev_hdd0` from its `vfs.yml` (`/dev_hdd0/: $(EmulatorDir)dev_hdd0/`, with
+/// `$(EmulatorDir): <folder>/`).
+fn rpcs3_hdd0(vfs: &str) -> Option<String> {
+    let hdd0 = yaml_value(vfs, "/dev_hdd0/")?;
+    Some(match yaml_value(vfs, "$(EmulatorDir)") {
+        Some(dir) => hdd0.replace("$(EmulatorDir)", &dir),
+        None if hdd0.contains("$(EmulatorDir)") => return None,
+        None => hdd0,
     })
 }
 
@@ -448,7 +468,7 @@ pub fn locate(
             // RomM has no save target for Vita games; the caller passes the title ID
             // read from the game itself.
             let title = save_target
-                .filter(|t| valid_vita_title(t))
+                .filter(|t| valid_title_id(t))
                 .ok_or("Romulus couldn't read this PS Vita game's title ID")?;
             // Vita3K keeps saves in `<pref-path>/ux0/user/00/savedata/<title>`, which
             // RetroDECK links to `saves/psvita/vita3k`.
@@ -463,6 +483,37 @@ pub fn locate(
                 },
                 emu,
             ))
+        }
+        Emulator::Rpcs3 => {
+            // The disc's serial (from its PARAM.SFO, else RomM's target). RPCS3 names
+            // each save folder after it (`BLUS30443-SAVE00`), like PPSSPP.
+            let serial = save_target
+                .map(|t| t.replace('-', ""))
+                .filter(|t| valid_title_id(t))
+                .ok_or("Romulus couldn't read this PS3 game's serial")?;
+            // `dev_hdd0/home/00000001/savedata`, which RetroDECK links to `saves/ps3/rpcs3`.
+            let savedata = std::fs::read_to_string(&dirs.rpcs3_vfs)
+                .ok()
+                .and_then(|t| rpcs3_hdd0(&t))
+                .map(|p| dirs.host_path(&p).join("home/00000001/savedata"))
+                .unwrap_or_else(|| dirs.saves.join("ps3/rpcs3"));
+            Ok(zipped(
+                SaveSpec::CardFolders {
+                    card_dir: savedata,
+                    prefix: serial,
+                },
+                emu,
+            ))
+        }
+        Emulator::Eden => {
+            // The game's title ID (RomM's `title_id`, else the file name), passed in.
+            let title = save_target
+                .filter(|t| crate::eden::valid_title_id(t))
+                .ok_or("Romulus couldn't find this Switch game's title ID")?;
+            let ini = std::fs::read_to_string(&dirs.eden_config).unwrap_or_default();
+            let eden = crate::eden::EdenDirs::read(&ini, &dirs.eden_data);
+            let dir = crate::eden::save_dir(&eden, title)?;
+            Ok(zipped(SaveSpec::Folder { dir }, emu))
         }
         Emulator::Other { label } => Err(format!("save sync for {label} isn't supported yet")),
     }
@@ -486,6 +537,9 @@ mod tests {
             dolphin_user: d.join("data/dolphin-emu"),
             cemu_settings: d.join("cemu.xml"),
             vita3k_config: d.join("vita3k.yml"),
+            rpcs3_vfs: d.join("vfs.yml"),
+            eden_config: d.join("qt-config.ini"),
+            eden_data: d.join("data/eden"),
             flatpak_data: d.join("data"),
         }
     }
@@ -732,6 +786,65 @@ mod tests {
         assert!(l(None).is_err());
         assert!(l(Some("../../etc")).is_err());
         assert!(l(Some("pcsa00011")).is_err());
+    }
+
+    #[test]
+    fn rpcs3_uses_the_serials_savedata_folders() {
+        let d = tempfile::tempdir().unwrap();
+        let ds = dirs(d.path(), "", "");
+        let game =
+            Path::new("/sd/retrodeck/roms/ps3/Demon's Souls (USA)/PS3_GAME/USRDIR/EBOOT.BIN");
+        let l = |t: Option<&str>| locate(&Emulator::Rpcs3, game, &ds, t, None);
+        assert_eq!(
+            l(Some("BLUS30443")).unwrap().spec,
+            SaveSpec::CardFolders {
+                card_dir: d.path().join("saves/ps3/rpcs3"),
+                prefix: "BLUS30443".into()
+            }
+        );
+        // RetroDECK's vfs.yml.
+        std::fs::write(
+            &ds.rpcs3_vfs,
+            "$(EmulatorDir): /run/media/deck/1TB SD/retrodeck/storage/rpcs3/\n/dev_hdd0/: $(EmulatorDir)dev_hdd0/\n/games/: /run/media/deck/1TB SD/retrodeck/roms/ps3/\n",
+        )
+        .unwrap();
+        let located = l(Some("BLUS-30443")).unwrap();
+        assert_eq!(
+            located.spec,
+            SaveSpec::CardFolders {
+                card_dir: PathBuf::from(
+                    "/run/media/deck/1TB SD/retrodeck/storage/rpcs3/dev_hdd0/home/00000001/savedata"
+                ),
+                prefix: "BLUS30443".into()
+            }
+        );
+        assert_eq!(located.emulator, "rpcs3");
+        assert!(l(None).is_err());
+        assert!(l(Some("..")).is_err());
+    }
+
+    #[test]
+    fn eden_uses_the_titles_save_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let ds = dirs(d.path(), "", "");
+        let game = Path::new("/sd/retrodeck/roms/switch/Celeste [01002B30028F6000].nsp");
+        let l = |t: Option<&str>| locate(&Emulator::Eden, game, &ds, t, None);
+        assert!(l(None).is_err());
+        // No Eden user yet.
+        assert!(l(Some("01002B30028F6000")).is_err());
+        let user = ds
+            .eden_data
+            .join("nand/user/save/0000000000000000/0123456789ABCDEF0123456789ABCDEF");
+        std::fs::create_dir_all(&user).unwrap();
+        let located = l(Some("01002B30028F6000")).unwrap();
+        assert_eq!(
+            located.spec,
+            SaveSpec::Folder {
+                dir: user.join("01002B30028F6000")
+            }
+        );
+        assert_eq!(located.emulator, "eden");
+        assert_eq!(located.upload_name, "autosave.zip");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! BIOS commands: what RomM has per system, what is on the device, and downloading the
-//! missing files. Placement and checks are in `launcher::bios`.
+//! missing files. Placement and checks are in `launcher::bios` (Switch keys and firmware,
+//! which go to Eden, in `launcher::switch`).
 
 use crate::games::retrodeck;
 use crate::state::{AppState, lock};
@@ -39,6 +40,33 @@ async fn parts(
     Ok((s.client.clone(), s.cache.clone()))
 }
 
+/// Switch keys and firmware go to Eden, not RetroDECK's `bios` folder.
+fn is_switch(slug: &str) -> bool {
+    // Android: the player's own emulator app keeps its keys; Romulus doesn't place them.
+    slug == launcher::switch::SYSTEM && !cfg!(target_os = "android")
+}
+
+fn check(root: &std::path::Path, slug: &str, fw: &romm_api::Firmware) -> BiosState {
+    if is_switch(slug) {
+        let eden = launcher::switch::Eden::retrodeck(&crate::games::home());
+        return launcher::switch::check(&eden, fw);
+    }
+    bios::check(root, slug, fw)
+}
+
+fn install(
+    root: &std::path::Path,
+    slug: &str,
+    fw: &romm_api::Firmware,
+    bytes: &[u8],
+) -> launcher::Result<std::path::PathBuf> {
+    if is_switch(slug) {
+        let eden = launcher::switch::Eden::retrodeck(&crate::games::home());
+        return launcher::switch::install(&eden, fw, bytes);
+    }
+    bios::install(root, slug, fw, bytes)
+}
+
 fn bios_root(state: &AppState) -> Res<std::path::PathBuf> {
     let rd = retrodeck(state).ok_or("RetroDECK was not found (is the SD card inserted?)")?;
     Ok(rd
@@ -62,10 +90,10 @@ pub async fn bios_status(state: State<'_, AppState>) -> Res<Vec<BiosSystem>> {
             platform_id: p.id,
             name: p.name.clone(),
             slug: p.slug.clone(),
-            supported: bios::target_dir(&root, &p.slug).is_some(),
+            supported: is_switch(&p.slug) || bios::target_dir(&root, &p.slug).is_some(),
             files: Vec::new(),
         });
-        let st = bios::check(&root, &p.slug, &fw);
+        let st = check(&root, &p.slug, &fw);
         sys.files.push(BiosFile {
             id: fw.id,
             name: fw.file_name,
@@ -108,11 +136,11 @@ pub async fn download_bios(state: State<'_, AppState>, platform_id: i64) -> Res<
         .await
         .map_err(|e| e.to_string())?
     {
-        if bios::check(&root, &slug, &fw) != BiosState::Missing {
+        if check(&root, &slug, &fw) != BiosState::Missing {
             continue;
         }
         let r = match client.download_firmware(&fw).await {
-            Ok(bytes) => bios::install(&root, &slug, &fw, &bytes)
+            Ok(bytes) => install(&root, &slug, &fw, &bytes)
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             Err(e) => Err(e.to_string()),

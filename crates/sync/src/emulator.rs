@@ -20,6 +20,10 @@ pub enum Emulator {
     Cemu,
     /// PS Vita.
     Vita3k,
+    /// PS3.
+    Rpcs3,
+    /// Switch.
+    Eden,
     /// Anything else, by its ES-DE label (e.g. "Vita3K (Standalone)").
     Other {
         label: String,
@@ -37,6 +41,8 @@ impl Emulator {
             Emulator::Dolphin => "dolphin".into(),
             Emulator::Cemu => "cemu".into(),
             Emulator::Vita3k => "vita3k".into(),
+            Emulator::Rpcs3 => "rpcs3".into(),
+            Emulator::Eden => "eden".into(),
             Emulator::Other { label } => label
                 .to_lowercase()
                 .split(|c: char| !c.is_ascii_alphanumeric())
@@ -55,6 +61,8 @@ impl Emulator {
             Emulator::Dolphin => "Dolphin".into(),
             Emulator::Cemu => "Cemu".into(),
             Emulator::Vita3k => "Vita3K".into(),
+            Emulator::Rpcs3 => "RPCS3".into(),
+            Emulator::Eden => "Eden".into(),
             Emulator::Other { label } => label.clone(),
         }
     }
@@ -87,6 +95,14 @@ impl Emulator {
         }
         if command.contains("%EMULATOR_VITA3K%") {
             return Emulator::Vita3k;
+        }
+        if command.contains("%EMULATOR_EDEN%") {
+            return Emulator::Eden;
+        }
+        // RetroDECK's first PS3 command, "RPCS3 Shortcut", runs a `.desktop` file that
+        // starts RPCS3; Romulus boots disc dumps and ISOs with RPCS3 itself.
+        if command.contains("%EMULATOR_RPCS3%") || label.starts_with("RPCS3") {
+            return Emulator::Rpcs3;
         }
         Emulator::Other {
             label: label.to_string(),
@@ -226,6 +242,14 @@ mod tests {
       <system><name>psvita</name>
         <command label="Vita3K (Standalone)">%EMULATOR_VITA3K% -r %INJECT%=%BASENAME%.psvita</command>
       </system>
+      <system><name>ps3</name>
+        <command label="RPCS3 Shortcut (Standalone)">%ENABLESHORTCUTS% %EMULATOR_OS-SHELL% %ROM%</command>
+        <command label="RPCS3 Directory (Standalone)">%EMULATOR_RPCS3% --no-gui %ROM%</command>
+      </system>
+      <system><name>switch</name>
+        <command label="Ryubing (Standalone)">%EMULATOR_RYUBING% %ROM%</command>
+        <command label="Eden (Standalone)">%EMULATOR_EDEN% %ROM%</command>
+      </system>
       <system><name>psp</name>
         <command label="PPSSPP (Standalone)">%EMULATOR_PPSSPP% %ROM%</command>
         <command label="PPSSPP">%EMULATOR_RETROARCH% -L %CORE_RETROARCH%/ppsspp_libretro.so %ROM%</command>
@@ -264,6 +288,16 @@ mod tests {
         let vita = resolve(&es, "psvita", "Game.vpk").unwrap();
         assert_eq!(vita, Emulator::Vita3k);
         assert_eq!(vita.romm_name(), "vita3k");
+        let ps3 = resolve(&es, "ps3", "Game/PS3_GAME/USRDIR/EBOOT.BIN").unwrap();
+        assert_eq!(ps3, Emulator::Rpcs3);
+        assert_eq!(ps3.romm_name(), "rpcs3");
+        // Ryubing is RetroDECK's first Switch command; Romulus only knows its label.
+        assert_eq!(
+            resolve(&es, "switch", "Game.nsp").unwrap(),
+            Emulator::Other {
+                label: "Ryubing (Standalone)".into()
+            }
+        );
         assert_eq!(resolve(&es, "nope", "x"), None);
     }
 
@@ -287,6 +321,10 @@ mod tests {
         .unwrap();
         assert_eq!(mgs, Emulator::DuckStation);
         assert_eq!(mgs.romm_name(), "duckstation");
+        assert_eq!(
+            Emulator::from_command("Eden (Standalone)", "%EMULATOR_EDEN% %ROM%"),
+            Emulator::Eden
+        );
         // Unknown emulators keep their ES-DE label.
         let other = Emulator::Other {
             label: "Mednafen (Standalone)".into(),

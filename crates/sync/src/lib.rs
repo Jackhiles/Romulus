@@ -6,6 +6,7 @@
 //! - [`local`]: reading, packing, backing up and applying the save on the device.
 //! - [`run`]: syncing before and after a play session.
 //! - [`duckstation`]: which memory card file DuckStation uses for a game.
+//! - [`eden`]: where Eden keeps a Switch game's save.
 //! - [`disc`]: GameCube and Wii disc IDs, for Dolphin's save names.
 //! - [`states`]: save state files, synced one by one.
 //! - [`cheevos`]: whether the emulators are signed in to RetroAchievements.
@@ -15,6 +16,7 @@
 pub mod cheevos;
 pub mod disc;
 pub mod duckstation;
+pub mod eden;
 pub mod emulator;
 pub mod engine;
 pub mod layout;

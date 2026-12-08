@@ -5,6 +5,9 @@
 //! - [`plan`]: which files of a ROM to download, where to, and which one to launch.
 //! - [`install`]: downloading (resumable, checked) and removing installs.
 //! - [`play`]: starting a game and timing the session.
+//! - [`ps3`]: PS3 disc dumps and ISOs, which RPCS3 boots directly.
+//! - [`sfo`]: reading `param.sfo` (PS3 and Vita title IDs).
+//! - [`switch`]: Switch keys, firmware and emulator checks for Eden.
 //! - [`vita`]: PS Vita games, which Vita3K installs before RetroDECK can start them.
 //!
 //! Nothing here touches save data: installs only ever create and remove the ROM files
@@ -17,7 +20,11 @@ pub mod install;
 pub mod plan;
 #[cfg(feature = "desktop")]
 pub mod play;
+pub mod ps3;
 pub mod retrodeck;
+pub mod sfo;
+#[cfg(feature = "desktop")]
+pub mod switch;
 pub mod systems;
 #[cfg(feature = "desktop")]
 pub mod vita;
@@ -27,7 +34,7 @@ pub use env::host_command;
 pub use install::{Installed, install, remove};
 pub use plan::{Plan, PlannedFile, plan};
 #[cfg(feature = "desktop")]
-pub use play::{Session, play, play_vita};
+pub use play::{Session, play, play_rpcs3, play_vita};
 pub use retrodeck::RetroDeck;
 
 #[derive(Debug, thiserror::Error)]
