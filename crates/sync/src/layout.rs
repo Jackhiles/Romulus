@@ -22,6 +22,8 @@ pub struct Dirs {
     /// Dolphin's user folder (`GC`, `Wii`, `StateSaves`).
     pub dolphin_user: PathBuf,
     pub cemu_settings: PathBuf,
+    /// Vita3K's `config.yml` (its `pref-path` holds `ux0`).
+    pub vita3k_config: PathBuf,
     /// RetroDECK's flatpak data folder, which its emulators see as `/var/data`.
     pub flatpak_data: PathBuf,
 }
@@ -44,6 +46,7 @@ impl Dirs {
             dolphin_ini: cfg.join("dolphin-emu/Dolphin.ini"),
             dolphin_user: data.join("dolphin-emu"),
             cemu_settings: cfg.join("Cemu/settings.xml"),
+            vita3k_config: cfg.join("Vita3K/config.yml"),
             flatpak_data: data,
         }
     }
@@ -190,6 +193,25 @@ fn title_id(save_target: Option<&str>, layout: Option<&str>) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// A PS Vita title ID: four capital letters and five digits (`PCSE00082`).
+pub fn valid_vita_title(id: &str) -> bool {
+    id.len() == 9
+        && id[..4].bytes().all(|b| b.is_ascii_uppercase())
+        && id[4..].bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `key: value` from a flat YAML file (Vita3K's config.yml), without quotes.
+fn yaml_value(text: &str, key: &str) -> Option<String> {
+    text.lines().find_map(|l| {
+        let v = l.strip_prefix(key)?.strip_prefix(':')?.trim();
+        let v = v
+            .strip_prefix(['"', '\''])
+            .and_then(|s| s.strip_suffix(['"', '\'']))
+            .unwrap_or(v);
+        (!v.is_empty()).then(|| v.to_string())
+    })
 }
 
 /// A save kept as a zip of files on RomM.
@@ -422,6 +444,26 @@ pub fn locate(
             let dir = dirs.host_path(&mlc).join("usr/save/00050000").join(title);
             Ok(zipped(SaveSpec::Folder { dir }, emu))
         }
+        Emulator::Vita3k => {
+            // RomM has no save target for Vita games; the caller passes the title ID
+            // read from the game itself.
+            let title = save_target
+                .filter(|t| valid_vita_title(t))
+                .ok_or("Romulus couldn't read this PS Vita game's title ID")?;
+            // Vita3K keeps saves in `<pref-path>/ux0/user/00/savedata/<title>`, which
+            // RetroDECK links to `saves/psvita/vita3k`.
+            let savedata = std::fs::read_to_string(&dirs.vita3k_config)
+                .ok()
+                .and_then(|t| yaml_value(&t, "pref-path"))
+                .map(|p| dirs.host_path(&p).join("ux0/user/00/savedata"))
+                .unwrap_or_else(|| dirs.saves.join("psvita/vita3k"));
+            Ok(zipped(
+                SaveSpec::Folder {
+                    dir: savedata.join(title),
+                },
+                emu,
+            ))
+        }
         Emulator::Other { label } => Err(format!("save sync for {label} isn't supported yet")),
     }
 }
@@ -443,6 +485,7 @@ mod tests {
             dolphin_ini: d.join("Dolphin.ini"),
             dolphin_user: d.join("data/dolphin-emu"),
             cemu_settings: d.join("cemu.xml"),
+            vita3k_config: d.join("vita3k.yml"),
             flatpak_data: d.join("data"),
         }
     }
@@ -655,6 +698,40 @@ mod tests {
             }
         );
         assert!(locate(&Emulator::Cemu, game, &ds, None, None).is_err());
+    }
+
+    #[test]
+    fn vita3k_uses_the_titles_savedata_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let ds = dirs(d.path(), "", "");
+        let game = Path::new("/sd/retrodeck/roms/psvita/Gravity Rush (USA).vpk");
+        let l = |t: Option<&str>| locate(&Emulator::Vita3k, game, &ds, t, None);
+        // No Vita3K settings: RetroDECK's saves folder (where savedata links to).
+        assert_eq!(
+            l(Some("PCSA00011")).unwrap().spec,
+            SaveSpec::Folder {
+                dir: d.path().join("saves/psvita/vita3k/PCSA00011")
+            }
+        );
+        std::fs::write(
+            &ds.vita3k_config,
+            "log-level: 2\npref-path: /run/media/deck/1TB SD/retrodeck/storage/psvita/Vita3K/\n",
+        )
+        .unwrap();
+        let located = l(Some("PCSA00011")).unwrap();
+        assert_eq!(
+            located.spec,
+            SaveSpec::Folder {
+                dir: PathBuf::from(
+                    "/run/media/deck/1TB SD/retrodeck/storage/psvita/Vita3K/ux0/user/00/savedata/PCSA00011"
+                )
+            }
+        );
+        assert_eq!(located.emulator, "vita3k");
+        assert_eq!(located.upload_name, "autosave.zip");
+        assert!(l(None).is_err());
+        assert!(l(Some("../../etc")).is_err());
+        assert!(l(Some("pcsa00011")).is_err());
     }
 
     #[test]

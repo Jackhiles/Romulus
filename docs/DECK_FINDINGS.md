@@ -158,8 +158,10 @@ backup.
 - Dreamcast: RetroArch's Flycast has no per-game VMU option set, so every game shares
   `bios/dc/vmu_save_A1.bin`; it can't sync per game. RomM's DC targets are serials
   (`MK-51035`, `file-prefix`).
-- Vita (Vita3K): games must be installed into Vita3K first and RomM has no
-  `save_target` for them; not synced.
+- Vita (Vita3K): RomM has no `save_target` for Vita games. Saves are
+  `ux0/user/00/savedata/<TITLE_ID>/`, so Romulus syncs that folder (as a zip, emulator
+  `vita3k`) using the title ID from the game's `.psvita` file or its archive's
+  `param.sfo`. See PS Vita below.
 
 ## PS Vita (Vita3K, checked 2026-12-07 on a desktop RetroDECK install)
 
@@ -179,5 +181,7 @@ backup.
   (Vita3K started with the archive), then `<game>.psvita` is written next to it and later
   plays go through RetroDECK. Removing the game removes the archive and the `.psvita`
   file; the game stays installed in Vita3K. `.pkg` + zRIF is not handled.
+- Saves: Vita3K has no save states. Its `ux0/user/00/savedata` is RetroDECK's link to
+  `saves/psvita/vita3k`; Romulus follows `pref-path` and falls back to that folder.
 - BIOS: RomM's 23 PS1/PS2 files are all in `bios/` and match RomM's md5; GBA's
   `gba_bios.bin` is missing; Switch and Xbox firmware need their own layouts.

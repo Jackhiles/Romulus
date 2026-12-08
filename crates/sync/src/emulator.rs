@@ -18,6 +18,8 @@ pub enum Emulator {
     Dolphin,
     /// Wii U.
     Cemu,
+    /// PS Vita.
+    Vita3k,
     /// Anything else, by its ES-DE label (e.g. "Vita3K (Standalone)").
     Other {
         label: String,
@@ -34,6 +36,7 @@ impl Emulator {
             Emulator::DuckStation => "duckstation".into(),
             Emulator::Dolphin => "dolphin".into(),
             Emulator::Cemu => "cemu".into(),
+            Emulator::Vita3k => "vita3k".into(),
             Emulator::Other { label } => label
                 .to_lowercase()
                 .split(|c: char| !c.is_ascii_alphanumeric())
@@ -51,6 +54,7 @@ impl Emulator {
             Emulator::DuckStation => "DuckStation".into(),
             Emulator::Dolphin => "Dolphin".into(),
             Emulator::Cemu => "Cemu".into(),
+            Emulator::Vita3k => "Vita3K".into(),
             Emulator::Other { label } => label.clone(),
         }
     }
@@ -80,6 +84,9 @@ impl Emulator {
         }
         if command.contains("%EMULATOR_CEMU%") {
             return Emulator::Cemu;
+        }
+        if command.contains("%EMULATOR_VITA3K%") {
+            return Emulator::Vita3k;
         }
         Emulator::Other {
             label: label.to_string(),
@@ -216,6 +223,9 @@ mod tests {
       <system><name>ps2</name>
         <command label="PCSX2 (Standalone)">%EMULATOR_PCSX2% -batch %ROM%</command>
       </system>
+      <system><name>psvita</name>
+        <command label="Vita3K (Standalone)">%EMULATOR_VITA3K% -r %INJECT%=%BASENAME%.psvita</command>
+      </system>
       <system><name>psp</name>
         <command label="PPSSPP (Standalone)">%EMULATOR_PPSSPP% %ROM%</command>
         <command label="PPSSPP">%EMULATOR_RETROARCH% -L %CORE_RETROARCH%/ppsspp_libretro.so %ROM%</command>
@@ -251,6 +261,9 @@ mod tests {
         assert_eq!(e.romm_name(), "retroarch-swanstation");
         assert_eq!(resolve(&es, "ps2", "Game.iso").unwrap(), Emulator::Pcsx2);
         assert_eq!(resolve(&es, "psp", "Game.iso").unwrap(), Emulator::Ppsspp);
+        let vita = resolve(&es, "psvita", "Game.vpk").unwrap();
+        assert_eq!(vita, Emulator::Vita3k);
+        assert_eq!(vita.romm_name(), "vita3k");
         assert_eq!(resolve(&es, "nope", "x"), None);
     }
 

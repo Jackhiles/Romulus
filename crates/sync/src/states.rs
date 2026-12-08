@@ -156,6 +156,7 @@ pub fn locate(
             )
         }
         Emulator::Cemu => Err("Cemu has no save states".into()),
+        Emulator::Vita3k => Err("Vita3K has no save states".into()),
         Emulator::Other { label } => Err(format!("state sync for {label} isn't supported yet")),
     }
 }
@@ -497,6 +498,7 @@ mod tests {
             dolphin_ini: PathBuf::from("/x"),
             dolphin_user: PathBuf::from("/data/dolphin-emu"),
             cemu_settings: PathBuf::from("/x"),
+            vita3k_config: PathBuf::from("/x"),
             flatpak_data: PathBuf::from("/data"),
         };
         let swan = Emulator::RetroArch {

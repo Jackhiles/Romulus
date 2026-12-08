@@ -64,6 +64,31 @@ pub fn remove_ticket(archive: &Path) -> Result<()> {
     }
 }
 
+/// The title ID of a Vita game installed at `launch` in `system_dir`: from its `.psvita`
+/// file (the game itself, or the one Romulus wrote next to an archive), else from the
+/// archive. None for other systems or when it can't be read.
+pub fn game_title_id(system_dir: &Path, launch: &Path) -> Option<String> {
+    if system_dir.file_name().is_none_or(|n| n != SYSTEM) {
+        return None;
+    }
+    let ticket = if ext(launch) == TICKET_EXT {
+        launch.to_path_buf()
+    } else if is_archive(system_dir, launch) {
+        ticket_path(launch)
+    } else {
+        return None;
+    };
+    let from_ticket = std::fs::read_to_string(&ticket)
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| valid_title_id(t));
+    from_ticket.or_else(|| {
+        is_archive(system_dir, launch)
+            .then(|| archive_title_id(launch).ok())
+            .flatten()
+    })
+}
+
 /// Vita3K's `ux0` folder in RetroDECK: `pref-path` in Vita3K's `config.yml` (RetroDECK
 /// sets it to `<storage>/psvita/Vita3K/`), else Vita3K's default next to the config.
 pub fn ux0(home: &Path) -> Option<PathBuf> {
@@ -294,6 +319,28 @@ pub(crate) mod tests {
         assert!(!is_installed(&u, "PCSE00082"));
         std::fs::write(u.join("app/PCSE00082/eboot.bin"), b"SCE").unwrap();
         assert!(is_installed(&u, "PCSE00082"));
+    }
+
+    #[test]
+    fn title_id_comes_from_the_ticket_else_the_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let sys = dir.path().join("psvita");
+        std::fs::create_dir(&sys).unwrap();
+        let game = sys.join("Persona 4 Golden (USA).vpk");
+        archive(
+            &game,
+            &[("sce_sys/param.sfo", &sfo(&[("TITLE_ID", "PCSE00120")]))],
+        );
+        assert_eq!(game_title_id(&sys, &game).as_deref(), Some("PCSE00120"));
+        write_ticket(&game, "PCSE00121").unwrap();
+        assert_eq!(game_title_id(&sys, &game).as_deref(), Some("PCSE00121"));
+        // A .psvita file from RomM is the game.
+        let own = sys.join("Own.psvita");
+        std::fs::write(&own, "PCSB00001\n").unwrap();
+        assert_eq!(game_title_id(&sys, &own).as_deref(), Some("PCSB00001"));
+        std::fs::write(&own, "not an id").unwrap();
+        assert_eq!(game_title_id(&sys, &own), None);
+        assert_eq!(game_title_id(&dir.path().join("psx"), &game), None);
     }
 
     #[test]

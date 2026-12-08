@@ -672,11 +672,18 @@ fn save_location(
     inst: &Installed,
 ) -> Result<sync::layout::Located, String> {
     let (emu, dirs, json) = game_env(state, cache, inst)?;
+    // RomM has no save target for Vita games; Vita3K names saves by the title ID.
+    let vita_title = match emu {
+        sync::emulator::Emulator::Vita3k => {
+            launcher::vita::game_title_id(&inst.system_dir, &inst.launch)
+        }
+        _ => None,
+    };
     sync::layout::locate(
         &emu,
         &inst.launch,
         &dirs,
-        json["save_target"].as_str(),
+        vita_title.as_deref().or(json["save_target"].as_str()),
         json["save_target_layout"].as_str(),
     )
 }
