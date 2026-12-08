@@ -175,8 +175,13 @@ backup.
   `saves/psvita/vita3k`.
 - Vita3K (v0.2.1) is not on RetroDECK's `PATH`; its start script is
   `/app/retrodeck/components/vita3k/component_launcher.sh` (prints `log: command not
-  found` when run outside RetroDECK, harmlessly). `Vita3K <archive>` installs a
+  found` when run outside RetroDECK, harmlessly). `Vita3K -- <archive>` installs a
   `.vpk`/`.zip` (or folder) and runs it.
+- The `--` is needed (checked 2026-12-08 on the Deck, Vita3K 0.2.1 4103-e6ac4272): its CLI11
+  parser allows Windows-style options and extras, so an absolute path (`/run/media/...`)
+  is read as an unknown `/run...` option and dropped. Vita3K then opens its game list and
+  installs nothing (its log, `~/.var/app/net.retrodeck.retrodeck/cache/Vita3K/vita3k.log`,
+  has no `input-content-path` line). `flatpak run` passes the `--` through.
 - Romulus: a `.vpk`/`.zip` in `roms/psvita` is installed into Vita3K on its first play
   (Vita3K started with the archive), then `<game>.psvita` is written next to it and later
   plays go through RetroDECK. Removing the game removes the archive and the `.psvita`

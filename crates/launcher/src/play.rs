@@ -69,6 +69,9 @@ pub async fn play_vita(archive: &Path, ux0: Option<&Path>) -> Result<Session> {
             "run",
             &format!("--command={VITA3K_LAUNCHER}"),
             FLATPAK_ID,
+            // Vita3K's parser takes Windows-style `/option`s and drops unknown ones, so
+            // an absolute path is lost unless `--` marks it as the content path.
+            "--",
             &a,
         ],
     )
