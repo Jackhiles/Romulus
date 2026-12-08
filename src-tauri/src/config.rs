@@ -24,6 +24,10 @@ pub struct Config {
     pub music: bool,
     /// Music volume, 0-100.
     pub music_volume: u8,
+    /// Clicks and chimes when moving around and choosing (played by the UI).
+    pub menu_sounds: bool,
+    /// Menu sound volume, 0-100.
+    pub menu_sounds_volume: u8,
     /// Sync saves with RomM before and after playing.
     pub save_sync: bool,
     /// Also sync save states (only with states from the same emulator).
@@ -71,6 +75,8 @@ impl Default for Config {
             state_sync: true,
             music: true,
             music_volume: 40,
+            menu_sounds: true,
+            menu_sounds_volume: 50,
             web_gamepad: false,
             last_run_version: None,
             retrodeck_roms: None,

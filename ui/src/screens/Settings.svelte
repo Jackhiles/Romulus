@@ -13,6 +13,7 @@
   import { onAction, setWebGamepad, type Action } from '../lib/input'
   import { library, refresh } from '../lib/library.svelte'
   import { ACCENTS, CLOCKS, THEMES, UI_SCALES, applyLook, cycle } from '../lib/look.svelte'
+  import { applySounds } from '../lib/sounds'
   import { back, push, type Screen, type SettingsPage } from '../lib/nav.svelte'
   import { downloadCount } from '../lib/play.svelte'
   import { toast } from '../lib/toast.svelte'
@@ -80,6 +81,7 @@
     }
     if (p.web_gamepad !== undefined) setWebGamepad(p.web_gamepad)
     applyLook(p)
+    applySounds(p)
     await load()
   }
 
@@ -205,12 +207,10 @@
     const rows: Row[] = [
       { kind: 'link', label: TITLES.library, note: 'Server, sync, downloads and storage', run: sub('library') },
       { kind: 'link', label: TITLES.appearance, note: 'Theme, colour, size, clock and effects', run: sub('appearance') },
+      { kind: 'link', label: TITLES.sound, note: desktop ? 'Menu sounds and game music' : 'Menu sounds', run: sub('sound') },
     ]
     if (desktop) {
-      rows.push(
-        { kind: 'link', label: TITLES.sound, note: 'Game music', run: sub('sound') },
-        { kind: 'link', label: TITLES.saves, note: 'Save sync, backups and BIOS files', run: sub('saves') },
-      )
+      rows.push({ kind: 'link', label: TITLES.saves, note: 'Save sync, backups and BIOS files', run: sub('saves') })
     }
     rows.push(
       { kind: 'link', label: TITLES.system, note: 'Updates, controller, Steam and troubleshooting', run: sub('system') },
@@ -338,7 +338,19 @@
   }
 
   function soundRows(s: Settings): Row[] {
-    return [
+    const rows: Row[] = [
+      { kind: 'toggle', label: 'Menu sounds', note: 'Clicks and chimes as you move around and choose', on: s.menu_sounds, set: (on) => patch({ menu_sounds: on }) },
+      {
+        kind: 'slider',
+        label: 'Menu sound volume',
+        level: s.menu_sounds_volume / 100,
+        value: `${s.menu_sounds_volume}%`,
+        cycle: (d) => patch({ menu_sounds_volume: Math.min(100, Math.max(0, s.menu_sounds_volume + d * 10)) }),
+      },
+    ]
+    // Game music is desktop only.
+    if (!desktop) return rows
+    rows.push(
       { kind: 'toggle', label: 'Game music', note: 'Plays a game’s soundtrack on its page, when RomM has one', on: s.music, set: (on) => patch({ music: on }) },
       {
         kind: 'slider',
@@ -347,7 +359,8 @@
         value: `${s.music_volume}%`,
         cycle: (d) => patch({ music_volume: Math.min(100, Math.max(0, s.music_volume + d * 10)) }),
       },
-    ]
+    )
+    return rows
   }
 
   function savesRows(s: Settings): Row[] {

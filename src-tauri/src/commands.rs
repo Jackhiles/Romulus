@@ -593,6 +593,8 @@ pub struct SettingsPatch {
     state_sync: Option<bool>,
     music: Option<bool>,
     music_volume: Option<u8>,
+    menu_sounds: Option<bool>,
+    menu_sounds_volume: Option<u8>,
     theme: Option<String>,
     accent: Option<String>,
     ui_scale: Option<u16>,
@@ -656,6 +658,12 @@ pub fn update_settings(
         if let Some(v) = patch.music_volume {
             cfg.music_volume = v.min(100);
             state.music.set_volume(cfg.music_volume as f32 / 100.0);
+        }
+        if let Some(v) = patch.menu_sounds {
+            cfg.menu_sounds = v;
+        }
+        if let Some(v) = patch.menu_sounds_volume {
+            cfg.menu_sounds_volume = v.min(100);
         }
         // Save sync and music are desktop only (see mobile::adjust_config).
         let desktop = !cfg!(target_os = "android");

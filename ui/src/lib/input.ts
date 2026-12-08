@@ -5,6 +5,7 @@
 //  - the keyboard (development, and Steam's keyboard-and-mouse layouts)
 import { listen } from '@tauri-apps/api/event'
 import { noteInput } from './perf'
+import { cueFor, play } from './sounds'
 
 export type Action =
   | 'up' | 'down' | 'left' | 'right'
@@ -36,6 +37,8 @@ let lastInput = 0
 export function dispatch(e: PadEvent) {
   lastInput = performance.now()
   noteInput()
+  const cue = cueFor(e.action)
+  if (cue) play(cue, e.repeat)
   for (let i = handlers.length - 1; i >= 0; i--) {
     if (handlers[i](e) === true) return
   }

@@ -5,6 +5,7 @@
   import { api } from './lib/api'
   import { onAction, setWebGamepad } from './lib/input'
   import { applyLook } from './lib/look.svelte'
+  import { applySounds } from './lib/sounds'
   import { initLibrary, library, refresh } from './lib/library.svelte'
   import { back, current, nav, reset } from './lib/nav.svelte'
   import { device, initDevice, loadInstalled } from './lib/play.svelte'
@@ -53,6 +54,7 @@
       const settings = await api.settings()
       setWebGamepad(settings.web_gamepad)
       applyLook(settings)
+      applySounds(settings)
       if (s.server_url && s.signed_in) {
         // Show the cache immediately, then sync in the background.
         reset({ name: 'platforms' })

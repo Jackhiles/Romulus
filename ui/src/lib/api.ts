@@ -89,6 +89,8 @@ export interface Settings {
   state_sync: boolean
   music: boolean
   music_volume: number
+  menu_sounds: boolean
+  menu_sounds_volume: number
   systems_view: SystemsView
   games_view: Record<string, GamesView>
   theme: Theme

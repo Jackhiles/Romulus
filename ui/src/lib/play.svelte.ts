@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event'
 import { games, onDownload, onGame } from './api'
 import { size } from './format'
 import { toast } from './toast.svelte'
+import { play as playSound } from './sounds'
 
 export const device = $state({
   installed: new Set<number>(),
@@ -71,6 +72,7 @@ export function initDevice() {
     switch (e.stage) {
       case 'started':
         device.playing = e.rom_id
+        playSound('launch')
         break
       case 'ended': {
         device.playing = null

@@ -35,6 +35,8 @@ const settings = {
   state_sync: true,
   music: true,
   music_volume: 40,
+  menu_sounds: true,
+  menu_sounds_volume: 50,
   systems_view: 'carousel',
   games_view: {} as Record<string, string>,
   theme: 'default',
