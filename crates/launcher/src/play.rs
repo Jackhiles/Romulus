@@ -69,6 +69,11 @@ pub async fn play_vita(archive: &Path, ux0: Option<&Path>) -> Result<Session> {
             "run",
             &format!("--command={VITA3K_LAUNCHER}"),
             FLATPAK_ID,
+            // Vita3K 0.2.1 installs the archive but its own auto-boot is lost (set on a
+            // copy of its config the window never reads); `-r` reaches the window, which
+            // boots the game once the install is done.
+            "-r",
+            &title_id,
             // Vita3K's parser takes Windows-style `/option`s and drops unknown ones, so
             // an absolute path is lost unless `--` marks it as the content path.
             "--",

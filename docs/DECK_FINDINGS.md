@@ -182,6 +182,10 @@ backup.
   is read as an unknown `/run...` option and dropped. Vita3K then opens its game list and
   installs nothing (its log, `~/.var/app/net.retrodeck.retrodeck/cache/Vita3K/vita3k.log`,
   has no `input-content-path` line). `flatpak run` passes the `--` through.
+- That build installs the archive but stays on its home screen: `main.cpp` sets the
+  title to boot on its own `cfg`, which `app::init` has already moved into `emuenv.cfg`,
+  the copy the Qt window reads. Romulus passes `-r <TITLE_ID> -- <archive>`: `-r` is in
+  `emuenv.cfg` from the start, and the window boots it after the install.
 - Romulus: a `.vpk`/`.zip` in `roms/psvita` is installed into Vita3K on its first play
   (Vita3K started with the archive), then `<game>.psvita` is written next to it and later
   plays go through RetroDECK. Removing the game removes the archive and the `.psvita`
