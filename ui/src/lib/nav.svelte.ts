@@ -26,7 +26,7 @@ export type Screen = Saved &
   )
 
 /** Settings sub-pages; none is the main menu. */
-export type SettingsPage = 'library' | 'appearance' | 'sound' | 'saves' | 'system'
+export type SettingsPage = 'library' | 'appearance' | 'sound' | 'saves' | 'switch' | 'system'
 
 export const nav = $state({ stack: [] as Screen[] })
 

@@ -7,7 +7,7 @@
   import Backdrop from '../components/Backdrop.svelte'
   import Footer from '../components/Footer.svelte'
   import Header from '../components/Header.svelte'
-  import { api, onUpdateProgress, type Release, type FolderAccess, type Settings, type Status, type StorageInfo } from '../lib/api'
+  import { api, onEdenProgress, onUpdateProgress, type EdenStatus, type Release, type FolderAccess, type Settings, type Status, type StorageInfo } from '../lib/api'
   import { ANDROID } from '../lib/app'
   import { ago, size } from '../lib/format'
   import { onAction, setWebGamepad, type Action } from '../lib/input'
@@ -31,6 +31,9 @@
   let checking = $state(false)
   let installing = $state<string | null>(null)
   let installed = $state(false)
+  let eden = $state<EdenStatus | null>(null)
+  let edenLatest = $state<string | null>(null)
+  let edenInstalling = $state<string | null>(null)
   // svelte-ignore state_referenced_locally
   let index = $state(entry.index ?? 0)
   let listEl: HTMLElement | undefined = $state()
@@ -46,6 +49,7 @@
     appearance: 'Appearance',
     sound: 'Sound',
     saves: 'Saves & BIOS',
+    switch: 'Switch emulator',
     system: 'System',
   }
   const LEVELS = ['error', 'warn', 'info', 'debug', 'trace']
@@ -64,6 +68,45 @@
     ])
   }
   load()
+
+  async function loadEden() {
+    eden = await api.edenStatus().catch(() => null)
+  }
+  if (page === 'switch') {
+    loadEden()
+    api
+      .edenLatest()
+      .then((v) => (edenLatest = v))
+      .catch(() => {})
+  }
+
+  async function installEden() {
+    if (edenInstalling || eden?.installing) return
+    edenInstalling = 'Starting…'
+    const off = await onEdenProgress((p) => {
+      edenInstalling = p.stage === 'unpacking' ? 'Unpacking…' : `${Math.floor((p.done / p.total) * 100)}%`
+    })
+    try {
+      const v = await api.installEden()
+      toast(`Eden ${v} is installed and RetroDECK starts Switch games with it.`)
+    } catch (e) {
+      toast(`Could not install Eden: ${e}`, 'error', 7000)
+    } finally {
+      off()
+      edenInstalling = null
+      await loadEden()
+    }
+  }
+
+  async function useEden() {
+    try {
+      await api.useEden()
+      toast('RetroDECK now starts Switch games with Eden.')
+    } catch (e) {
+      toast(String(e), 'error')
+    }
+    await loadEden()
+  }
 
   // Android: back from the system settings page (storage access, installing apps).
   const onVisible = () => {
@@ -369,7 +412,49 @@
       { kind: 'toggle', label: 'Save state sync', note: 'Same emulator only', on: s.state_sync, set: (on) => patch({ state_sync: on }) },
       { kind: 'link', label: 'Save backups', note: 'Saves Romulus replaced; restore one', run: () => push({ name: 'backups' }) },
       { kind: 'link', label: 'BIOS files', note: 'Get BIOS files from RomM', run: () => push({ name: 'bios' }) },
+      ...(desktop
+        ? [{ kind: 'link', label: TITLES.switch, note: 'Install Eden into RetroDECK', run: sub('switch') } satisfies Row]
+        : []),
     ]
+  }
+
+  function switchRows(e: EdenStatus | null): Row[] {
+    if (!e) return [{ kind: 'action', label: 'Eden', value: 'Checking…' }]
+    if (!e.supported) return [{ kind: 'action', label: 'Eden', note: 'Needs RetroDECK on this device', value: 'Unavailable' }]
+    const busy = edenInstalling ?? (e.installing ? 'Installing…' : null)
+    const update = e.version && edenLatest && edenLatest !== e.version
+    const install: Row = busy
+      ? { kind: 'action', label: 'Eden', note: 'Downloading from eden-emu.dev', value: busy }
+      : e.version
+        ? {
+            kind: 'action',
+            label: 'Eden',
+            note: update ? `Version ${e.version} installed` : 'Installed by Romulus; A reinstalls',
+            value: update ? `Update to ${edenLatest}` : `Version ${e.version}`,
+            run: installEden,
+          }
+        : {
+            kind: 'action',
+            label: 'Eden',
+            note: e.present ? 'An Eden from elsewhere is installed; A replaces it (the old one is kept)' : 'Switch emulator, downloaded from eden-emu.dev',
+            value: edenLatest ? `Install ${edenLatest}` : 'Install',
+            run: installEden,
+          }
+    const rows: Row[] = [install]
+    if (e.present)
+      rows.push({
+        kind: 'action',
+        label: 'Use for Switch games',
+        note: 'ES-DE\'s alternative emulator for Switch',
+        value: e.chosen ? 'Yes' : 'Set',
+        run: e.chosen ? undefined : useEden,
+      })
+    rows.push(
+      { kind: 'action', label: 'Keys', value: e.keys ? 'Present' : 'Missing' },
+      { kind: 'action', label: 'Firmware', value: e.firmware ? 'Present' : 'Missing' },
+      { kind: 'link', label: 'Get keys and firmware', note: 'From RomM\'s Switch BIOS files', run: () => push({ name: 'bios' }) },
+    )
+    return rows
   }
 
   function systemRows(st: Status, s: Settings): Row[] {
@@ -440,6 +525,9 @@
         break
       case 'saves':
         rows = savesRows(settings)
+        break
+      case 'switch':
+        rows = switchRows(eden)
         break
       case 'system':
         rows = systemRows(status, settings)

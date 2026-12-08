@@ -3,6 +3,7 @@ pub mod app;
 mod bios;
 mod commands;
 pub mod config;
+mod eden;
 mod games;
 #[cfg(not(target_os = "android"))]
 mod input;
@@ -147,6 +148,10 @@ pub fn run() {
             music::stop_music,
             bios::bios_status,
             bios::download_bios,
+            eden::eden_status,
+            eden::eden_latest,
+            eden::install_eden,
+            eden::use_eden,
             games::retrodeck_status,
             games::folder_access,
             games::install_status,

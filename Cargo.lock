@@ -2624,6 +2624,7 @@ dependencies = [
  "futures-util",
  "hex",
  "md-5",
+ "reqwest 0.12.28",
  "romm-api",
  "serde",
  "serde_json",

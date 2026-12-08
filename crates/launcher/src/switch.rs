@@ -71,7 +71,7 @@ impl Eden {
         Self::read(&ini, &app.join("data/eden"))
     }
 
-    fn has_firmware(&self) -> bool {
+    pub fn has_firmware(&self) -> bool {
         std::fs::read_dir(&self.firmware).is_ok_and(|r| {
             r.flatten()
                 .any(|e| is_nca(&e.file_name().to_string_lossy()))
@@ -247,10 +247,7 @@ pub fn component_installed(home: &Path, name: &str) -> bool {
     let bundled = format!(
         "net.retrodeck.retrodeck/current/active/files/retrodeck/components/{name}/component_launcher.sh"
     );
-    let external = home
-        .join(".var/app")
-        .join(FLATPAK_ID)
-        .join("data/retrodeck/external_components")
+    let external = crate::eden::components_dir(home)
         .join(name)
         .join("component_launcher.sh");
     home.join(".local/share/flatpak/app")
@@ -270,16 +267,14 @@ pub fn launch_problem(label: &str, installed: impl Fn(&str) -> bool) -> Option<S
     if installed(wanted) {
         return None;
     }
-    let external = format!("~/.var/app/{FLATPAK_ID}/data/retrodeck/external_components/eden/");
     Some(if wanted == "ryubing" && installed("eden") {
-        "RetroDECK starts Switch games with Ryubing, which isn't installed. In ES-DE, choose \
-         Eden for Switch (Other settings → Alternative emulators), then try again."
+        "RetroDECK starts Switch games with Ryubing, which isn't installed. Choose Eden in \
+         Settings → Saves & BIOS → Switch emulator, then try again."
             .to_string()
     } else {
-        format!(
-            "RetroDECK no longer includes a Switch emulator. Add Eden as a RetroDECK external \
-             component (its component_launcher.sh in {external}), then try again."
-        )
+        "RetroDECK no longer includes a Switch emulator. Install Eden in Settings → Saves & \
+         BIOS → Switch emulator, then try again."
+            .to_string()
     })
 }
 
@@ -402,17 +397,17 @@ mod tests {
         assert!(
             launch_problem("Eden (Standalone)", none)
                 .unwrap()
-                .contains("external")
+                .contains("Install Eden")
         );
         assert!(
             launch_problem("Ryubing (Standalone)", eden_only)
                 .unwrap()
-                .contains("choose Eden")
+                .contains("Choose Eden")
         );
         assert!(
             launch_problem("Ryubing (Standalone)", none)
                 .unwrap()
-                .contains("Add Eden")
+                .contains("Install Eden")
         );
         let home = tempfile::tempdir().unwrap();
         assert!(!component_installed(home.path(), "eden"));

@@ -3,6 +3,7 @@
 //! - [`retrodeck`]: where RetroDECK keeps ROMs, BIOS, saves and states.
 //! - [`systems`]: which RetroDECK folder a RomM platform goes in.
 //! - [`plan`]: which files of a ROM to download, where to, and which one to launch.
+//! - [`eden`]: downloading Eden and installing it into RetroDECK.
 //! - [`install`]: downloading (resumable, checked) and removing installs.
 //! - [`play`]: starting a game and timing the session.
 //! - [`ps3`]: PS3 disc dumps and ISOs, which RPCS3 boots directly.
@@ -14,6 +15,8 @@
 //! they downloaded, inside the ROM folder.
 
 pub mod bios;
+#[cfg(feature = "desktop")]
+pub mod eden;
 #[cfg(feature = "desktop")]
 pub mod env;
 pub mod install;
@@ -57,6 +60,9 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("could not start RetroDECK: {0}")]
     Launch(String),
+    /// Setting up an emulator (Eden) failed; the message says why.
+    #[error("{0}")]
+    Setup(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

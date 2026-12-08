@@ -52,6 +52,8 @@ const row = (r: FixtureRom) => {
   return rest
 }
 
+const eden = { supported: true, present: false, version: null as string | null, chosen: false, keys: true, firmware: false, installing: false }
+
 // Events: listeners registered through `plugin:event|listen`, fired by emit().
 const callbacks = new Map<number, (e: unknown) => void>()
 const listeners: { event: string; handler: number }[] = []
@@ -97,6 +99,28 @@ const handlers: Record<string, (a: any) => unknown> = {
     emit('download', { stage: 'cancelled', rom_id: romId })
   },
   remove_rom: ({ romId }) => installed.delete(romId),
+  eden_status: () => ({ ...eden }),
+  eden_latest: () => '0.2.1',
+  install_eden: () =>
+    new Promise((resolve) => {
+      const total = 67544163
+      let done = 0
+      eden.installing = true
+      const t = setInterval(() => {
+        done = Math.min(total, done + total / 12)
+        emit('eden-progress', done < total ? { stage: 'downloading', done, total } : { stage: 'unpacking' })
+        if (done >= total) {
+          clearInterval(t)
+          setTimeout(() => {
+            Object.assign(eden, { present: true, version: '0.2.1', chosen: true, installing: false })
+            resolve('0.2.1')
+          }, 600)
+        }
+      }, 200)
+    }),
+  use_eden: () => {
+    eden.chosen = true
+  },
   play_rom: ({ romId, choice }) => {
     // The first play of each game reports a save conflict, to preview the dialog.
     if (!choice && !conflicted.has(romId)) {

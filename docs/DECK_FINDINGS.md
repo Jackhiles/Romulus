@@ -234,3 +234,19 @@ backup.
   installed); saves sync as a zip of the title's folder (emulator `eden`); a Switch game
   isn't started when the emulator RetroDECK would use isn't installed, with a message
   saying what to do. Not checked on the Deck yet.
+- Eden's releases (Forgejo, checked 2026-12-07): `https://git.eden-emu.dev/api/v1/repos/
+  eden-emu/eden/releases` lists stable v0.2.1 with assets on `stable.eden-emu.dev`:
+  `Eden-Linux-v<ver>-<variant>-clang-pgo.AppImage` (variants `amd64`, `steamdeck`,
+  `rog-ally`, plus gcc builds) and `Eden-Linux-<variant>-clang-pgo.AppImage.zsync`. The API
+  gives these assets size 0 and there are no checksum files; the `.zsync` header's
+  `Filename`, `Length` and `SHA-1` are the only way to check a download.
+- The v0.2.1 AppImage unpacks with `--appimage-extract` (no FUSE needed) to `AppDir/`, with
+  `squashfs-root` a symlink to it; its `AppRun` (sharun) starts inside RetroDECK's sandbox
+  (`flatpak run --command=<AppRun> net.retrodeck.retrodeck`) without missing libraries.
+- Romulus' installer (Settings → Saves & BIOS → Switch emulator) downloads the Steam Deck
+  (DMI `Valve` `Jupiter`/`Galileo`) or amd64 build, checks it against the `.zsync`, unpacks
+  it to `external_components/eden/app/`, writes `component_launcher.sh` (`exec app/AppRun`)
+  and `romulus.json`, and sets `<alternativeEmulator><label>Eden (Standalone)</label>` in
+  `ES-DE/gamelists/switch/gamelist.xml` (backed up first). An `eden` folder Romulus didn't
+  make is kept as `eden.backup-<time>`. Tested end to end in a scratch home; not on the
+  Deck yet.

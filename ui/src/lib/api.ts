@@ -144,6 +144,10 @@ export const api = {
   refreshLibrary: () => invoke<boolean>('refresh_library'),
   checkUpdate: () => invoke<Release | null>('check_update'),
   installUpdate: () => invoke<void>('install_update'),
+  edenStatus: () => invoke<EdenStatus>('eden_status'),
+  edenLatest: () => invoke<string>('eden_latest'),
+  installEden: () => invoke<string>('install_eden'),
+  useEden: () => invoke<void>('use_eden'),
   restartApp: () => invoke<void>('restart_app'),
   whatsNew: () => invoke<string | null>('whats_new'),
   settings: () => invoke<Settings>('settings'),
@@ -164,6 +168,27 @@ export const api = {
 
 export function onRefresh(f: (e: RefreshEvent) => void): Promise<UnlistenFn> {
   return listen<RefreshEvent>('refresh', (e) => f(e.payload))
+}
+
+/** Eden (the Switch emulator) as installed in RetroDECK. */
+export interface EdenStatus {
+  /** Romulus can install Eden here (a desktop with RetroDECK). */
+  supported: boolean
+  /** Some Eden is installed as a RetroDECK component. */
+  present: boolean
+  /** The version Romulus installed, if it did. */
+  version: string | null
+  /** ES-DE starts Switch games with Eden. */
+  chosen: boolean
+  keys: boolean
+  firmware: boolean
+  installing: boolean
+}
+
+export type EdenProgress = { stage: 'downloading'; done: number; total: number } | { stage: 'unpacking' }
+
+export function onEdenProgress(f: (p: EdenProgress) => void): Promise<UnlistenFn> {
+  return listen<EdenProgress>('eden-progress', (e) => f(e.payload))
 }
 
 export function onUpdateProgress(f: (done: number, total: number | null) => void): Promise<UnlistenFn> {
