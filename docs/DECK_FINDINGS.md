@@ -248,5 +248,22 @@ backup.
   it to `external_components/eden/app/`, writes `component_launcher.sh` (`exec app/AppRun`)
   and `romulus.json`, and sets `<alternativeEmulator><label>Eden (Standalone)</label>` in
   `ES-DE/gamelists/switch/gamelist.xml` (backed up first). An `eden` folder Romulus didn't
-  make is kept as `eden.backup-<time>`. Tested end to end in a scratch home; not on the
-  Deck yet.
+  make is kept as `eden.backup-<time>`. Installed this way on the Deck (2026-12-08): the
+  install and the ES-DE choice worked, and 238 firmware NCAs went in from RomM.
+- **RetroDECK 0.10.10b can't start Eden** (checked on the Deck 2026-12-08): its
+  `es_find_rules.xml` has two `<emulator name="EDEN">` sections (ES-DE's AppImage/Flatpak
+  one and RetroDECK's component one). `run_game.sh`'s `find_emulator` takes
+  `xmllint --xpath "//emulator[@name='EDEN']"`, gets both, and the second xmllint call
+  fails to parse them ("Extra content at the end of the document"), so it logs "no valid
+  path found for emulator: EDEN" and runs the ROM path as a command: `flatpak run` exits
+  0 after a second with nothing started. `run_game.sh` only reads the bundled
+  `es_systems.xml`, so a custom system can't work around it. Romulus starts Switch games
+  itself: `flatpak run --command=/var/data/retrodeck/external_components/eden/
+  component_launcher.sh net.retrodeck.retrodeck <rom>` (inside the sandbox
+  `XDG_CONFIG_HOME`/`XDG_DATA_HOME` are RetroDECK's `config`/`data`, as Eden's paths above).
+- RomM sent 13 Sentinels as `<game>/<game>.nsp` (no ID in the name, no `title_id`) plus
+  `update/... [01003FC01670C800][v65536][UPD].nsp`; Romulus takes the title ID from any
+  file of the install (update `...800` and DLC `<game + 0x1000> + n` give the game's ID).
+- Eden won't run games without `prod.keys` in `data/eden/keys/`; RomM's Switch firmware
+  on the developer's server has the firmware zip but no keys. Romulus says so before
+  starting a Switch game.

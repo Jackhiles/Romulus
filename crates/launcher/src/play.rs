@@ -105,6 +105,18 @@ pub async fn play_rpcs3(target: &Path) -> Result<Session> {
     .await
 }
 
+/// Start a Switch game with Eden, through its start script inside RetroDECK's Flatpak
+/// (`launcher`, from [`crate::switch::eden_launcher`]). RetroDECK 0.10.10b can't start
+/// Eden itself: its find rules list EDEN twice, so its emulator lookup fails.
+pub async fn play_eden(launcher: &str, game: &Path) -> Result<Session> {
+    let g = game.to_string_lossy().into_owned();
+    run(
+        "flatpak",
+        &["run", &format!("--command={launcher}"), FLATPAK_ID, &g],
+    )
+    .await
+}
+
 /// Run `program args` and time it.
 pub async fn run(program: &str, args: &[&str]) -> Result<Session> {
     let start = OffsetDateTime::now_utc();

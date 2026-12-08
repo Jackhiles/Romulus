@@ -5,7 +5,7 @@ members = ["src-tauri", "src-tauri/plugins/android-host", "crates/romm-api", "cr
 exclude = ["vita"]
 
 [workspace.package]
-version = "0.10.0"
+version = "0.10.1-rc.1"
 edition = "2024"
 license = "MIT"
 

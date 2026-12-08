@@ -227,18 +227,65 @@ pub fn install(eden: &Eden, fw: &Firmware, bytes: &[u8]) -> Result<PathBuf> {
     }
 }
 
-/// A Switch title ID from RomM's `title_id`, else from `[0100ABCD12340000]` in the game's
-/// file name; an update's ID (`...800`) becomes its game's (`...000`).
-pub fn title_id(romm: Option<&str>, launch: &Path) -> Option<String> {
+/// The game's title ID for a Switch content ID: an update (`...800`) or DLC
+/// (`<game + 0x1000> + n`) belongs to the game whose ID ends in `000`.
+fn base_title(id: u64) -> u64 {
+    match id & 0xFFF {
+        0 => id,
+        0x800 => id & !0xFFF,
+        _ => (id & !0xFFF).wrapping_sub(0x1000),
+    }
+}
+
+/// A Switch title ID from RomM's `title_id`, else from `[0100ABCD12340000]` in the name
+/// of the game's file or of another file of the install (an update or DLC beside it).
+/// Updates and DLC give their game's ID.
+pub fn title_id(romm: Option<&str>, launch: &Path, files: &[PathBuf]) -> Option<String> {
     let valid = |t: &str| t.len() == 16 && t.bytes().all(|b| b.is_ascii_hexdigit());
-    let name = launch.file_name()?.to_string_lossy();
-    let from_name = name
-        .split(['[', ']', '(', ')', ' ', '_'])
-        .find(|p| valid(p) && p.starts_with("01"));
-    let id = romm.map(str::trim).filter(|t| valid(t)).or(from_name)?;
-    let id = u64::from_str_radix(id, 16).ok()?;
-    let id = if id & 0xFFF == 0x800 { id & !0xFFF } else { id };
-    Some(format!("{id:016X}"))
+    let in_name = |p: &Path| {
+        let name = p.file_name()?.to_string_lossy().into_owned();
+        name.split(['[', ']', '(', ')', ' ', '_', '.'])
+            .find(|p| valid(p) && p.starts_with("01"))
+            .map(str::to_string)
+    };
+    let id = romm
+        .map(str::trim)
+        .filter(|t| valid(t))
+        .map(str::to_string)
+        .or_else(|| in_name(launch))
+        .or_else(|| files.iter().find_map(|f| in_name(f)))?;
+    let id = u64::from_str_radix(&id, 16).ok()?;
+    Some(format!("{:016X}", base_title(id)))
+}
+
+/// The path, inside RetroDECK's Flatpak, of Eden's start script: bundled with RetroDECK,
+/// or added as an external component (by Romulus or the player). None when there is none.
+pub fn eden_launcher(home: &Path) -> Option<String> {
+    let bundled = "net.retrodeck.retrodeck/current/active/files/retrodeck/components/eden/component_launcher.sh";
+    if home
+        .join(".local/share/flatpak/app")
+        .join(bundled)
+        .is_file()
+        || Path::new("/var/lib/flatpak/app").join(bundled).is_file()
+    {
+        return Some("/app/retrodeck/components/eden/component_launcher.sh".into());
+    }
+    crate::eden::components_dir(home)
+        .join("eden/component_launcher.sh")
+        .is_file()
+        .then(|| "/var/data/retrodeck/external_components/eden/component_launcher.sh".into())
+}
+
+/// Why Eden can't run Switch games yet (no `prod.keys`), or None.
+pub fn keys_problem(eden: &Eden) -> Option<String> {
+    if eden.keys.join("prod.keys").is_file() {
+        return None;
+    }
+    Some(format!(
+        "Eden needs your Switch's prod.keys. Get it from RomM in Settings → Saves & BIOS → \
+         BIOS files, or copy it to {}, then try again.",
+        eden.keys.display()
+    ))
 }
 
 /// Is RetroDECK able to run emulator component `name` (`eden`, `ryubing`): bundled, or
@@ -374,18 +421,64 @@ mod tests {
     #[test]
     fn title_ids_from_romm_or_the_file_name() {
         let game = Path::new("/sd/roms/switch/Celeste [01002B30028F6000][v0].nsp");
-        assert_eq!(title_id(None, game).as_deref(), Some("01002B30028F6000"));
         assert_eq!(
-            title_id(Some("0100f2c0115b6000"), game).as_deref(),
+            title_id(None, game, &[]).as_deref(),
+            Some("01002B30028F6000")
+        );
+        assert_eq!(
+            title_id(Some("0100f2c0115b6000"), game, &[]).as_deref(),
             Some("0100F2C0115B6000")
         );
         // An update's ID gives the game's.
         assert_eq!(
-            title_id(Some("01002B30028F6800"), game).as_deref(),
+            title_id(Some("01002B30028F6800"), game, &[]).as_deref(),
             Some("01002B30028F6000")
         );
-        assert_eq!(title_id(Some("SLUS-20152"), Path::new("/x/Game.xci")), None);
-        assert_eq!(title_id(None, Path::new("/x/Game.xci")), None);
+        assert_eq!(
+            title_id(Some("SLUS-20152"), Path::new("/x/Game.xci"), &[]),
+            None
+        );
+        assert_eq!(title_id(None, Path::new("/x/Game.xci"), &[]), None);
+    }
+
+    #[test]
+    fn title_ids_from_updates_and_dlc_beside_the_game() {
+        // As RomM sent 13 Sentinels to the Deck: the game has no ID, its update does.
+        let dir = PathBuf::from("/sd/roms/switch/13 Sentinels Aegis Rim");
+        let game = dir.join("13 Sentinels Aegis Rim.nsp");
+        let update =
+            dir.join("update/13 Sentinels_ Aegis Rim 1.10 [01003FC01670C800][v65536][UPD].nsp");
+        let files = vec![game.clone(), update];
+        assert_eq!(
+            title_id(None, &game, &files).as_deref(),
+            Some("01003FC01670C000")
+        );
+        let dlc = dir.join("dlc/Extra [01003FC01670D001][DLC].nsp");
+        assert_eq!(
+            title_id(None, &game, &[game.clone(), dlc]).as_deref(),
+            Some("01003FC01670C000")
+        );
+    }
+
+    #[test]
+    fn finds_edens_launcher_and_keys() {
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(eden_launcher(home.path()), None);
+        let ext = crate::eden::components_dir(home.path()).join("eden");
+        std::fs::create_dir_all(&ext).unwrap();
+        std::fs::write(ext.join("component_launcher.sh"), "#!/bin/sh").unwrap();
+        assert_eq!(
+            eden_launcher(home.path()).as_deref(),
+            Some("/var/data/retrodeck/external_components/eden/component_launcher.sh")
+        );
+        let eden = Eden {
+            keys: home.path().join("keys"),
+            firmware: home.path().join("fw"),
+        };
+        assert!(keys_problem(&eden).unwrap().contains("prod.keys"));
+        std::fs::create_dir_all(&eden.keys).unwrap();
+        std::fs::write(eden.keys.join("prod.keys"), "k").unwrap();
+        assert_eq!(keys_problem(&eden), None);
     }
 
     #[test]
