@@ -92,19 +92,57 @@ fn ext(name: &str) -> String {
 }
 
 /// What a RomM Switch firmware file is.
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Kind {
     Keys,
+    /// A zip of `prod.keys`/`title.keys` (`ProdKeys.NET-v22.1.0.zip`).
+    KeysZip,
     FirmwareZip,
     Nca,
 }
 
-fn kind(name: &str) -> Option<Kind> {
+/// Keys zips are a few KB, firmware zips hundreds of MB (for zips named neither).
+const KEYS_ZIP_MAX: u64 = 1024 * 1024;
+
+fn kind(name: &str, size: u64) -> Option<Kind> {
     match ext(name).as_str() {
         "keys" => Some(Kind::Keys),
-        "zip" => Some(Kind::FirmwareZip),
+        "zip" => {
+            let n = name.to_ascii_lowercase();
+            Some(if n.contains("key") {
+                Kind::KeysZip
+            } else if n.contains("firmware") || size > KEYS_ZIP_MAX {
+                Kind::FirmwareZip
+            } else {
+                Kind::KeysZip
+            })
+        }
         "nca" => Some(Kind::Nca),
         _ => None,
     }
+}
+
+/// The version in a firmware or keys file name (`Firmware.22.5.0.zip` → [22, 5, 0]), for
+/// trying the newest first. Empty when there is none.
+pub fn name_version(name: &str) -> Vec<u32> {
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+    stem.split(|c: char| !c.is_ascii_digit() && c != '.')
+        .filter(|p| p.contains('.'))
+        .filter_map(|p| {
+            let v: Option<Vec<u32>> = p
+                .split('.')
+                .filter(|x| !x.is_empty())
+                .map(|x| x.parse().ok())
+                .collect();
+            v.filter(|v| v.len() >= 2)
+        })
+        .next_back()
+        .unwrap_or_default()
+}
+
+/// Eden has `prod.keys`.
+pub fn has_keys(eden: &Eden) -> bool {
+    eden.keys.join("prod.keys").is_file()
 }
 
 fn safe_name(name: &str) -> Result<&str> {
@@ -117,14 +155,22 @@ fn safe_name(name: &str) -> Result<&str> {
 
 /// Is RomM's file one Romulus can place for Eden?
 pub fn supported_file(name: &str) -> bool {
-    kind(name).is_some()
+    kind(name, u64::MAX).is_some()
 }
 
 /// Is `fw` in place for Eden? Keys and loose `.nca` files by name (and md5 when RomM
-/// has one); a firmware zip counts as present once any firmware is installed.
+/// has one); a firmware zip counts as present once any firmware is installed, a keys zip
+/// once `prod.keys` is.
 pub fn check(eden: &Eden, fw: &Firmware) -> BiosState {
-    let dir = match kind(&fw.file_name) {
+    let dir = match kind(&fw.file_name, fw.file_size_bytes) {
         None => return BiosState::Unsupported,
+        Some(Kind::KeysZip) => {
+            return if has_keys(eden) {
+                BiosState::Present
+            } else {
+                BiosState::Missing
+            };
+        }
         Some(Kind::FirmwareZip) => {
             return if eden.has_firmware() {
                 BiosState::Present
@@ -168,7 +214,7 @@ fn put(dest: &Path, bytes: &[u8]) -> Result<bool> {
 /// and never replaces a file. Returns where it went.
 pub fn install(eden: &Eden, fw: &Firmware, bytes: &[u8]) -> Result<PathBuf> {
     let name = safe_name(&fw.file_name)?;
-    let kind = kind(name)
+    let kind = kind(name, bytes.len() as u64)
         .ok_or_else(|| Error::BadLayout(format!("{name} isn't a Switch key or firmware file")))?;
     if let Some(want) = &fw.md5_hash
         && !hex::encode(Md5::digest(bytes)).eq_ignore_ascii_case(want)
@@ -191,40 +237,66 @@ pub fn install(eden: &Eden, fw: &Firmware, bytes: &[u8]) -> Result<PathBuf> {
             tracing::info!("installed Switch file {}", dest.display());
             Ok(dest)
         }
-        Kind::FirmwareZip => {
-            if eden.has_firmware() {
-                return Err(Error::BadLayout(
-                    "Eden already has firmware; not mixing in another version".into(),
-                ));
+        Kind::KeysZip | Kind::FirmwareZip => unzip(eden, name, bytes),
+    }
+}
+
+/// Unpack a Switch zip by what is in it: `*.keys` files go to the keys folder (each only
+/// when not there yet), firmware NCAs to the NAND (only when Eden has no firmware, so two
+/// versions never mix).
+fn unzip(eden: &Eden, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    let bad = |e: &dyn std::fmt::Display| Error::BadLayout(format!("{name}: {e}"));
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| bad(&e))?;
+    let had_firmware = eden.has_firmware();
+    let (mut keys, mut ncas, mut skipped) = (0, 0, 0);
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(|e| bad(&e))?;
+        if entry.is_dir() {
+            continue;
+        }
+        // Firmware NCAs are named by their hash; keep only the file name.
+        let Some(file) = entry
+            .enclosed_name()
+            .and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()))
+        else {
+            continue;
+        };
+        let dir = if ext(&file) == "keys" {
+            &eden.keys
+        } else if is_nca(&file) {
+            if had_firmware {
+                skipped += 1;
+                continue;
             }
-            let bad = |e: &dyn std::fmt::Display| Error::BadLayout(format!("{name}: {e}"));
-            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| bad(&e))?;
-            let mut placed = 0;
-            for i in 0..zip.len() {
-                let mut entry = zip.by_index(i).map_err(|e| bad(&e))?;
-                if entry.is_dir() {
-                    continue;
-                }
-                // Firmware NCAs are named by their hash; keep only the file name.
-                let file = entry
-                    .enclosed_name()
-                    .and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()))
-                    .filter(|f| is_nca(f))
-                    .ok_or(());
-                let Ok(file) = file else { continue };
-                let mut data = Vec::with_capacity(entry.size() as usize);
-                entry.read_to_end(&mut data)?;
-                if put(&eden.firmware.join(safe_name(&file)?), &data)? {
-                    placed += 1;
-                }
+            &eden.firmware
+        } else {
+            continue;
+        };
+        let mut data = Vec::with_capacity(entry.size() as usize);
+        entry.read_to_end(&mut data)?;
+        if put(&dir.join(safe_name(&file)?), &data)? {
+            if ext(&file) == "keys" {
+                keys += 1;
+            } else {
+                ncas += 1;
             }
-            if placed == 0 {
-                return Err(bad(&"no firmware (.nca) files in it"));
-            }
-            tracing::info!("installed {placed} Switch firmware files from {name}");
-            Ok(eden.firmware.clone())
+        } else if ext(&file) == "keys" {
+            tracing::info!("{file} is already in Eden's keys; kept it");
         }
     }
+    if keys + ncas == 0 {
+        return Err(bad(&if skipped > 0 {
+            "Eden already has firmware; not mixing in another version"
+        } else {
+            "nothing new for Eden in it (no keys or firmware it doesn't have)"
+        }));
+    }
+    tracing::info!("installed {keys} Switch keys and {ncas} firmware files from {name}");
+    Ok(if ncas > 0 {
+        eden.firmware.clone()
+    } else {
+        eden.keys.clone()
+    })
 }
 
 /// The game's title ID for a Switch content ID: an update (`...800`) or DLC
@@ -278,12 +350,12 @@ pub fn eden_launcher(home: &Path) -> Option<String> {
 
 /// Why Eden can't run Switch games yet (no `prod.keys`), or None.
 pub fn keys_problem(eden: &Eden) -> Option<String> {
-    if eden.keys.join("prod.keys").is_file() {
+    if has_keys(eden) {
         return None;
     }
     Some(format!(
-        "Eden needs your Switch's prod.keys. Get it from RomM in Settings → Saves & BIOS → \
-         BIOS files, or copy it to {}, then try again.",
+        "Eden needs your Switch's prod.keys, and RomM has none for Switch. Add it to RomM's \
+         Switch BIOS files, or copy it to {}, then try again.",
         eden.keys.display()
     ))
 }
@@ -411,11 +483,54 @@ mod tests {
         assert!(install(&eden, &fw("Firmware 20.0.0.zip", &other), &other).is_err());
         assert!(!eden.firmware.join("ffff.nca").exists());
 
+        // Keys zips (as on the developer's RomM): their .keys files go to keys/, even with
+        // firmware installed, and a key already there is kept.
+        let kz = zip_of(&[
+            ("prod.keys", b"newer"),
+            ("title.keys", b"t2"),
+            ("x.txt", b""),
+        ]);
+        let keys_zip = fw("ProdKeys.NET-v22.1.0.zip", &kz);
+        std::fs::remove_file(eden.keys.join("prod.keys")).unwrap();
+        assert_eq!(check(&eden, &keys_zip), BiosState::Missing);
+        assert!(!has_keys(&eden));
+        install(&eden, &keys_zip, &kz).unwrap();
+        assert!(has_keys(&eden));
+        assert_eq!(check(&eden, &keys_zip), BiosState::Present);
+        assert_eq!(
+            std::fs::read(eden.keys.join("prod.keys")).unwrap(),
+            b"newer"
+        );
+        assert_eq!(
+            std::fs::read(eden.keys.join("title.keys")).unwrap(),
+            b"mine"
+        );
+        // Nothing new: an error, and nothing changed.
+        assert!(install(&eden, &keys_zip, &kz).is_err());
+        assert_eq!(
+            check(&eden, &fw("switchkeys.io-v22.5.0.zip", &kz)),
+            BiosState::Present
+        );
+        // A big zip with no name hint counts as firmware.
+        let mut big = fw("Switch.zip", b"x");
+        big.file_size_bytes = 339_391_767;
+        assert_eq!(check(&eden, &big), BiosState::Present);
+
         let empty = zip_of(&[("readme.txt", b"hi")]);
         let e2 = Eden::read("", &d.path().join("other"));
         assert!(install(&e2, &fw("x.zip", &empty), &empty).is_err());
         assert_eq!(check(&eden, &fw("BOOT0", b"x")), BiosState::Unsupported);
         assert!(install(&eden, &fw("../prod.keys", b"x"), b"x").is_err());
+    }
+
+    #[test]
+    fn versions_in_file_names() {
+        assert_eq!(name_version("Firmware.22.5.0.zip"), vec![22, 5, 0]);
+        assert_eq!(name_version("ProdKeys.NET-v22.1.0.zip"), vec![22, 1, 0]);
+        assert_eq!(name_version("switchkeys.io-v22.5.0.zip"), vec![22, 5, 0]);
+        assert_eq!(name_version("Firmware 19.0.1.zip"), vec![19, 0, 1]);
+        assert_eq!(name_version("Switch.zip"), Vec::<u32>::new());
+        assert!(name_version("Firmware.22.5.0.zip") > name_version("Firmware.22.1.0.zip"));
     }
 
     #[test]

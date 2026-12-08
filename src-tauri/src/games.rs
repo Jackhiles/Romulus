@@ -851,6 +851,10 @@ pub async fn play_rom(
             return Err(why);
         }
         if emu == sync::emulator::Emulator::Eden {
+            // Keys and firmware from RomM first, when Eden lacks them.
+            if let Err(e) = crate::bios::ensure_switch(&state).await {
+                tracing::warn!("could not get Switch keys and firmware from RomM: {e}");
+            }
             if let Some(why) =
                 launcher::switch::keys_problem(&launcher::switch::Eden::retrodeck(&home()))
             {

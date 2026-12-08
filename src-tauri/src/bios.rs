@@ -127,20 +127,36 @@ pub async fn download_bios(state: State<'_, AppState>, platform_id: i64) -> Res<
         .find(|p| p.id == platform_id)
         .map(|p| p.slug)
         .ok_or("unknown system")?;
+    download_missing(&client, &root, platform_id, &slug).await
+}
+
+async fn download_missing(
+    client: &romm_api::Client,
+    root: &std::path::Path,
+    platform_id: i64,
+    slug: &str,
+) -> Res<BiosResult> {
     let mut res = BiosResult {
         installed: 0,
         failed: Vec::new(),
     };
-    for fw in client
+    let mut files = client
         .firmware(Some(platform_id))
         .await
-        .map_err(|e| e.to_string())?
-    {
-        if check(&root, &slug, &fw) != BiosState::Missing {
+        .map_err(|e| e.to_string())?;
+    // Newest first: of several firmware or keys versions, the first one placed wins
+    // (Eden never mixes firmware versions, and newer keys open older firmware).
+    files.sort_by(|a, b| {
+        launcher::switch::name_version(&b.file_name)
+            .cmp(&launcher::switch::name_version(&a.file_name))
+    });
+    for fw in files {
+        // Checked again for each file: one zip can make others present.
+        if check(root, slug, &fw) != BiosState::Missing {
             continue;
         }
         let r = match client.download_firmware(&fw).await {
-            Ok(bytes) => install(&root, &slug, &fw, &bytes)
+            Ok(bytes) => install(root, slug, &fw, &bytes)
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             Err(e) => Err(e.to_string()),
@@ -154,4 +170,34 @@ pub async fn download_bios(state: State<'_, AppState>, platform_id: i64) -> Res<
         }
     }
     Ok(res)
+}
+
+/// Give Eden its keys and firmware from RomM when it lacks either (desktop). Returns
+/// how many files were placed; errors only when RomM can't be asked.
+pub async fn ensure_switch(state: &AppState) -> Res<u32> {
+    if cfg!(target_os = "android") {
+        return Ok(0);
+    }
+    let eden = launcher::switch::Eden::retrodeck(&crate::games::home());
+    if launcher::switch::has_keys(&eden) && eden.has_firmware() {
+        return Ok(0);
+    }
+    let (client, cache) = parts(state).await?;
+    let platform = lock(&cache)
+        .platforms_all()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|p| p.slug == launcher::switch::SYSTEM);
+    let Some(platform) = platform else {
+        return Ok(0);
+    };
+    let root = bios_root(state)?;
+    let r = download_missing(&client, &root, platform.id, &platform.slug).await?;
+    if r.installed > 0 {
+        tracing::info!(
+            "placed {} Switch keys/firmware files from RomM",
+            r.installed
+        );
+    }
+    Ok(r.installed)
 }
