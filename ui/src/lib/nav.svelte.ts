@@ -4,6 +4,8 @@ import type { DiscoverPool, Sort } from './api'
 
 interface Saved {
   index?: number
+  /** Console shell home: the focused shelf. */
+  row?: number
   sort?: Sort
   query?: string
 }

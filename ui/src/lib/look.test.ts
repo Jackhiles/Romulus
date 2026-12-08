@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACCENTS, clockText, cycle } from './look.svelte'
+import { ACCENTS, UI_MODES, clockText, cycle, isShell } from './look.svelte'
 
 describe('cycle', () => {
   it('wraps both ways', () => {
@@ -17,5 +17,17 @@ describe('clockText', () => {
   })
   it('formats 12-hour', () => {
     expect(clockText(t, '12h')).toMatch(/3.07/)
+  })
+})
+
+describe('interface', () => {
+  it('cycles through classic and the two shells', () => {
+    expect(cycle(UI_MODES, 'classic', 1)).toBe('shelves')
+    expect(cycle(UI_MODES, 'showcase', 1)).toBe('classic')
+  })
+  it('knows which are shells', () => {
+    expect(isShell('classic')).toBe(false)
+    expect(isShell('shelves')).toBe(true)
+    expect(isShell('showcase')).toBe(true)
   })
 })

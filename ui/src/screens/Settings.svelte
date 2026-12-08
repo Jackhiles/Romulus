@@ -12,7 +12,7 @@
   import { ago, size } from '../lib/format'
   import { onAction, setWebGamepad, type Action } from '../lib/input'
   import { library, refresh } from '../lib/library.svelte'
-  import { ACCENTS, CLOCKS, THEMES, UI_SCALES, applyLook, cycle } from '../lib/look.svelte'
+  import { ACCENTS, CLOCKS, THEMES, UI_MODES, UI_SCALES, applyLook, cycle } from '../lib/look.svelte'
   import { applySounds } from '../lib/sounds'
   import { back, push, type Screen, type SettingsPage } from '../lib/nav.svelte'
   import { downloadCount } from '../lib/play.svelte'
@@ -51,6 +51,11 @@
     saves: 'Saves & BIOS',
     switch: 'Switch emulator',
     system: 'System',
+  }
+  const UI_MODE_NOTES: Record<Settings['ui_mode'], string> = {
+    classic: 'Lists and carousels with a top bar',
+    shelves: 'Console style: rows of big tiles for games, systems and tools',
+    showcase: 'Console style: game art on top, tabs and a grid of covers below',
   }
   const LEVELS = ['error', 'warn', 'info', 'debug', 'trace']
   const SYSTEMS_VIEWS: { id: Settings['systems_view']; label: string }[] = [
@@ -326,6 +331,13 @@
     const rows: Row[] = [
       {
         kind: 'select',
+        label: 'Interface',
+        note: UI_MODE_NOTES[s.ui_mode],
+        value: label(UI_MODES, s.ui_mode),
+        cycle: (d) => patch({ ui_mode: cycle(UI_MODES, s.ui_mode, d) }),
+      },
+      {
+        kind: 'select',
         label: 'Theme',
         note: s.theme === 'handheld' ? 'Bright and rounded, like a handheld home menu' : 'Dark, easy on the eyes',
         value: label(THEMES, s.theme),
@@ -349,15 +361,16 @@
         },
       })
     }
-    rows.push(
-      {
+    // The console shell has its own home instead of the systems screen.
+    if (s.ui_mode === 'classic') {
+      rows.push({
         kind: 'select',
         label: 'Systems screen',
         value: label(SYSTEMS_VIEWS, s.systems_view),
         cycle: (d) => patch({ systems_view: cycle(SYSTEMS_VIEWS, s.systems_view, d) }),
-      },
-      { kind: 'select', label: 'Clock', value: label(CLOCKS, s.clock), cycle: (d) => patch({ clock: cycle(CLOCKS, s.clock, d) }) },
-    )
+      })
+    }
+    rows.push({ kind: 'select', label: 'Clock', value: label(CLOCKS, s.clock), cycle: (d) => patch({ clock: cycle(CLOCKS, s.clock, d) }) })
     if (desktop) {
       rows.push({
         kind: 'toggle',

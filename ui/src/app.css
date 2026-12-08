@@ -23,6 +23,9 @@
   --glow-2: 10%;
   --font: 'Inter', 'Noto Sans', system-ui, sans-serif;
   --font-display: var(--font);
+  /* Console shells: the corner pills and the frames around covers. */
+  --shell-pill-rgb: 24 28 40;
+  --shell-frame: #e6e9f0;
   color-scheme: dark;
   font-family: var(--font);
   color: var(--text);
@@ -61,6 +64,8 @@
   --glow-2: 92%;
   --font: 'Nunito Variable', 'Nunito', 'Inter', system-ui, sans-serif;
   --font-display: var(--font);
+  --shell-pill-rgb: 255 255 255;
+  --shell-frame: #ffffff;
   color-scheme: light;
 }
 

@@ -1,6 +1,7 @@
-// Appearance settings that apply everywhere: theme, highlight colour, clock, status bar
-// and reduced effects. Applied as attributes on <html>; app.css does the rest.
-import type { Accent, ClockFormat, Settings, Theme } from './api'
+// Appearance settings that apply everywhere: interface (classic or console shell), theme,
+// highlight colour, clock, status bar and reduced effects. Applied as attributes on
+// <html>; app.css does the rest.
+import type { Accent, ClockFormat, Settings, Theme, UiMode } from './api'
 
 export const THEMES: { id: Theme; label: string }[] = [
   { id: 'default', label: 'Dark' },
@@ -21,6 +22,11 @@ export const CLOCKS: { id: ClockFormat; label: string }[] = [
   { id: '24h', label: '24-hour' },
   { id: 'off', label: 'Hidden' },
 ]
+export const UI_MODES: { id: UiMode; label: string }[] = [
+  { id: 'classic', label: 'Classic' },
+  { id: 'shelves', label: 'Shelves' },
+  { id: 'showcase', label: 'Showcase' },
+]
 export const UI_SCALES = [90, 100, 110, 125, 150]
 
 export const look = $state({
@@ -29,7 +35,13 @@ export const look = $state({
   clock: 'auto' as ClockFormat,
   status_bar: true,
   reduce_motion: false,
+  ui_mode: 'classic' as UiMode,
 })
+
+/** One of the console shells (not the classic screens). */
+export function isShell(mode: UiMode): boolean {
+  return mode !== 'classic'
+}
 
 export function applyLook(s: Partial<Settings>) {
   if (s.theme) look.theme = s.theme
@@ -37,9 +49,12 @@ export function applyLook(s: Partial<Settings>) {
   if (s.clock) look.clock = s.clock
   if (s.status_bar !== undefined) look.status_bar = s.status_bar
   if (s.reduce_motion !== undefined) look.reduce_motion = s.reduce_motion
+  if (s.ui_mode) look.ui_mode = s.ui_mode
   const root = document.documentElement
   root.dataset.theme = look.theme
   root.dataset.accent = look.accent
+  root.dataset.ui = look.ui_mode
+  root.toggleAttribute('data-shell', isShell(look.ui_mode))
   root.toggleAttribute('data-reduce-motion', look.reduce_motion)
 }
 

@@ -55,6 +55,9 @@ pub struct Config {
     pub status_bar: bool,
     /// Fewer effects: no screenshot backdrops, no slide and fade animations.
     pub reduce_motion: bool,
+    /// Interface: "classic" (header, lists and carousels), or a console-style shell:
+    /// "shelves" (rows of big tiles) or "showcase" (game art on top, a grid of covers below).
+    pub ui_mode: String,
     /// Games screen layout per platform slug: list, grid, covers or carousel (list when
     /// missing).
     pub games_view: std::collections::BTreeMap<String, String>,
@@ -87,6 +90,7 @@ impl Default for Config {
             clock: "auto".into(),
             status_bar: true,
             reduce_motion: false,
+            ui_mode: "classic".into(),
             games_view: Default::default(),
         }
     }

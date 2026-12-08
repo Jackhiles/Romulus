@@ -1,0 +1,109 @@
+// The games of one system or collection for the console shells' game screens: loaded
+// from the cache, sorted, kept on the stack entry, with the focused game's details, music
+// and a jump to the previous or next system. Create it while a component initialises (it
+// sets up effects).
+import { onDestroy, untrack } from 'svelte'
+import { api, music, type Platform, type Rom, type Sort } from './api'
+import { gamesOf, systemsWithCollections } from './collections'
+import { FocusedDetail } from './details.svelte'
+import { jumpLetter, letterOf } from './grid'
+import { library } from './library.svelte'
+import type { Screen } from './nav.svelte'
+import { device } from './play.svelte'
+
+type GamesEntry = Extract<Screen, { name: 'games' }>
+
+export class GameList {
+  roms = $state<Rom[]>([])
+  index = $state(0)
+  sort = $state<Sort>('title')
+  /** Shown briefly after a letter jump. */
+  letter = $state<string | null>(null)
+  /** System abbreviations, for collections that mix systems. */
+  slugOf = $state<Record<number, string>>({})
+  readonly focus = new FocusedDetail()
+  #entry: () => GamesEntry
+  #systems: Platform[] = []
+  #letterTimer: ReturnType<typeof setTimeout> | undefined
+  #musicTimer: ReturnType<typeof setTimeout> | undefined
+
+  constructor(entry: () => GamesEntry) {
+    this.#entry = entry
+    const g = entry()
+    this.index = g.index ?? 0
+    this.sort = g.sort ?? 'title'
+    systemsWithCollections(0).then((s) => (this.#systems = s.list))
+    api.platforms().then((ps) => (this.slugOf = Object.fromEntries(ps.map((p) => [p.id, p.slug.toUpperCase()]))))
+
+    $effect(() => {
+      const e = this.#entry()
+      e.index = this.index
+      e.sort = this.sort
+    })
+
+    $effect(() => {
+      void library.revision
+      void device.revision
+      const pid = this.#entry().platformId
+      const order = this.sort
+      // Keep focus on the same game across reloads (untracked: this effect writes both).
+      const keep = untrack(() => this.roms[this.index]?.id)
+      gamesOf(pid, order).then((r) => {
+        if (pid !== this.#entry().platformId) return
+        this.roms = r
+        const i = keep ? r.findIndex((x) => x.id === keep) : -1
+        this.index = i >= 0 ? i : Math.min(untrack(() => this.index), Math.max(r.length - 1, 0))
+      })
+    })
+
+    $effect(() => {
+      const id = this.roms[this.index]?.id
+      // set() reads and writes the focus id: untracked, or this would loop.
+      untrack(() => this.focus.set(id))
+      clearTimeout(this.#musicTimer)
+      if (id !== undefined) this.#musicTimer = setTimeout(() => music.preview(id).catch(() => {}), 1200)
+    })
+
+    onDestroy(() => {
+      this.focus.destroy()
+      clearTimeout(this.#letterTimer)
+      clearTimeout(this.#musicTimer)
+    })
+  }
+
+  get rom(): Rom | undefined {
+    return this.roms[this.index]
+  }
+
+  move(delta: number) {
+    this.index = Math.min(Math.max(this.index + delta, 0), Math.max(this.roms.length - 1, 0))
+  }
+
+  /** Next letter (A–Z order only; otherwise a long step). */
+  jumpLetter(d: 1 | -1, longStep: number) {
+    if (this.sort !== 'title') return this.move(d * longStep)
+    this.index = jumpLetter(this.roms.map((r) => r.title), this.index, d)
+    this.letter = letterOf(this.roms[this.index]?.title ?? '')
+    clearTimeout(this.#letterTimer)
+    this.#letterTimer = setTimeout(() => (this.letter = null), 650)
+  }
+
+  toggleSort() {
+    this.sort = this.sort === 'title' ? 'newest' : 'title'
+    this.index = 0
+  }
+
+  /** The previous or next system (or collection), wrapping. */
+  switchSystem(delta: 1 | -1) {
+    const list = this.#systems
+    if (list.length < 2) return
+    const g = this.#entry()
+    const i = list.findIndex((p) => p.id === g.platformId)
+    const p = list[(i + delta + list.length) % list.length]
+    this.roms = []
+    this.index = 0
+    g.platformId = p.id
+    g.platformName = p.name
+    g.platformSlug = p.slug
+  }
+}

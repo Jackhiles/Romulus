@@ -4,7 +4,7 @@
   import Toasts from './components/Toasts.svelte'
   import { api } from './lib/api'
   import { onAction, setWebGamepad } from './lib/input'
-  import { applyLook } from './lib/look.svelte'
+  import { applyLook, look } from './lib/look.svelte'
   import { applySounds } from './lib/sounds'
   import { initLibrary, library, refresh } from './lib/library.svelte'
   import { back, current, nav, reset } from './lib/nav.svelte'
@@ -22,6 +22,10 @@
   import Bios from './screens/Bios.svelte'
   import Downloads from './screens/Downloads.svelte'
   import Settings from './screens/Settings.svelte'
+  import ShelvesGames from './screens/ShelvesGames.svelte'
+  import ShelvesHome from './screens/ShelvesHome.svelte'
+  import ShowcaseGames from './screens/ShowcaseGames.svelte'
+  import ShowcaseHome from './screens/ShowcaseHome.svelte'
   import Setup from './screens/Setup.svelte'
 
   let ready = $state(false)
@@ -93,13 +97,27 @@
 
 <div class="app">
   {#if ready && top}
-    {#key nav.stack.length + ':' + top.name}
+    <!-- The console shells (Settings → Appearance → Interface) replace the systems and
+         games screens; everything else is shared. -->
+    {#key nav.stack.length + ':' + top.name + ':' + look.ui_mode}
       {#if top.name === 'setup'}
         <Setup initialServer={library.needsSignIn ? server : ''} ondone={signedIn} />
       {:else if top.name === 'platforms'}
-        <Platforms bind:entry={nav.stack[nav.stack.length - 1]} />
+        {#if look.ui_mode === 'shelves'}
+          <ShelvesHome bind:entry={nav.stack[nav.stack.length - 1]} />
+        {:else if look.ui_mode === 'showcase'}
+          <ShowcaseHome bind:entry={nav.stack[nav.stack.length - 1]} />
+        {:else}
+          <Platforms bind:entry={nav.stack[nav.stack.length - 1]} />
+        {/if}
       {:else if top.name === 'games'}
-        <Games bind:entry={nav.stack[nav.stack.length - 1]} />
+        {#if look.ui_mode === 'shelves'}
+          <ShelvesGames bind:entry={nav.stack[nav.stack.length - 1]} />
+        {:else if look.ui_mode === 'showcase'}
+          <ShowcaseGames bind:entry={nav.stack[nav.stack.length - 1]} />
+        {:else}
+          <Games bind:entry={nav.stack[nav.stack.length - 1]} />
+        {/if}
       {:else if top.name === 'detail'}
         <Detail romId={top.romId} siblings={top.siblings} surprise={top.surprise} />
       {:else if top.name === 'manual'}

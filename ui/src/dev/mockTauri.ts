@@ -45,6 +45,7 @@ const settings = {
   clock: 'auto',
   status_bar: true,
   reduce_motion: false,
+  ui_mode: 'classic',
 }
 const sortKey = (t: string) => t.toLowerCase().replace(/^(the|a|an)\s+/, '')
 const row = (r: FixtureRom) => {

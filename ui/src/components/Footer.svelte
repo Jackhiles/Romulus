@@ -63,4 +63,20 @@
   .btn-x { background: #2e6fb7; }
   .btn-y { background: #c19a1c; }
   .btn-lb, .btn-rb, .btn-lt, .btn-rt { border-radius: 6px; }
+
+  /* Console shells: the hints sit in a pill tucked into the bottom-right corner. */
+  :global(:root[data-shell]) footer {
+    align-self: flex-end;
+    height: 46px;
+    margin: 0 0 14px;
+    padding: 0 32px 0 26px;
+    gap: 20px;
+    border-radius: 999px 0 0 999px;
+    background: rgb(var(--shell-pill-rgb) / 0.82);
+    border: 2px solid rgb(var(--tint) / 0.16);
+    border-right: 0;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 700;
+  }
 </style>

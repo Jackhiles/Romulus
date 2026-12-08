@@ -601,6 +601,7 @@ pub struct SettingsPatch {
     clock: Option<String>,
     status_bar: Option<bool>,
     reduce_motion: Option<bool>,
+    ui_mode: Option<String>,
 }
 
 /// Looks the UI knows (ui/src/lib/look.svelte.ts).
@@ -608,6 +609,8 @@ pub const THEMES: &[&str] = &["default", "handheld"];
 /// Highlight colours the UI knows (ui/src/app.css); auto is the theme's own.
 pub const ACCENTS: &[&str] = &["auto", "orange", "blue", "green", "purple", "red", "pink"];
 pub const UI_SCALES: &[u16] = &[90, 100, 110, 125, 150];
+/// Interfaces the UI knows (ui/src/lib/look.svelte.ts).
+pub const UI_MODES: &[&str] = &["classic", "shelves", "showcase"];
 
 /// Apply the text/UI size to the window.
 pub fn apply_scale(app: &AppHandle, percent: u16) {
@@ -706,6 +709,12 @@ pub fn update_settings(
         }
         if let Some(v) = patch.reduce_motion {
             cfg.reduce_motion = v;
+        }
+        if let Some(v) = patch.ui_mode {
+            if !UI_MODES.contains(&v.as_str()) {
+                return Err("unknown interface".into());
+            }
+            cfg.ui_mode = v;
         }
         if let Some(v) = patch.systems_view {
             if !["carousel", "list", "grid"].contains(&v.as_str()) {
