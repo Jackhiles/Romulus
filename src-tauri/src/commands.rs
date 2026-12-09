@@ -406,8 +406,13 @@ pub async fn asset(state: State<'_, AppState>, path: String) -> Res<String> {
         }
         (s.client.clone(), s.covers.clone())
     };
-    let f = covers.get(&client, &path).await.map_err(err)?;
-    Ok(f.to_string_lossy().into_owned())
+    match covers.get(&client, &path).await {
+        Ok(f) => Ok(f.to_string_lossy().into_owned()),
+        Err(e) => {
+            tracing::warn!("asset {path} failed: {e}");
+            Err(err(e))
+        }
+    }
 }
 
 /// Start a background library refresh. Progress arrives as `refresh` events:
@@ -458,9 +463,43 @@ pub async fn refresh_library(app: AppHandle, state: State<'_, AppState>) -> Res<
                 );
             }
         }
-        let _ = tokio::task::spawn_blocking(move || covers.prune()).await;
+        let _ = tokio::task::spawn_blocking({
+            let covers = covers.clone();
+            move || covers.prune()
+        })
+        .await;
+        warm_covers(&app, &client, &cache, &covers).await;
     });
     Ok(true)
+}
+
+/// Download the small covers that aren't cached yet, so the grids find them on disk.
+/// One run at a time; it waits while a game runs or a ROM downloads.
+async fn warm_covers(
+    app: &AppHandle,
+    client: &romm_api::Client,
+    cache: &std::sync::Mutex<library_cache::Cache>,
+    covers: &library_cache::CoverCache,
+) {
+    let st = app.state::<AppState>();
+    if st.warming.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let paths = lock(cache).cover_paths().unwrap_or_default();
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let started = std::time::Instant::now();
+    let n = covers
+        .warm(client, paths, &stop, || {
+            st.playing.load(Ordering::Relaxed) || st.download_worker.load(Ordering::Relaxed)
+        })
+        .await;
+    if n > 0 {
+        tracing::info!(
+            "cached {n} cover(s) in the background in {} s",
+            started.elapsed().as_secs()
+        );
+    }
+    st.warming.store(false, Ordering::SeqCst);
 }
 
 // ---- updates ---------------------------------------------------------------------------

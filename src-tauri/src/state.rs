@@ -25,6 +25,8 @@ pub struct AppState {
     pub session: RwLock<Option<Session>>,
     pub input_paused: Arc<AtomicBool>,
     pub refreshing: AtomicBool,
+    /// The cover cache is being filled in the background.
+    pub warming: AtomicBool,
     pub pending_update: Mutex<Option<updater::Release>>,
     /// Cancel flags of running downloads, by ROM id.
     pub downloads: Mutex<std::collections::HashMap<i64, Arc<AtomicBool>>>,
@@ -62,6 +64,7 @@ impl AppState {
             session: RwLock::new(None),
             input_paused: Arc::new(AtomicBool::new(false)),
             refreshing: AtomicBool::new(false),
+            warming: AtomicBool::new(false),
             pending_update: Mutex::new(None),
             downloads: Mutex::new(Default::default()),
             playing: AtomicBool::new(false),

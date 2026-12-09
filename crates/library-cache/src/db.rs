@@ -652,6 +652,17 @@ impl Cache {
         self.collapse(rows)
     }
 
+    /// Every small cover path, for warming the cover cache: installed games first, then
+    /// each platform in the grid's title order.
+    pub fn cover_paths(&self) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT cover_small FROM roms WHERE cover_small IS NOT NULL
+             ORDER BY id NOT IN (SELECT rom_id FROM installs), platform_id, sort_key",
+        )?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// Up to `n` small cover paths per platform (most recently updated games first).
     pub fn platform_covers(&self, n: usize) -> Result<HashMap<i64, Vec<String>>> {
         let mut st = self.conn.prepare_cached(

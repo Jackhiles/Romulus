@@ -2,29 +2,58 @@
   // Cover art for a tile: loads lazily (only mounted tiles exist) and fades in. Shows the
   // title on a tinted card until the image arrives, or if there is none.
   import { invoke } from '@tauri-apps/api/core'
-  import { assetUrl, assetUrlCached } from '../lib/api'
+  import { assetUrl, assetUrlCached, forgetAsset } from '../lib/api'
 
   let { path, title, focused = false }: { path: string | null; title: string; focused?: boolean } = $props()
 
   let src = $state<string | null>(null)
   let loaded = $state(false)
+  // Bumped to load the cover again after a failure; it counts for one path only, so a
+  // tile that gets another game starts over.
+  let retry = $state<{ path: string | null; n: number }>({ path: null, n: 0 })
+  const MAX_ATTEMPTS = 3
+  const attemptFor = (p: string | null) => (retry.path === p ? retry.n : 0)
 
   $effect(() => {
     const p = path
+    const n = attemptFor(p)
     let alive = true
-    src = assetUrlCached(p)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    // Never read `src` here: this effect writes it.
+    const cached = n === 0 ? assetUrlCached(p) : null
+    src = cached
     loaded = false
-    if (p && !src) {
+    if (p && !cached) {
       assetUrl(p, () => alive)
         .then((u) => {
-          if (alive) src = u
+          // A retry adds a query so the webview doesn't reuse the failed load (Tauri's
+          // asset protocol ignores it).
+          if (alive) src = n === 0 ? u : `${u}?r=${n}`
         })
-        .catch(() => {})
+        .catch((e) => {
+          // Rust already retried network errors; try again later while the tile is shown.
+          if (alive && String(e) !== 'Error: cancelled' && n + 1 < MAX_ATTEMPTS) {
+            timer = setTimeout(() => {
+              if (alive) retry = { path: p, n: n + 1 }
+            }, 4000 * (n + 1))
+          }
+        })
     }
     return () => {
       alive = false
+      clearTimeout(timer)
     }
   })
+
+  function failed() {
+    invoke('log_ui', { level: 'warn', message: `cover failed to load: ${src}` }).catch(() => {})
+    // The file may have been pruned from the cache since its URL was handed out.
+    const n = attemptFor(path)
+    if (path && n + 1 < MAX_ATTEMPTS) {
+      forgetAsset(path)
+      retry = { path, n: n + 1 }
+    }
+  }
 
   // A stable hue per title for the placeholder.
   const hue = $derived([...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7))
@@ -41,7 +70,7 @@
       class:loaded
       draggable="false"
       onload={() => (loaded = true)}
-      onerror={() => invoke('log_ui', { level: 'warn', message: `cover failed to load: ${src}` }).catch(() => {})}
+      onerror={failed}
     />
   {/if}
 </div>

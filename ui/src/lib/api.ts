@@ -201,14 +201,15 @@ export function onUpdateProgress(f: (done: number, total: number | null) => void
 
 // ---- assets (covers, screenshots) ------------------------------------------------------
 //
-// Each request goes through Rust (auth header, disk cache). At most a few run at once,
-// and requests for tiles that scrolled away before their turn are dropped.
+// Each request goes through Rust (auth header, disk cache, retries). At most a few run at
+// once, and requests for tiles that scrolled away before their turn are dropped. Cached
+// files answer at once, so the limit only paces downloads.
 
 const urls = new Map<string, string>()
 const inflight = new Map<string, Promise<string>>()
 const queue: { path: string; wanted: () => boolean; resolve: (u: string) => void; reject: (e: unknown) => void }[] = []
 let running = 0
-const MAX_PARALLEL = 6
+const MAX_PARALLEL = 8
 
 function pump() {
   while (running < MAX_PARALLEL && queue.length > 0) {
@@ -233,6 +234,12 @@ function pump() {
         pump()
       })
   }
+}
+
+/** Forget the URL for a path whose file failed to load (pruned or broken), so the next
+ *  request goes back to Rust, which downloads it again. */
+export function forgetAsset(path: string) {
+  urls.delete(path)
 }
 
 /** URL for a server asset path, or null if it is not loaded yet. */

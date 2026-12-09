@@ -2698,6 +2698,7 @@ dependencies = [
 name = "library-cache"
 version = "0.10.4"
 dependencies = [
+ "futures-util",
  "hex",
  "romm-api",
  "rusqlite",

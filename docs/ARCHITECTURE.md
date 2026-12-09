@@ -114,10 +114,15 @@ refreshes usually move only a few rows.
 
 **Images**: `~/.cache/romulus/covers/<hash of server path>.<ext>`. RomM's cover paths carry
 `?ts=<updated_at>`, so a changed cover gets a new file. The Rust side fetches with the auth
-header; the UI shows the file through Tauri's asset protocol. At most 6 requests run at
-once, newest first, and requests for tiles that scrolled away are dropped. An LRU limit
-(default 1 GB) prunes old covers after each sync. RomM's `small` covers are already
-thumbnail size, so nothing is resized.
+header; the UI shows the file through Tauri's asset protocol. At most 8 requests run at
+once, newest first, and requests for tiles that scrolled away are dropped. Rust retries a
+network error, a 5xx or a server that hasn't started answering in 20 s (twice, with
+backoff); a tile whose load still fails, or whose file was pruned, tries again a little
+later. An LRU limit (default 4 GB; reading a cached file marks it used) prunes after each
+sync. Then the small covers that aren't cached yet are downloaded in the background, three
+at a time, up to 80% of the limit, pausing while a game runs or a ROM downloads, so the
+grids find them on disk. RomM's `small` covers (about 130 KB, 0.5 to 8 s each from the
+Deck) are already thumbnail size, so nothing is resized.
 
 ## RomM client (`romm-api`)
 

@@ -26,6 +26,19 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("data: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("the server did not answer in time")]
+    Timeout,
+}
+
+impl Error {
+    /// Worth trying again: the network or the server had a problem, not the request.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Error::Api(e) => e.is_transient(),
+            Error::Timeout => true,
+            _ => false,
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

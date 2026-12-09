@@ -72,7 +72,7 @@ impl Default for Config {
             log_level: "info".into(),
             check_updates: true,
             fullscreen: true,
-            cover_cache_mb: 1024,
+            cover_cache_mb: 4096,
             fast_renderer: true,
             save_sync: true,
             state_sync: true,
@@ -111,6 +111,11 @@ impl Config {
             },
             Err(_) => Config::default(),
         };
+        // 1 GB was the default before 0.10.5 and nothing else ever set it; it holds
+        // fewer covers than a big library has, so browsing kept evicting them.
+        if cfg.cover_cache_mb == 1024 {
+            cfg.cover_cache_mb = Config::default().cover_cache_mb;
+        }
         if cfg.device_identifier.is_empty() {
             use rand::Rng;
             let bytes: [u8; 16] = rand::rng().random();

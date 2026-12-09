@@ -28,7 +28,7 @@ const settings = {
   log_level: 'info',
   check_updates: false,
   fullscreen: false,
-  cover_cache_mb: 1024,
+  cover_cache_mb: 4096,
   web_gamepad: false,
   fast_renderer: true,
   save_sync: true,
