@@ -125,7 +125,8 @@ pub struct RomQuery {
 impl RomQuery {
     pub(crate) fn to_query(&self) -> Vec<(&'static str, String)> {
         let mut q = vec![
-            ("limit", self.limit.clamp(1, 10_000).to_string()),
+            // RomM 5.5 refuses a limit above 1,000 with 422.
+            ("limit", self.limit.clamp(1, 1_000).to_string()),
             ("offset", self.offset.to_string()),
             ("order_by", "id".into()),
             ("order_dir", "asc".into()),

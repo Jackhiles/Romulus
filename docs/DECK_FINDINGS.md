@@ -2,6 +2,7 @@
 
 Gathered over SSH from the developer's Steam Deck on 2026-11-26 (SteamOS 3.9.5, RetroDECK
 0.10.10b, RomM 5.4.1). Phase 2 and 3 code is built against this, not against guesses.
+The server moved to RomM 5.5.2 on 2026-12-08 (see `ROMM_API.md`, What 5.5 changed).
 
 ## Romulus in Gaming Mode
 

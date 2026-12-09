@@ -1,13 +1,30 @@
 # RomM API: what Romulus uses
 
-Source of truth: `docs/reference/romm-openapi-5.4.1.json`, generated from the RomM
-**5.4.1** tag (latest stable on 2026-11-26) by loading its FastAPI app and calling
-`app.openapi()`. It is the same document the server serves at `/openapi.json`
-(and renders at `/api/docs`).
+Source of truth: `docs/reference/romm-openapi-5.5.2.json`, the `/openapi.json` of the
+developer's server after it moved to RomM **5.5.2** (2026-12-08). The older
+`romm-openapi-5.4.1.json` (generated from the 5.4.1 tag) stays: Romulus must work with
+both, and the `paths_exist_in_openapi_snapshots` test checks every path against each.
 
-**Still to do:** compare it against the user's own instance (`GET /api/heartbeat` gives
-the version). If their server is older or newer, regenerate the snapshot from
-`<server>/openapi.json` and diff it before coding against an endpoint.
+### What 5.5 changed for Romulus
+
+- **Saves move to channels and snapshots.** Existing slot saves are migrated into a
+  channel per slot. `POST /api/saves` with `slot` still works: each upload becomes the
+  next snapshot of the channel named after the slot, the stored name keeps its time tag,
+  and the device 409 check now compares the snapshot this device last held with the
+  channel's head (a download with `device_id` records the hold). Romulus keeps using the
+  slot routes; the new `/api/channels` and `/api/snapshots` routes are unused for now.
+- A save or state that a snapshot holds is never rewritten in place: the legacy
+  `PUT /api/saves/{id}` returns 409. Romulus never calls it.
+- Page `limit` tops out at 1,000 (422 above); Romulus asks for 250.
+- `GET /api/roms` no longer takes `with_filter_values` (unused). The new
+  `with_provider_metadata=false` would shrink pages a lot, but it also drops
+  `merged_ra_metadata`, which the achievement list reads from the cached pages.
+- `/api/roms/{id}/files/content/{file_name}` is now spelled `{file_id}`: the same route.
+- Name lists (`genres`, `companies`, ...) are plain strings; `revision` and `version` are
+  `null` instead of `""`.
+- Arcade games can sit in per-family platforms (`mame`, `fbneo`, `fba`, `naomi`,
+  `atomiswave`, ...). Their slugs match ES-DE folder names, except `mame-advmame` → `mame`.
+- A device-bound token gets 404 when it names any other device.
 
 All paths are under `/api`. Auth is `Authorization: Bearer <token>` (OAuth2 scopes) or HTTP
 Basic.

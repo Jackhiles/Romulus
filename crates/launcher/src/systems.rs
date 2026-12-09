@@ -24,6 +24,9 @@ const ALIASES: &[(&str, &str)] = &[
     ("lynx", "atarilynx"),
     ("jaguar", "atarijaguar"),
     ("win3x", "windows3x"),
+    // RomM 5.5 splits arcade by emulator family; the others (mame, fbneo, naomi, ...)
+    // already match ES-DE folder names.
+    ("mame-advmame", "mame"),
 ];
 
 /// Folder names a platform may use, preferred first. Only safe single names.

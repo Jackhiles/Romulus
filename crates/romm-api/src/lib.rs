@@ -1,7 +1,7 @@
 //! Client for the RomM REST API.
 //!
-//! Every path used here exists in `docs/reference/romm-openapi-5.4.1.json`; the
-//! `paths_exist_in_openapi_snapshot` test checks that. See `docs/ROMM_API.md`.
+//! Every path used here exists in the RomM 5.4.1 and 5.5.2 snapshots in
+//! `docs/reference/`; the `paths_exist_in_openapi_snapshots` test checks that. See `docs/ROMM_API.md`.
 //!
 //! Auth: either a long-lived client token from device pairing (`rmm_...`, sent as a
 //! Bearer token), or OAuth access/refresh tokens from the password grant. The client
@@ -272,15 +272,37 @@ mod tests {
     }
 
     #[test]
-    fn paths_exist_in_openapi_snapshot() {
-        let spec = include_str!("../../../docs/reference/romm-openapi-5.4.1.json");
-        let spec: serde_json::Value = serde_json::from_str(spec).unwrap();
-        let paths = spec["paths"].as_object().unwrap();
-        for p in USED_PATHS {
-            assert!(
-                paths.contains_key(*p),
-                "{p} is not in the RomM OpenAPI snapshot"
-            );
+    fn paths_exist_in_openapi_snapshots() {
+        // 5.5 renamed some path parameters (`{id}` to `{file_id}`), so compare shapes.
+        fn shape(p: &str) -> String {
+            p.split('/')
+                .map(|s| if s.starts_with('{') { "{}" } else { s })
+                .collect::<Vec<_>>()
+                .join("/")
+        }
+        for (version, spec) in [
+            (
+                "5.4.1",
+                include_str!("../../../docs/reference/romm-openapi-5.4.1.json"),
+            ),
+            (
+                "5.5.2",
+                include_str!("../../../docs/reference/romm-openapi-5.5.2.json"),
+            ),
+        ] {
+            let spec: serde_json::Value = serde_json::from_str(spec).unwrap();
+            let paths: Vec<String> = spec["paths"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(|k| shape(k))
+                .collect();
+            for p in USED_PATHS {
+                assert!(
+                    paths.contains(&shape(p)),
+                    "{p} is not in the RomM {version} OpenAPI snapshot"
+                );
+            }
         }
     }
 }
