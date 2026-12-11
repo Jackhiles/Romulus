@@ -48,12 +48,18 @@ export class GameList {
       const order = this.sort
       // Keep focus on the same game across reloads (untracked: this effect writes both).
       const keep = untrack(() => this.roms[this.index]?.id)
+      // Only the newest load counts: an older one finishing later (a quick sort change,
+      // a reload during sync) must not replace it.
+      let stale = false
       gamesOf(pid, order).then((r) => {
-        if (pid !== this.#entry().platformId) return
+        if (stale) return
         this.roms = r
         const i = keep ? r.findIndex((x) => x.id === keep) : -1
         this.index = i >= 0 ? i : Math.min(untrack(() => this.index), Math.max(r.length - 1, 0))
       })
+      return () => {
+        stale = true
+      }
     })
 
     $effect(() => {

@@ -64,7 +64,13 @@
   $effect(() => {
     void library.revision
     void device.revision
-    loadHome().then((d) => (data = d))
+    let stale = false
+    loadHome().then((d) => {
+      if (!stale) data = d
+    })
+    return () => {
+      stale = true
+    }
   })
   api.platforms().then((ps) => (slugOf = Object.fromEntries(ps.map((p) => [p.id, p.slug.toUpperCase()]))))
 

@@ -50,7 +50,13 @@
   $effect(() => {
     void library.revision
     void device.revision
-    loadHome().then((d) => (data = d))
+    let stale = false
+    loadHome().then((d) => {
+      if (!stale) data = d
+    })
+    return () => {
+      stale = true
+    }
   })
 
   const shelves = $derived.by<ShelfDef[]>(() => {

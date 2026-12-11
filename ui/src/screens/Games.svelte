@@ -54,12 +54,18 @@
     // Keep focus on the same game across reloads (read untracked, or this effect would
     // re-run every time it loads).
     const keep = untrack(() => roms[index]?.id)
+    // Only the newest load counts: an older one finishing later (a quick sort change,
+    // a reload during sync) must not replace it.
+    let stale = false
     gamesOf(pid, order).then((r) => {
-      if (pid !== g.platformId) return
+      if (stale) return
       roms = r
       const i = keep ? r.findIndex((x) => x.id === keep) : -1
       index = i >= 0 ? i : Math.min(index, Math.max(r.length - 1, 0))
     })
+    return () => {
+      stale = true
+    }
   })
 
   /** ES-DE-style: left/right in the list moves to the previous/next system. */
