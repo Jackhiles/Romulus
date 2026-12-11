@@ -684,7 +684,7 @@ dependencies = [
 
 [[package]]
 name = "launcher"
-version = "0.8.0"
+version = "0.10.5"
 dependencies = [
  "futures-util",
  "hex",
@@ -719,8 +719,9 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "library-cache"
-version = "0.8.0"
+version = "0.10.5"
 dependencies = [
+ "futures-util",
  "hex",
  "romm-api",
  "rusqlite",
@@ -1083,7 +1084,7 @@ dependencies = [
 
 [[package]]
 name = "romm-api"
-version = "0.8.0"
+version = "0.10.5"
 dependencies = [
  "reqwest",
  "serde",
