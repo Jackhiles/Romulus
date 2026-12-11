@@ -66,8 +66,12 @@ impl CoverCache {
         let mut attempt = 0;
         let bytes = loop {
             attempt += 1;
-            let r = match tokio::time::timeout(FIRST_BYTE, client.fetch_asset(server_path)).await {
-                Ok(r) => r.map_err(crate::Error::from),
+            // Only the wait for an answer is timed here: a big body (a manual) can take
+            // much longer to arrive, and the client's read timeout catches a stall.
+            let r = match tokio::time::timeout(FIRST_BYTE, client.asset_response(server_path)).await
+            {
+                Ok(Ok(resp)) => resp.bytes().await.map_err(|e| crate::Error::Api(e.into())),
+                Ok(Err(e)) => Err(e.into()),
                 Err(_) => Err(crate::Error::Timeout),
             };
             match r {

@@ -238,8 +238,13 @@ impl Client {
 
     /// Fetch a server-relative asset (cover, screenshot) with auth.
     pub async fn fetch_asset(&self, path: &str) -> Result<Vec<u8>> {
-        let resp = self.send(|| self.request(Method::GET, path)).await?;
-        Ok(resp.bytes().await?.to_vec())
+        Ok(self.asset_response(path).await?.bytes().await?.to_vec())
+    }
+
+    /// Start fetching an asset: the response as soon as its headers arrive, so a caller
+    /// can time the wait for the server apart from the download (read it with `bytes()`).
+    pub async fn asset_response(&self, path: &str) -> Result<reqwest::Response> {
+        self.send(|| self.request(Method::GET, path)).await
     }
 }
 
