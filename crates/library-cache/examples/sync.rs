@@ -8,7 +8,7 @@ use romm_api::{Client, Credentials, normalize_server_url};
 use std::sync::Mutex;
 use std::time::Instant;
 
-#[tokio::main]
+#[tokio::main(flavor = "current_thread")]
 async fn main() {
     let url = std::env::var("ROMM_URL").expect("ROMM_URL");
     let token = std::env::var("ROMM_TOKEN").expect("ROMM_TOKEN");
