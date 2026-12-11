@@ -50,12 +50,17 @@ pub fn write_ticket(archive: &Path, title_id: &str) -> Result<PathBuf> {
     Ok(ticket)
 }
 
-/// Remove the `.psvita` file Romulus wrote for an archive, if it names the archive's game.
-/// The game stays installed in Vita3K, and its saves are never touched.
-pub fn remove_ticket(archive: &Path) -> Result<()> {
+/// Remove the `.psvita` file next to an archive if it names `title_id` (the archive's
+/// game); one naming anything else was written by someone else and stays. The game stays
+/// installed in Vita3K, and its saves are never touched.
+pub fn remove_ticket(archive: &Path, title_id: &str) -> Result<()> {
     let ticket = ticket_path(archive);
     if ticket == archive {
         return Ok(());
+    }
+    match std::fs::read_to_string(&ticket) {
+        Ok(t) if t.trim() == title_id => {}
+        _ => return Ok(()),
     }
     match std::fs::remove_file(&ticket) {
         Ok(()) => Ok(()),
@@ -262,8 +267,11 @@ pub(crate) mod tests {
         let t = write_ticket(&game, "PCSA00011").unwrap();
         assert_eq!(t, sys.join("Gravity Rush (USA).psvita"));
         assert_eq!(std::fs::read_to_string(&t).unwrap(), "PCSA00011");
-        remove_ticket(&game).unwrap();
+        // A file naming another game is someone else's.
+        remove_ticket(&game, "PCSB00001").unwrap();
+        assert!(t.exists());
+        remove_ticket(&game, "PCSA00011").unwrap();
         assert!(!t.exists());
-        remove_ticket(&game).unwrap();
+        remove_ticket(&game, "PCSA00011").unwrap();
     }
 }

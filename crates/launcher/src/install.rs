@@ -289,6 +289,11 @@ fn zip_members_match(path: &Path, members: &[romm_api::ArchiveMember]) -> bool {
 /// folder are touched; saves and states live elsewhere and are never affected.
 pub fn remove(inst: &Installed) -> Result<()> {
     let inside = |p: &Path| p.starts_with(&inst.system_dir) && p != inst.system_dir;
+    // A Vita archive's game, read before the archive goes, to find its `.psvita` file.
+    #[cfg(feature = "desktop")]
+    let vita_id = crate::vita::is_archive(&inst.system_dir, &inst.launch)
+        .then(|| crate::vita::archive_title_id(&inst.launch).ok())
+        .flatten();
     for f in &inst.files {
         if !inside(f) {
             return Err(Error::BadLayout(format!(
@@ -307,8 +312,8 @@ pub fn remove(inst: &Installed) -> Result<()> {
     }
     // The `.psvita` file Romulus wrote for a Vita archive (the game stays in Vita3K).
     #[cfg(feature = "desktop")]
-    if crate::vita::is_archive(&inst.system_dir, &inst.launch) {
-        crate::vita::remove_ticket(&inst.launch)?;
+    if let Some(id) = &vita_id {
+        crate::vita::remove_ticket(&inst.launch, id)?;
     }
     // Empty folders left behind, deepest first, up to and including the game folder.
     if inside(&inst.root) && inst.root.is_dir() {
@@ -580,7 +585,13 @@ mod tests {
         let sys = dir.path().join("psvita");
         std::fs::create_dir(&sys).unwrap();
         let game = sys.join("Tearaway (USA).vpk");
-        std::fs::write(&game, b"PK").unwrap();
+        crate::vita::tests::archive(
+            &game,
+            &[(
+                "sce_sys/param.sfo",
+                &crate::sfo::tests::build(&[("TITLE_ID", "PCSA00099")]),
+            )],
+        );
         let other = sys.join("Other.psvita");
         std::fs::write(&other, "PCSE00001").unwrap();
         let ticket = crate::vita::write_ticket(&game, "PCSA00099").unwrap();
