@@ -32,7 +32,7 @@ export async function loadHome(perCover = 4): Promise<HomeData> {
   }
 }
 
-export type ToolId = 'search' | 'discover' | 'surprise' | 'downloads' | 'sync' | 'settings'
+export type ToolId = 'search' | 'discover' | 'surprise' | 'activity' | 'downloads' | 'sync' | 'settings'
 
 export interface Tool {
   id: ToolId
@@ -46,6 +46,7 @@ export const TOOLS: Tool[] = [
   { id: 'search', label: 'Search', note: 'Find a game by name', icon: 'search', hue: 205 },
   { id: 'discover', label: 'Discover', note: 'Browse games you might like', icon: 'discover', hue: 265 },
   { id: 'surprise', label: 'Surprise me', note: 'Open a random game', icon: 'surprise', hue: 330 },
+  { id: 'activity', label: 'Activity', note: 'Play stats, playing now, notifications', icon: 'activity', hue: 100 },
   { id: 'downloads', label: 'Downloads', note: 'What is downloading', icon: 'downloads', hue: 160 },
   { id: 'sync', label: 'Sync', note: 'Check RomM for new games', icon: 'sync', hue: 40 },
   { id: 'settings', label: 'Settings', note: 'Look, sound, saves and more', icon: 'settings', hue: 220 },
@@ -59,6 +60,8 @@ export function runTool(id: ToolId) {
       return push({ name: 'discover' })
     case 'surprise':
       return surprise()
+    case 'activity':
+      return push({ name: 'activity' })
     case 'downloads':
       return push({ name: 'downloads' })
     case 'sync':

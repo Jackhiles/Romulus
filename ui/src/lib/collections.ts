@@ -4,12 +4,13 @@
 // They use negative ids so they can't clash with RomM platforms.
 import { DEVICE } from './app'
 import { api, collections, type Platform, type Rom, type RommCollection, type Sort } from './api'
+import { isFiltered, type FilterOptions, type RomFilter } from './filter'
 
 export const RECENT = -1
 export const INSTALLED = -2
 export const PLAYING = -3
 export const BACKLOG = -4
-/** RomM's recommendations (RomM 5.5+), best first. */
+/** RomM's recommendations (RomM 5.4+), best first. */
 export const RECOMMENDED = -5
 
 type Kind = 'recent' | 'installed' | 'playing' | 'backlog' | 'recommended'
@@ -43,11 +44,24 @@ export function isCollection(id: number): boolean {
 
 /** Games of a system or collection. Collections keep their own order unless sorting
  *  "On this Deck" by newest. */
-export async function gamesOf(id: number, order: Sort): Promise<Rom[]> {
+export async function gamesOf(id: number, order: Sort, filter?: RomFilter): Promise<Rom[]> {
+  const list = await unfiltered(id, order)
+  if (!isFiltered(filter)) return list
+  const keep = new Set(await api.filterRoms(list.map((r) => r.id), filter!))
+  return list.filter((r) => keep.has(r.id))
+}
+
+async function unfiltered(id: number, order: Sort): Promise<Rom[]> {
   if (!isCollection(id)) return api.roms(id, order)
   const romm = rommCollection(id)
   const list = romm ? await collections.games(romm.smart, romm.id) : await api.collection(KIND[id])
   return order === 'newest' && (id === INSTALLED || romm) ? [...list].sort((a, b) => b.id - a.id) : list
+}
+
+/** The genres, regions and so on of a system's or collection's games (unfiltered). */
+export async function filterOptionsOf(id: number): Promise<FilterOptions> {
+  const list = await unfiltered(id, 'title')
+  return api.filterOptions(list.map((r) => r.id))
 }
 
 export interface Systems {

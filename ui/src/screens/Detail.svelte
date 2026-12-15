@@ -52,6 +52,9 @@
   let favBusy = $state(false)
   let user = $state<RomUser>({ ...NO_USER })
   let menuOpen = $state(false)
+  let similar = $state<Rom[]>([])
+  /** Focused game in the "More like this" row; null while the page itself has focus. */
+  let simIndex = $state<number | null>(null)
 
   /** Change the play status on RomM: shown at once, undone if RomM refuses. */
   async function setUser(patch: Partial<RomUser>) {
@@ -130,6 +133,23 @@
     if (versions.length < 2) return
     const i = vIndex < 0 ? 0 : vIndex
     id = versions[(i + delta + versions.length) % versions.length].id
+  }
+
+  $effect(() => {
+    const want = id
+    similar = []
+    simIndex = null
+    api
+      .similar(want)
+      .then((s) => {
+        if (want === id) similar = s
+      })
+      .catch(() => {})
+  })
+
+  function openSimilar(i: number) {
+    const r = similar[i]
+    if (r) push({ name: 'detail', romId: r.id, siblings: similar.map((x) => x.id) })
   }
 
   // The game's music (kept if it was already playing from the list).
@@ -249,7 +269,27 @@
   }
 
   const off = onAction(({ action }) => {
+    if (simIndex !== null) {
+      switch (action) {
+        case 'left':
+        case 'right':
+          simIndex = Math.min(Math.max(simIndex + (action === 'right' ? 1 : -1), 0), similar.length - 1)
+          return true
+        case 'a':
+          openSimilar(simIndex)
+          return true
+        case 'up':
+        case 'b':
+          simIndex = null
+          return true
+        case 'down':
+          return true
+      }
+    }
     switch (action) {
+      case 'down':
+        if (similar.length) simIndex = 0
+        return true
       case 'a':
         primary()
         return true
@@ -302,6 +342,7 @@
 
   const hints = $derived.by(() => {
     const h: [Action, string][] = []
+    if (simIndex !== null) return [['a', 'Details'], ['right', 'Move'], ['up', 'Back to game']] as [Action, string][]
     if (status?.state === 'installed') h.push(['a', 'Play'], ['x', 'Remove'])
     else if (busy) h.push(['x', progress?.queued ? 'Remove from queue' : 'Stop download'])
     else if (status?.state === 'not_installed') h.push(['a', 'Download'])
@@ -309,6 +350,7 @@
     if (siblings.length > 1) h.push(['rb', 'Next game'])
     if (ra) h.push(['y', 'Achievements'])
     if (versions.length > 1) h.push(['rt', 'Version'])
+    if (similar.length) h.push(['down', 'More like this'])
     if (surprise) h.push(['select', 'Another'])
     if (rom) h.push(['start', 'Menu'])
     h.push(['b', 'Back'])
@@ -370,6 +412,29 @@
             <div class="badges">
               {#each ra.list.slice(0, 12) as a, i (i)}<Badge path={a.badge} size={40} title={a.title} />{/each}
             </div>
+          </div>
+        {/if}
+        {#if similar.length}
+          <div class="similar" class:active={simIndex !== null}>
+            <div class="similar-title">More like this</div>
+            <div class="similar-row">
+              <div class="similar-track" style:transform="translateX({-Math.max(0, (simIndex ?? 0) - 4) * 110}px)">
+                {#each similar as s, i (s.id)}
+                  <!-- svelte-ignore a11y_click_events_have_key_events -->
+                  <div
+                    class="similar-tile"
+                    class:focused={simIndex === i}
+                    role="button"
+                    tabindex="-1"
+                    title={s.title}
+                    onclick={() => openSimilar(i)}
+                  >
+                    <Cover path={s.cover_small} title={s.title} />
+                  </div>
+                {/each}
+              </div>
+            </div>
+            {#if simIndex !== null && similar[simIndex]}<div class="similar-name">{similar[simIndex].title}</div>{/if}
           </div>
         {/if}
       </div>
@@ -525,6 +590,56 @@
     background: var(--accent);
     transform-origin: left;
     transition: transform 240ms linear;
+  }
+  .similar {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    opacity: 0.75;
+    transition: opacity 160ms ease-out;
+  }
+  .similar.active {
+    opacity: 1;
+  }
+  .similar-title {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .similar.active .similar-title {
+    color: var(--accent);
+  }
+  .similar-row {
+    overflow: hidden;
+    padding: 12px 10px;
+    margin: -6px -6px;
+  }
+  .similar-track {
+    display: flex;
+    gap: 14px;
+    transition: transform 180ms ease-out;
+  }
+  .similar-tile {
+    flex: none;
+    width: 96px;
+    height: 128px;
+    border-radius: 8px;
+    transition: transform 140ms ease-out;
+    cursor: pointer;
+  }
+  .similar-tile.focused {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+  .similar-name {
+    font-size: 14px;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .dots {
     display: flex;

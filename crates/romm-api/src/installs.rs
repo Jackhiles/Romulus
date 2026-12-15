@@ -1,5 +1,5 @@
 //! Install requests (RomM 5.5+): games sent to this device from RomM's web interface;
-//! also RomM's recommendations (5.4+).
+//! also RomM's recommendations and similar games (5.4+).
 //!
 //! RomM keeps a queue per device. The device claims what is pending (claiming also
 //! returns requests it took earlier and hasn't finished), installs the games, and reports
@@ -16,6 +16,7 @@ pub(crate) const PATHS: &[&str] = &[
     "/api/devices/{device_id}/installs/claim",
     "/api/devices/{device_id}/installs/{request_id}",
     "/api/recommendations",
+    "/api/roms/{id}/similar",
 ];
 
 #[derive(Deserialize)]
@@ -72,6 +73,17 @@ impl Client {
     pub async fn recommendations(&self, limit: u32) -> Result<Vec<i64>> {
         let items: Vec<Recommended> = self
             .get_json("/api/recommendations", &[("limit", limit.to_string())])
+            .await?;
+        Ok(items.into_iter().map(|r| r.rom.id).collect())
+    }
+
+    /// Games like this one (5.4+), most alike first, as ROM ids.
+    pub async fn similar(&self, rom_id: i64, limit: u32) -> Result<Vec<i64>> {
+        let items: Vec<Recommended> = self
+            .get_json(
+                &format!("/api/roms/{rom_id}/similar"),
+                &[("limit", limit.to_string())],
+            )
             .await?;
         Ok(items.into_iter().map(|r| r.rom.id).collect())
     }
@@ -178,6 +190,22 @@ mod tests {
             .await;
         let c = Client::new(crate::normalize_server_url(&s.uri()).unwrap(), "t").unwrap();
         assert_eq!(c.recommendations(30).await.unwrap(), vec![9, 4]);
+    }
+
+    #[tokio::test]
+    async fn reads_similar_games() {
+        let s = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/roms/7/similar"))
+            .and(wiremock::matchers::query_param("limit", "12"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                {"rom": {"id": 3}, "score": 0.8, "reasons": ["genre"]},
+                {"rom": {"id": 1}, "score": 0.2, "reasons": []}
+            ])))
+            .mount(&s)
+            .await;
+        let c = Client::new(crate::normalize_server_url(&s.uri()).unwrap(), "t").unwrap();
+        assert_eq!(c.similar(7, 12).await.unwrap(), vec![3, 1]);
     }
 
     #[test]

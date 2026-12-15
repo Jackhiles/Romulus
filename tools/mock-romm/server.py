@@ -101,6 +101,10 @@ def build(n_games, seed=1):
             "ra_id": None,
             "updated_at": iso(BASE_TIME + timedelta(minutes=rid)),
         })
+        # Drawn from their own generator so the games above stay the same as before.
+        extra = random.Random(rid)
+        roms[-1]["regions"] = [extra.choice(["USA", "USA", "Europe", "Japan"])]
+        roms[-1]["metadatum"]["average_rating"] = round(extra.uniform(40, 95), 1)
     return platforms, roms
 
 
@@ -127,6 +131,11 @@ class State:
     polls = {}
     # Install requests (RomM 5.5): games sent to a device from the web interface.
     installs = []
+    # Play history (RomM 5.4+), from "other devices" plus what Romulus reports.
+    sessions = []
+    # Devices playing right now: device_id -> (rom_id, started_at).
+    playing = {}
+    notifications = []
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -187,11 +196,49 @@ class Handler(BaseHTTPRequestHandler):
                 if r["status"] == "pending":
                     r["status"] = "taken"
             self.send_json([r for r in mine if r["status"] == "taken"])
+        elif url.path == "/api/play-sessions":
+            body = json.loads(self.body() or b"{}")
+            for s in body.get("sessions", []):
+                State.sessions.append({"id": len(State.sessions) + 1, "user_id": 1, "device_id": body.get("device_id"),
+                                       "save_slot": None, "created_at": s["start_time"], "updated_at": s["start_time"], **s})
+            self.send_json({"created_count": len(body.get("sessions", []))}, 201)
+        elif url.path == "/api/activity/heartbeat":
+            body = json.loads(self.body() or b"{}")
+            if body.get("device_id") not in State.playing:
+                print(f"activity: {body.get('device_id')} playing rom {body.get('rom_id')}", flush=True)
+            State.playing[body["device_id"]] = (body["rom_id"], datetime.now(timezone.utc).isoformat())
+            self.send_json({})
+        elif url.path == "/api/notifications":
+            # Send the user a notification, as RomM does when a scan finishes:
+            #   curl -X POST -H 'Authorization: Bearer x' -H 'Content-Type: application/json' \
+            #        -d '{"title": "Scan done", "body": "12 games added"}' localhost:8099/api/notifications
+            body = json.loads(self.body() or b"{}")
+            n = {"id": len(State.notifications) + 1, "kind": "custom", "level": body.get("level", "info"),
+                 "title": body.get("title"), "body": body.get("body"), "link": None, "icon": None, "data": {},
+                 "actor": None, "read_at": None, "created_at": datetime.now(timezone.utc).isoformat()}
+            State.notifications.insert(0, n)
+            self.send_json([n], 201)
+        elif url.path == "/api/notifications/read":
+            ids = json.loads(self.body() or b"{}").get("ids")
+            now = datetime.now(timezone.utc).isoformat()
+            for n in State.notifications:
+                if ids is None or n["id"] in ids:
+                    n["read_at"] = n["read_at"] or now
+            self.send_json({})
         elif url.path == "/api/token":
             self.body()
             self.send_json({"access_token": "mock-access", "refresh_token": "mock-refresh", "token_type": "bearer", "expires": 900})
         else:
             self.send_json({"detail": "Not Found"}, 404)
+
+    def do_DELETE(self):
+        url = urlparse(self.path)
+        if url.path == "/api/activity/heartbeat":
+            dev = parse_qs(url.query).get("device_id", [""])[0]
+            if State.playing.pop(dev, None):
+                print(f"activity: {dev} stopped", flush=True)
+            return self.send_json({})
+        self.send_json({"detail": "Not Found"}, 404)
 
     def do_PUT(self):
         url = urlparse(self.path)
@@ -235,6 +282,31 @@ class Handler(BaseHTTPRequestHandler):
                  "seed_rom_id": None, "seed_rom_name": None}
                 for i, r in enumerate(picks)
             ])
+        if m := re.fullmatch(r"/api/roms/(\d+)/similar", path):
+            # RomM 5.4+: same system, a genre in common.
+            limit = int(q.get("limit", ["12"])[0])
+            me = next((r for r in State.roms if r["id"] == int(m.group(1))), None)
+            if not me:
+                return self.send_json({"detail": "Not Found"}, 404)
+            genres = set(me["metadatum"]["genres"])
+            like = [r for r in State.roms if r["id"] != me["id"] and r["platform_id"] == me["platform_id"]
+                    and genres & set(r["metadatum"]["genres"])][:limit]
+            return self.send_json([{"rom": {"id": r["id"], "name": r["name"]}, "score": 0.5, "reasons": ["genre"]} for r in like])
+        if path == "/api/play-sessions":
+            after = q.get("start_after", [""])[0].replace("Z", "+00:00")
+            return self.send_json([s for s in State.sessions if not after or s["start_time"].replace("Z", "+00:00") >= after])
+        if path == "/api/activity":
+            out = []
+            for dev, (rid, started) in list(State.playing.items()):
+                r = next((x for x in State.roms if x["id"] == rid), None)
+                if r:
+                    out.append({"user_id": 1, "username": "you", "avatar_path": "", "rom_id": rid, "rom_name": r["name"],
+                                "rom_cover_path": "", "screenshot_path": "", "platform_slug": r["platform_slug"],
+                                "platform_name": r["platform_slug"].upper(), "device_id": dev, "device_type": "romulus",
+                                "started_at": started})
+            return self.send_json(out)
+        if path == "/api/notifications":
+            return self.send_json(State.notifications)
         if path == "/api/platforms":
             items = [p for p in State.platforms if not after_t or p["updated_at"] > after_t[:19]]
             return self.send_json(items)
@@ -285,12 +357,37 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
 
+def seed_social():
+    """Play history from another device over the last few weeks, someone playing now and
+    a notification, so the activity screen has something to show."""
+    rnd = random.Random(7)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    for k in range(40):
+        r = rnd.choice(State.roms[:60])
+        start = now - timedelta(days=rnd.randint(0, 80), hours=rnd.randint(0, 12))
+        mins = rnd.randint(10, 150)
+        State.sessions.append({
+            "id": k + 1, "user_id": 1, "device_id": "living-room-tv", "rom_id": r["id"], "save_slot": None,
+            "start_time": start.isoformat().replace("+00:00", "Z"),
+            "end_time": (start + timedelta(minutes=mins)).isoformat().replace("+00:00", "Z"),
+            "duration_ms": mins * 60000, "created_at": "x", "updated_at": "x",
+        })
+    State.sessions.sort(key=lambda s: s["start_time"])
+    State.playing["living-room-tv"] = (State.roms[11]["id"], (now - timedelta(minutes=25)).isoformat())
+    State.notifications.append({
+        "id": 1, "kind": "scan_completed", "level": "success", "title": "Library scan finished",
+        "body": "1500 games, 3 new", "link": None, "icon": None, "data": {}, "actor": None,
+        "read_at": None, "created_at": (now - timedelta(hours=3)).isoformat(),
+    })
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8099)
     ap.add_argument("--games", type=int, default=1500)
     args = ap.parse_args()
     State.platforms, State.roms = build(args.games)
+    seed_social()
     print(f"mock RomM on http://localhost:{args.port} with {args.games} games", flush=True)
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 

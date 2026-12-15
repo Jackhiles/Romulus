@@ -14,6 +14,7 @@ mod files;
 mod firmware;
 mod installs;
 mod saves;
+mod social;
 mod states;
 mod types;
 mod user;
@@ -25,6 +26,7 @@ pub use files::{ArchiveMember, Download, PlaySession, RomFile, RomFiles};
 pub use firmware::Firmware;
 pub use installs::{InstallRequest, InstallStatus};
 pub use saves::{SaveUpload, ServerSave};
+pub use social::{ActivityEntry, Notification, PlayRecord};
 pub use states::{ServerState, strip_time_tag};
 pub use types::*;
 pub use user::{EarnedAchievement, RaGameProgress, RaProgression};
@@ -38,6 +40,10 @@ use url::Url;
 /// Paths this client calls (for the OpenAPI snapshot test).
 pub const USED_PATHS: &[&str] = &[
     "/api/heartbeat",
+    "/api/activity",
+    "/api/activity/heartbeat",
+    "/api/notifications",
+    "/api/notifications/read",
     "/api/token",
     "/api/auth/device/init",
     "/api/auth/device/token",

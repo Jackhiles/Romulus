@@ -1,12 +1,14 @@
 // Screen stack: push to go deeper, B pops. Only the top screen is mounted; each entry
 // keeps the screen's position (focused index, sort, query) so going back restores it.
 import type { DiscoverPool, Sort } from './api'
+import type { RomFilter } from './filter'
 
 interface Saved {
   index?: number
   /** Console shell home: the focused shelf. */
   row?: number
   sort?: Sort
+  filter?: RomFilter
   query?: string
 }
 
@@ -25,7 +27,11 @@ export type Screen = Saved &
     | { name: 'downloads' }
     | { name: 'backups' }
     | { name: 'achievements'; romId: number; title: string }
+    | { name: 'activity'; tab?: ActivityTab }
   )
+
+/** Activity screen tabs. */
+export type ActivityTab = 'play' | 'now' | 'news'
 
 /** Settings sub-pages; none is the main menu. */
 export type SettingsPage = 'library' | 'appearance' | 'sound' | 'saves' | 'switch' | 'system'

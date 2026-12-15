@@ -387,6 +387,49 @@ pub async fn collection(state: State<'_, AppState>, kind: String) -> Res<Vec<Rom
     }
 }
 
+/// Games like this one, from RomM when it answers quickly, else as last fetched. Empty
+/// when RomM has no such list (before 5.4) or none is cached.
+#[tauri::command]
+pub async fn similar(state: State<'_, AppState>, rom_id: i64) -> Res<Vec<RomRow>> {
+    let (client, cache) = crate::games::session_parts(&state).await?;
+    let fresh = tokio::time::timeout(
+        std::time::Duration::from_secs(8),
+        client.similar(rom_id, 12),
+    )
+    .await;
+    match fresh {
+        Ok(Ok(ids)) => {
+            if let Err(e) = lock(&cache).set_similar(rom_id, &ids) {
+                tracing::warn!("could not store similar games: {e}");
+            }
+        }
+        Ok(Err(romm_api::Error::NotFound)) => {}
+        Ok(Err(e)) => tracing::debug!("similar games: {e}"),
+        Err(_) => tracing::debug!("similar games: RomM did not answer in time"),
+    }
+    let rows = lock(&cache).similar(rom_id).map_err(|e| e.to_string())?;
+    Ok(rows.unwrap_or_default())
+}
+
+/// The listed games a filter keeps, in order.
+#[tauri::command]
+pub async fn filter_roms(
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+    filter: library_cache::RomFilter,
+) -> Res<Vec<i64>> {
+    with_cache(&state, move |c| c.filter_roms(&ids, &filter)).await
+}
+
+/// The genres, regions and so on the listed games have, for the filter menu.
+#[tauri::command]
+pub async fn filter_options(
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+) -> Res<library_cache::FilterOptions> {
+    with_cache(&state, move |c| c.filter_options(&ids)).await
+}
+
 #[tauri::command]
 pub async fn search(state: State<'_, AppState>, query: String) -> Res<Vec<RomRow>> {
     with_cache(&state, move |c| c.search(&query, 200)).await
@@ -463,6 +506,7 @@ pub async fn refresh_library(app: AppHandle, state: State<'_, AppState>) -> Res<
                 crate::games::sync_changed_saves(&app).await;
                 crate::achievements::refresh_progress(&client, &cache).await;
                 refresh_recommendations(&client, &cache).await;
+                crate::social::refresh_play_log(&client, &cache).await;
                 let _ = app.emit(
                     "refresh",
                     serde_json::json!({"stage": "done", "stats": stats}),

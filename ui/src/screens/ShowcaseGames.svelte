@@ -4,6 +4,7 @@
   import { onDestroy } from 'svelte'
   import Backdrop from '../components/Backdrop.svelte'
   import GameInfo from '../components/GameInfo.svelte'
+  import Menu from '../components/Menu.svelte'
   import VirtualGrid from '../components/VirtualGrid.svelte'
   import GameTile from '../components/shell/GameTile.svelte'
   import Hero from '../components/shell/Hero.svelte'
@@ -52,7 +53,7 @@
         if (rom) openGame(rom, list.roms)
         return true
       case 'x':
-        list.toggleSort()
+        list.filterMenu.show()
         return true
       case 'y':
         push({ name: 'search' })
@@ -69,7 +70,7 @@
     ['a', 'Details'],
     ['rb', 'System'],
     ['rt', list.sort === 'title' ? 'Letter' : 'Page'],
-    ['x', list.sort === 'title' ? 'Newest first' : 'A–Z'],
+    ['x', 'Sort & filter'],
     ['y', 'Search'],
     ['start', 'Settings'],
     ['b', 'Back'],
@@ -82,7 +83,7 @@
     src={list.focus.shot}
     {hue}
     title={g.platformName}
-    subtitle={`${list.roms.length} games${list.sort === 'newest' ? ' · newest first' : ''}`}
+    subtitle={list.subtitle}
     {hints}
   >
     {#if rom}
@@ -126,6 +127,9 @@
     {#if list.letter}<div class="letter">{list.letter}</div>{/if}
   </div>
 </div>
+{#if list.filterMenu.open}
+  <Menu title="Sort & filter" rows={list.filterMenu.rows} onclose={() => (list.filterMenu.open = false)} />
+{/if}
 
 <style>
   .screen {

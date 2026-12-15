@@ -5,6 +5,8 @@
 import { onDestroy, untrack } from 'svelte'
 import { api, music, type Platform, type Rom, type Sort } from './api'
 import { gamesOf, systemsWithCollections } from './collections'
+import { filterLabel, type RomFilter } from './filter'
+import { carryOver, FilterMenu } from './filterMenu.svelte'
 import { FocusedDetail } from './details.svelte'
 import { jumpLetter, letterOf } from './grid'
 import { library } from './library.svelte'
@@ -17,11 +19,20 @@ export class GameList {
   roms = $state<Rom[]>([])
   index = $state(0)
   sort = $state<Sort>('title')
+  filter = $state<RomFilter>({})
   /** Shown briefly after a letter jump. */
   letter = $state<string | null>(null)
   /** System abbreviations, for collections that mix systems. */
   slugOf = $state<Record<number, string>>({})
   readonly focus = new FocusedDetail()
+  readonly filterMenu = new FilterMenu(
+    () => ({ platformId: this.#entry().platformId, sort: this.sort, filter: this.filter }),
+    (sort, filter) => {
+      this.sort = sort
+      this.filter = filter
+      this.index = 0
+    },
+  )
   #entry: () => GamesEntry
   #systems: Platform[] = []
   #letterTimer: ReturnType<typeof setTimeout> | undefined
@@ -32,6 +43,7 @@ export class GameList {
     const g = entry()
     this.index = g.index ?? 0
     this.sort = g.sort ?? 'title'
+    this.filter = g.filter ?? {}
     systemsWithCollections(0).then((s) => (this.#systems = s.list))
     api.platforms().then((ps) => (this.slugOf = Object.fromEntries(ps.map((p) => [p.id, p.slug.toUpperCase()]))))
 
@@ -39,6 +51,7 @@ export class GameList {
       const e = this.#entry()
       e.index = this.index
       e.sort = this.sort
+      e.filter = this.filter
     })
 
     $effect(() => {
@@ -46,12 +59,13 @@ export class GameList {
       void device.revision
       const pid = this.#entry().platformId
       const order = this.sort
+      const filter = this.filter
       // Keep focus on the same game across reloads (untracked: this effect writes both).
       const keep = untrack(() => this.roms[this.index]?.id)
       // Only the newest load counts: an older one finishing later (a quick sort change,
       // a reload during sync) must not replace it.
       let stale = false
-      gamesOf(pid, order).then((r) => {
+      gamesOf(pid, order, filter).then((r) => {
         if (stale) return
         this.roms = r
         const i = keep ? r.findIndex((x) => x.id === keep) : -1
@@ -94,9 +108,11 @@ export class GameList {
     this.#letterTimer = setTimeout(() => (this.letter = null), 650)
   }
 
-  toggleSort() {
-    this.sort = this.sort === 'title' ? 'newest' : 'title'
-    this.index = 0
+  /** "120 games · newest first · RPG" */
+  get subtitle(): string {
+    return [`${this.roms.length} games`, this.sort === 'newest' ? 'newest first' : '', filterLabel(this.filter)]
+      .filter(Boolean)
+      .join(' · ')
   }
 
   /** The previous or next system (or collection), wrapping. */
@@ -108,6 +124,7 @@ export class GameList {
     const p = list[(i + delta + list.length) % list.length]
     this.roms = []
     this.index = 0
+    this.filter = carryOver(this.filter)
     g.platformId = p.id
     g.platformName = p.name
     g.platformSlug = p.slug

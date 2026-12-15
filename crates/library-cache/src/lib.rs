@@ -6,15 +6,19 @@
 
 mod covers;
 mod db;
+mod filter;
 pub mod group;
 mod refresh;
+mod stats;
 
 pub use covers::CoverCache;
 pub use db::{
     Cache, CollectionRow, DiscoverPool, InstalledGame, PlatformRow, QueuedSession, RomRow,
     SortOrder, UserList,
 };
+pub use filter::{FilterOptions, RomFilter, Show};
 pub use refresh::{RefreshProgress, RefreshStats, refresh};
+pub use stats::{PlayStats, TopGame};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

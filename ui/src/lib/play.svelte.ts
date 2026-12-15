@@ -63,6 +63,11 @@ export function initDevice() {
   listen<{ rom_id: number; title: string }>('remote-install', (e) => {
     toast(`Sent from RomM: ${e.payload.title}. Downloading…`, 'info', 5000)
   }).catch(() => {})
+  // New RomM notifications (RomM 5.4+); all of them are under Activity.
+  listen<{ title: string; body: string | null; level: string }>('romm-notification', (e) => {
+    const { title, body, level } = e.payload
+    toast(body ? `${title}: ${body}` : title, level === 'error' || level === 'warning' ? 'error' : 'info', 6000)
+  }).catch(() => {})
   listen<{ uploaded: number; conflicts: number }>('save-sync', (e) => {
     const { uploaded, conflicts } = e.payload
     if (uploaded) toast(`${uploaded} save${uploaded === 1 ? '' : 's'} uploaded to RomM.`)

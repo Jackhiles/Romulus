@@ -95,6 +95,16 @@ CREATE TABLE state_sync (
     PRIMARY KEY (rom_id, name)
 );
 "#,
+    r#"
+-- Every play session, from this device and (through RomM) others, for play stats.
+CREATE TABLE play_log (
+    rom_id      INTEGER NOT NULL,
+    started     INTEGER NOT NULL,  -- unix seconds
+    duration_ms INTEGER NOT NULL,
+    device_id   TEXT,
+    PRIMARY KEY (rom_id, started)
+);
+"#,
 ];
 
 /// A RomM collection as cached.
@@ -777,6 +787,69 @@ impl Cache {
         Ok(())
     }
 
+    /// Add a session to the play log (once: the same game and start time is kept).
+    pub fn log_play(
+        &self,
+        rom_id: i64,
+        started: i64,
+        duration_ms: i64,
+        device_id: Option<&str>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO play_log (rom_id, started, duration_ms, device_id) VALUES (?1, ?2, ?3, ?4)",
+            params![rom_id, started, duration_ms, device_id],
+        )?;
+        Ok(())
+    }
+
+    /// Play statistics at `now` (unix seconds), with days in the time zone `offset`
+    /// seconds east of UTC.
+    pub fn play_stats(&self, now: i64, offset: i64, top: usize) -> Result<crate::PlayStats> {
+        let mut st = self
+            .conn
+            .prepare_cached("SELECT rom_id, started, duration_ms FROM play_log")?;
+        let log = st
+            .query_map([], |r| {
+                Ok(crate::stats::Entry {
+                    rom_id: r.get(0)?,
+                    started: r.get(1)?,
+                    duration_ms: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let (mut stats, per) = crate::stats::summarize(&log, now, offset);
+        let mut games: Vec<_> = per.into_iter().collect();
+        games.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(a.0.cmp(&b.0)));
+        let mut systems: HashMap<i64, i64> = HashMap::new();
+        for (rom_id, (ms, sessions, last)) in games {
+            let Some((rom, _)) = self.rom(rom_id)? else {
+                continue;
+            };
+            *systems.entry(rom.platform_id).or_insert(0) += ms;
+            if stats.top.len() < top {
+                stats.top.push(crate::TopGame {
+                    rom,
+                    ms,
+                    sessions,
+                    last_played: last,
+                });
+            }
+        }
+        let names: HashMap<i64, String> = self
+            .platforms_all()?
+            .into_iter()
+            .map(|p| (p.id, p.name))
+            .collect();
+        let mut systems: Vec<(String, i64)> = systems
+            .into_iter()
+            .filter_map(|(id, ms)| Some((names.get(&id)?.clone(), ms)))
+            .collect();
+        systems.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        systems.truncate(5);
+        stats.systems = systems;
+        Ok(stats)
+    }
+
     pub fn queue_download(&self, rom_id: i64) -> Result<()> {
         self.conn.execute(
             "INSERT OR IGNORE INTO download_queue (rom_id, seq)
@@ -910,19 +983,130 @@ impl Cache {
 
     /// The recommended games that are in the cache, best first.
     pub fn recommended(&self) -> Result<Vec<RomRow>> {
-        let ids: Vec<i64> = self
-            .meta(META_RECOMMENDED)?
+        self.rows_in_order(&self.id_list(META_RECOMMENDED)?)
+    }
+
+    /// Store the games RomM says are like this one (ROM ids, most alike first).
+    pub fn set_similar(&self, rom_id: i64, ids: &[i64]) -> Result<()> {
+        self.set_meta(&format!("similar:{rom_id}"), &serde_json::to_string(ids)?)
+    }
+
+    /// The games like this one that are in the cache, one row per game, without the game
+    /// itself or its other versions. None if RomM was never asked.
+    pub fn similar(&self, rom_id: i64) -> Result<Option<Vec<RomRow>>> {
+        let key = format!("similar:{rom_id}");
+        if self.meta(&key)?.is_none() {
+            return Ok(None);
+        }
+        let own = self.group_of(rom_id)?.map(|g| g.rep).unwrap_or(rom_id);
+        let rows = self.collapse(self.rows_in_order(&self.id_list(&key)?)?)?;
+        Ok(Some(
+            rows.into_iter()
+                .filter(|r| r.id != own && r.id != rom_id)
+                .collect(),
+        ))
+    }
+
+    fn id_list(&self, key: &str) -> Result<Vec<i64>> {
+        Ok(self
+            .meta(key)?
             .and_then(|j| serde_json::from_str(&j).ok())
-            .unwrap_or_default();
+            .unwrap_or_default())
+    }
+
+    /// Rows for these ids in the same order, skipping ids not in the cache.
+    fn rows_in_order(&self, ids: &[i64]) -> Result<Vec<RomRow>> {
         let sql = format!("{ROM_SELECT} WHERE roms.id = ?1");
         let mut st = self.conn.prepare_cached(&sql)?;
         let mut out = Vec::with_capacity(ids.len());
-        for id in ids {
+        for &id in ids {
             if let Some(r) = st.query_row([id], rom_row).optional()? {
                 out.push(r);
             }
         }
         Ok(out)
+    }
+
+    /// What a filter looks at for each listed game. Installed and played count any
+    /// version or disc of the game.
+    fn facts(&self, ids: &[i64]) -> Result<Vec<(i64, crate::filter::Facts)>> {
+        let mut meta = self.conn.prepare_cached(
+            "SELECT json_extract(json, '$.metadatum.genres'), json_extract(json, '$.regions'),
+                    json_extract(json, '$.metadatum.player_count'), json_extract(json, '$.metadatum.average_rating'),
+                    json_extract(json, '$.rom_user.last_played')
+             FROM roms WHERE id = ?1",
+        )?;
+        let mut installed = self
+            .conn
+            .prepare_cached("SELECT 1 FROM installs WHERE rom_id = ?1")?;
+        let mut played = self
+            .conn
+            .prepare_cached("SELECT 1 FROM played WHERE rom_id = ?1")?;
+        let list = |s: Option<String>| -> Vec<String> {
+            s.and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+                .unwrap_or_default()
+        };
+        let mut out = Vec::with_capacity(ids.len());
+        for &id in ids {
+            let Some((genres, regions, players, rating, last_played)) = meta
+                .query_row([id], |r| {
+                    Ok((
+                        r.get::<_, Option<String>>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, Option<f64>>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                    ))
+                })
+                .optional()?
+            else {
+                continue;
+            };
+            let members: Vec<i64> = match self.group_of(id)? {
+                Some(g) => std::iter::once(g.rep)
+                    .chain(g.versions)
+                    .chain(g.parts)
+                    .collect(),
+                None => vec![id],
+            };
+            let any = |st: &mut rusqlite::CachedStatement<'_>| -> Result<bool> {
+                for m in &members {
+                    if st.exists([m])? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            };
+            let facts = crate::filter::Facts {
+                genres: list(genres),
+                regions: list(regions),
+                max_players: players.as_deref().and_then(crate::filter::max_players),
+                rating: rating.filter(|r| *r > 0.0),
+                installed: any(&mut installed)?,
+                played: last_played.is_some() || any(&mut played)?,
+            };
+            out.push((id, facts));
+        }
+        Ok(out)
+    }
+
+    /// The listed games the filter keeps, in the same order.
+    pub fn filter_roms(&self, ids: &[i64], filter: &crate::RomFilter) -> Result<Vec<i64>> {
+        if filter.is_empty() {
+            return Ok(ids.to_vec());
+        }
+        Ok(self
+            .facts(ids)?
+            .into_iter()
+            .filter(|(_, f)| filter.keeps(f))
+            .map(|(id, _)| id)
+            .collect())
+    }
+
+    /// The genres, regions and so on that the listed games have.
+    pub fn filter_options(&self, ids: &[i64]) -> Result<crate::FilterOptions> {
+        let facts = self.facts(ids)?;
+        Ok(crate::filter::options(facts.iter().map(|(_, f)| f)))
     }
 
     /// A random game with cover art (for "Surprise me").
@@ -1172,6 +1356,89 @@ pub(crate) mod tests {
         c.upsert_roms(&[rom(11, 1, "Aladdin (Rev 1)")]).unwrap();
         assert_eq!(c.rom(11).unwrap().unwrap().0.title, "Aladdin (Rev 1)");
         assert_eq!(c.rom_count().unwrap(), 3);
+    }
+
+    #[test]
+    fn filters_by_cached_metadata_and_device_state() {
+        let mut c = Cache::open_in_memory().unwrap();
+        let mut a = rom(1, 1, "A");
+        a.extra.insert(
+            "metadatum".into(),
+            json!({"genres": ["RPG"], "player_count": "1-2", "average_rating": 90.0}),
+        );
+        a.extra.insert("regions".into(), json!(["Japan"]));
+        c.upsert_roms(&[a, rom(2, 1, "B"), rom(3, 1, "C")]).unwrap();
+        c.set_install(3, "{}", 1).unwrap();
+        c.mark_played_now(2).unwrap();
+        let ids = [3, 2, 1];
+        let keep = |f: crate::RomFilter| c.filter_roms(&ids, &f).unwrap();
+        assert_eq!(keep(Default::default()), ids);
+        let rpg = crate::RomFilter {
+            genre: Some("RPG".into()),
+            ..Default::default()
+        };
+        assert_eq!(keep(rpg), [1]);
+        let multi = crate::RomFilter {
+            multiplayer: true,
+            ..Default::default()
+        };
+        assert_eq!(keep(multi), [1]);
+        let here = crate::RomFilter {
+            show: crate::Show::Installed,
+            ..Default::default()
+        };
+        assert_eq!(keep(here), [3]);
+        let new = crate::RomFilter {
+            show: crate::Show::Unplayed,
+            ..Default::default()
+        };
+        assert_eq!(keep(new), [3, 1]);
+        let o = c.filter_options(&ids).unwrap();
+        assert_eq!(
+            (o.genres, o.regions),
+            (vec!["RPG".to_string()], vec!["Japan".to_string()])
+        );
+        assert!(o.multiplayer && o.rated);
+    }
+
+    #[test]
+    fn play_stats_rank_games_and_systems() {
+        let mut c = Cache::open_in_memory().unwrap();
+        c.upsert_platforms(&[platform(1, "SNES"), platform(2, "GBA")])
+            .unwrap();
+        c.upsert_roms(&[rom(1, 1, "A"), rom(2, 2, "B")]).unwrap();
+        let now = 1_800_000_000;
+        c.log_play(1, now - 100, 60_000, None).unwrap();
+        // The same session again (from RomM's history) counts once.
+        c.log_play(1, now - 100, 60_000, Some("deck")).unwrap();
+        c.log_play(2, now - 50, 120_000, Some("tv")).unwrap();
+        // A game no longer in the library counts in totals only.
+        c.log_play(9, now - 10, 1_000, None).unwrap();
+        let s = c.play_stats(now, 0, 10).unwrap();
+        assert_eq!((s.sessions, s.games, s.total_ms), (3, 3, 181_000));
+        let top: Vec<i64> = s.top.iter().map(|t| t.rom.id).collect();
+        assert_eq!(top, [2, 1]);
+        assert_eq!(
+            s.systems,
+            [("GBA".to_string(), 120_000), ("SNES".to_string(), 60_000)]
+        );
+    }
+
+    #[test]
+    fn similar_skips_the_game_itself() {
+        let mut c = Cache::open_in_memory().unwrap();
+        c.upsert_roms(&[rom(1, 1, "A"), rom(2, 1, "B"), rom(3, 1, "C")])
+            .unwrap();
+        assert_eq!(c.similar(1).unwrap(), None);
+        c.set_similar(1, &[3, 1, 42, 2]).unwrap();
+        let ids: Vec<i64> = c
+            .similar(1)
+            .unwrap()
+            .unwrap()
+            .iter()
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(ids, [3, 2]);
     }
 
     #[test]

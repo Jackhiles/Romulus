@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ago, fileTags, gameFacts, hueOf, size } from './format'
+import { ago, fileTags, gameFacts, hueOf, playTime, size } from './format'
 
 describe('format', () => {
   it('ago', () => {
@@ -46,5 +46,17 @@ describe('fileTags', () => {
     expect(fileTags('Ace Combat 2 (USA) (Disc 1).chd')).toBe('USA · Disc 1')
     expect(fileTags('Game [!] (Europe) (Rev 1).zip')).toBe('! · Europe · Rev 1')
     expect(fileTags('Plain.zip')).toBe('')
+  })
+})
+
+describe('playTime', () => {
+  it('reads as minutes, then hours', () => {
+    expect(playTime(0)).toBe('0 min')
+    expect(playTime(45 * 60000)).toBe('45 min')
+    expect(playTime(200 * 60000)).toBe('3 h 20 min')
+    expect(playTime(180 * 60000)).toBe('3 h')
+    expect(playTime(150 * 3600000 + 60000)).toBe('150 h')
+    expect(playTime(49 * 3600000 + 21 * 60000, true)).toBe('49 h')
+    expect(playTime(200 * 60000, true)).toBe('3 h 20 min')
   })
 })

@@ -94,10 +94,13 @@ Tables (first cut):
 - `play_sessions(rom_id, start, end, duration_ms, uploaded)` (Phase 2)
 - `sync_records(rom_id, kind, slot, file_name, local_hash, server_hash, server_id,
   synced_at)` (Phase 3)
+- `play_log(rom_id, started, duration_ms, device_id)`: every play session, from this device
+  and (through RomM's history) others, for play stats
 - `meta(key, value)` for schema version and cursors
 
 The full server JSON is kept in `json` so new fields do not need migrations until we filter
-or sort on them.
+or sort on them. The games screens' filters (genre, region, players, rating) read it with
+`json_extract` (library-cache `filter.rs`), so they work offline.
 
 **Refresh** (background task, also on demand with a button):
 1. `GET /api/platforms?updated_after=T`, then upsert.

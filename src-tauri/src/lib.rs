@@ -13,6 +13,7 @@ mod music;
 pub mod paths;
 mod remote;
 mod secrets;
+mod social;
 mod state;
 // Steam is desktop only; on Android only its pure helpers are compiled.
 #[cfg_attr(target_os = "android", allow(dead_code))]
@@ -101,6 +102,7 @@ pub fn run() {
             }
             // Games sent to this device from RomM (it waits until there is a session).
             remote::start(handle.clone());
+            social::start(handle.clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -114,6 +116,13 @@ pub fn run() {
             commands::roms,
             commands::rom,
             commands::search,
+            commands::filter_roms,
+            commands::filter_options,
+            commands::similar,
+            social::play_stats,
+            social::activity,
+            social::notifications,
+            social::mark_notifications_read,
             commands::collection,
             commands::romm_collections,
             commands::collection_games,

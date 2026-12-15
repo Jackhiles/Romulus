@@ -1,6 +1,7 @@
 // Typed wrappers around the Rust commands (src-tauri/src/commands.rs).
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import type { FilterOptions, RomFilter } from './filter'
 import type { GamesView } from './views'
 
 export interface Status {
@@ -129,6 +130,58 @@ export type RefreshEvent =
   | { stage: 'done'; stats: { full: boolean; roms_updated: number; roms_removed: number } }
   | { stage: 'error'; message: string }
 
+export interface TopGame extends Rom {
+  ms: number
+  sessions: number
+  /** Unix seconds. */
+  last_played: number
+}
+
+export interface PlayStats {
+  total_ms: number
+  sessions: number
+  games: number
+  week_ms: number
+  /** Per week, oldest first; the last is the current seven days. */
+  weeks: number[]
+  streak_days: number
+  top: TopGame[]
+  /** [system name, ms] */
+  systems: [string, number][]
+}
+
+export interface Activity {
+  user_id: number
+  username: string
+  rom_id: number
+  rom_name: string
+  platform_name: string
+  device_id: string
+  device_type: string
+  started_at: string
+  cover: string | null
+  /** This device. */
+  here: boolean
+}
+
+export interface RommNotification {
+  id: number
+  kind: string
+  level: string
+  title: string | null
+  body: string | null
+  read_at: string | null
+  created_at: string
+}
+
+export const social = {
+  /** Days end at midnight here: the time zone goes along, in seconds east of UTC. */
+  playStats: () => invoke<PlayStats>('play_stats', { offset: -new Date().getTimezoneOffset() * 60 }),
+  activity: () => invoke<Activity[]>('activity'),
+  notifications: () => invoke<RommNotification[]>('notifications'),
+  markRead: (ids: number[]) => invoke<void>('mark_notifications_read', { ids }),
+}
+
 export const api = {
   status: () => invoke<Status>('status'),
   setServer: (url: string) => invoke<{ url: string; version: string }>('set_server', { url }),
@@ -141,10 +194,13 @@ export const api = {
   roms: (platformId: number, order: Sort) => invoke<Rom[]>('roms', { platformId, order }),
   rom: (id: number) => invoke<RomDetail | null>('rom', { id }),
   search: (query: string) => invoke<Rom[]>('search', { query }),
+  filterRoms: (ids: number[], filter: RomFilter) => invoke<number[]>('filter_roms', { ids, filter }),
+  filterOptions: (ids: number[]) => invoke<FilterOptions>('filter_options', { ids }),
   collection: (kind: 'recent' | 'installed' | 'playing' | 'backlog' | 'recommended') => invoke<Rom[]>('collection', { kind }),
   randomRom: () => invoke<Rom | null>('random_rom'),
   discover: (pool: DiscoverPool) => invoke<number[]>('discover', { pool }),
   versions: (romId: number) => invoke<Rom[]>('versions', { romId }),
+  similar: (romId: number) => invoke<Rom[]>('similar', { romId }),
   refreshLibrary: () => invoke<boolean>('refresh_library'),
   checkUpdate: () => invoke<Release | null>('check_update'),
   installUpdate: () => invoke<void>('install_update'),

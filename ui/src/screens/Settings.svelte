@@ -253,6 +253,7 @@
 
   function mainRows(st: Status): Row[] {
     const rows: Row[] = [
+      { kind: 'link', label: 'Activity', note: 'Play stats, who is playing now and RomM notifications', run: () => push({ name: 'activity' }) },
       { kind: 'link', label: TITLES.library, note: 'Server, sync, downloads and storage', run: sub('library') },
       { kind: 'link', label: TITLES.appearance, note: 'Theme, colour, size, clock and effects', run: sub('appearance') },
       { kind: 'link', label: TITLES.sound, note: desktop ? 'Menu sounds and game music' : 'Menu sounds', run: sub('sound') },

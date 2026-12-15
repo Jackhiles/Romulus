@@ -10,6 +10,15 @@ export function ago(unixSeconds: number | null, now = Date.now()): string {
   return `${d} d ago`
 }
 
+/** Play time: "45 min", "3 h 20 min", "120 h". `short` drops the minutes from 10 h. */
+export function playTime(ms: number, short = false): string {
+  const m = Math.round(ms / 60000)
+  if (m < 60) return `${m} min`
+  const h = Math.floor(m / 60)
+  if (h >= (short ? 10 : 100)) return `${h} h`
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`
+}
+
 export function size(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   const units = ['KB', 'MB', 'GB', 'TB']

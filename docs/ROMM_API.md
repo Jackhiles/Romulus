@@ -124,3 +124,27 @@ how it ended. Servers before 5.5 answer 404, and Romulus stops asking.
 Romulus fetches the picks at each library sync and stores their ids in the cache, so the
 "Picked for you" collection opens offline; games not in the cache are skipped. Servers
 without the endpoint answer 404 and the collection stays hidden.
+
+## Similar games (5.4+)
+
+| What | Endpoint | Notes |
+|---|---|---|
+| Like this one | `GET /roms/{id}/similar?limit=12` | `[{rom: SimpleRomSchema, score, reasons}]`, most alike first |
+
+Asked when a game page opens (8 s at most); the ids are cached per game (`similar:{id}` in
+meta), so the "More like this" row shows offline once seen.
+
+## Activity, play history and notifications (5.4+)
+
+| What | Endpoint | Notes |
+|---|---|---|
+| Play history | `GET /play-sessions?start_after=` | Every session since then, from every device (with a time, `limit` is ignored). Pulled at each library sync into the `play_log` table |
+| Playing now | `GET /activity` | Active sessions of every user: `{username, rom_id, rom_name, platform_name, device_id, device_type, started_at}` |
+| Heartbeat | `POST /activity/heartbeat` `{rom_id, device_id}` | Every 30 s while a game runs (needs a pairing-code `device_id`) |
+| Game ended | `DELETE /activity/heartbeat?device_id=` | |
+| Notifications | `GET /notifications` | Newest first: `{id, kind, level, title, body, read_at, created_at}` |
+| Mark read | `POST /notifications/read` `{ids}` | `ids: null` marks all |
+
+New notifications (ids above the last one seen) show as toasts; the check runs every two
+minutes while no game is running. The first check after installing only notes where
+things stand, so old notifications don't pop up.

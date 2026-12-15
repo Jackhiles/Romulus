@@ -4,6 +4,9 @@
   import Footer from '../components/Footer.svelte'
   import GameBrowser from '../components/GameBrowser.svelte'
   import Header from '../components/Header.svelte'
+  import Menu from '../components/Menu.svelte'
+  import { filterLabel, type RomFilter } from '../lib/filter'
+  import { carryOver, FilterMenu } from '../lib/filterMenu.svelte'
   import { DEVICE } from '../lib/app'
   import { api, games, type DownloadAllPlan, type GamesView, type Platform, type Rom, type Sort } from '../lib/api'
   import { hueOf, size } from '../lib/format'
@@ -24,6 +27,16 @@
   let index = $state(g.index ?? 0)
   // svelte-ignore state_referenced_locally
   let sort = $state<Sort>(g.sort ?? 'title')
+  // svelte-ignore state_referenced_locally
+  let filter = $state<RomFilter>(g.filter ?? {})
+  const filterMenu = new FilterMenu(
+    () => ({ platformId: g.platformId, sort, filter }),
+    (s, f) => {
+      sort = s
+      filter = f
+      index = 0
+    },
+  )
   let view = $state<GamesView>('list')
   let views: Record<string, string> = {}
   const viewFor = (slug: string): GamesView => {
@@ -38,6 +51,7 @@
   $effect(() => {
     g.index = index
     g.sort = sort
+    g.filter = filter
   })
 
   api.settings().then((s) => {
@@ -51,13 +65,14 @@
     void device.revision
     const pid = g.platformId
     const order = sort
+    const f = filter
     // Keep focus on the same game across reloads (read untracked, or this effect would
     // re-run every time it loads).
     const keep = untrack(() => roms[index]?.id)
     // Only the newest load counts: an older one finishing later (a quick sort change,
     // a reload during sync) must not replace it.
     let stale = false
-    gamesOf(pid, order).then((r) => {
+    gamesOf(pid, order, f).then((r) => {
       if (stale) return
       roms = r
       const i = keep ? r.findIndex((x) => x.id === keep) : -1
@@ -76,6 +91,7 @@
     const p = platforms[(i + delta + n) % n]
     roms = []
     index = 0
+    filter = carryOver(filter)
     g.platformId = p.id
     g.platformName = p.name
     g.platformSlug = p.slug
@@ -114,7 +130,7 @@
   }
 
   const off = onAction(({ action }) => {
-    if (planAll) return false
+    if (planAll || filterMenu.open) return false
     switch (action) {
       // Reached only when the browser doesn't use them: left/right in the list,
       // up/down in the carousel.
@@ -128,8 +144,7 @@
         open(index)
         return true
       case 'x':
-        sort = sort === 'title' ? 'newest' : 'title'
-        index = 0
+        filterMenu.show()
         return true
       case 'select':
         view = nextGamesView(view)
@@ -152,7 +167,7 @@
     ['a', 'Details'],
     ...(view === 'list' ? ([['right', 'System']] as [Action, string][]) : []),
     ...(view === 'carousel' ? ([['down', 'System']] as [Action, string][]) : []),
-    ['x', sort === 'title' ? 'Newest first' : 'A–Z'],
+    ['x', 'Sort & filter'],
     ['select', GAMES_VIEW_LABEL[nextGamesView(view)]],
     ['y', 'Search'],
     ...(canDownloadAll && roms.length ? ([['start', 'Download all']] as [Action, string][]) : []),
@@ -160,7 +175,10 @@
   ])
 </script>
 
-<Header title={g.platformName} subtitle={`${roms.length} games${sort === 'newest' ? ' · newest first' : ''}`} />
+<Header
+  title={g.platformName}
+  subtitle={[`${roms.length} games`, sort === 'newest' ? 'newest first' : '', filterLabel(filter)].filter(Boolean).join(' · ')}
+/>
 <GameBrowser
   {roms}
   bind:index
@@ -171,6 +189,9 @@
   tag={isCollection(g.platformId) ? (r) => slugOf[r.platform_id] ?? '' : undefined}
 />
 <Footer {hints} />
+{#if filterMenu.open}
+  <Menu title="Sort & filter" rows={filterMenu.rows} onclose={() => (filterMenu.open = false)} />
+{/if}
 {#if planAll}
   <Confirm
     title="Download {planAll.rom_ids.length} {planAll.rom_ids.length === 1 ? 'game' : 'games'}?"

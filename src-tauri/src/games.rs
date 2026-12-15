@@ -964,6 +964,7 @@ pub async fn play_rom(
     }
     state.input_paused.store(true, Ordering::Relaxed);
     let _ = app.emit("game", GameEvent::Started { rom_id });
+    crate::social::heartbeat(app.clone(), client.clone(), device.clone(), rom_id);
 
     tauri::async_runtime::spawn(async move {
         let result = if launcher::vita::is_archive(&inst.system_dir, &inst.launch) {
@@ -1052,6 +1053,7 @@ pub async fn play_rom(
                     if let Err(e) = lock(&cache).queue_play_session(&q) {
                         tracing::warn!("could not queue play session: {e}");
                     }
+                    crate::social::log_session(&cache, rom_id, s.start, s.duration_ms);
                     let (client, cache) = (client.clone(), cache.clone());
                     tauri::async_runtime::spawn(async move {
                         if let Err(e) = client.mark_played(rom_id).await {

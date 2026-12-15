@@ -236,6 +236,13 @@ const handlers: Record<string, (a: any) => unknown> = {
     const r = lib.roms.find((x) => x.id === id)
     return r ? { ...row(r), data: r.data } : null
   },
+  filter_roms: ({ ids }) => ids,
+  play_stats: () => ({ total_ms: 0, sessions: 0, games: 0, week_ms: 0, weeks: Array(12).fill(0), streak_days: 0, top: [], systems: [] }),
+  activity: () => [],
+  notifications: () => [],
+  mark_notifications_read: () => null,
+  similar: ({ romId }) => lib.roms.filter((r) => r.id !== romId).slice(0, 8).map(row),
+  filter_options: () => ({ genres: [], regions: [], multiplayer: false, rated: false }),
   search: ({ query }) => {
     const words = String(query).toLowerCase().split(/\W+/).filter(Boolean)
     if (!words.length) return []
