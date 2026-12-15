@@ -12,6 +12,7 @@ mod collections;
 mod error;
 mod files;
 mod firmware;
+mod installs;
 mod saves;
 mod states;
 mod types;
@@ -22,6 +23,7 @@ pub use collections::{Collection, FAVOURITES_NAME};
 pub use error::{Error, Result};
 pub use files::{ArchiveMember, Download, PlaySession, RomFile, RomFiles};
 pub use firmware::Firmware;
+pub use installs::{InstallRequest, InstallStatus};
 pub use saves::{SaveUpload, ServerSave};
 pub use states::{ServerState, strip_time_tag};
 pub use types::*;
@@ -302,7 +304,13 @@ mod tests {
                 .keys()
                 .map(|k| shape(k))
                 .collect();
-            for p in USED_PATHS {
+            // Install requests are new in 5.5; older servers answer 404.
+            let newer: &[&str] = if version == "5.4.1" {
+                &[]
+            } else {
+                installs::PATHS
+            };
+            for p in USED_PATHS.iter().chain(newer) {
                 assert!(
                     paths.contains(&shape(p)),
                     "{p} is not in the RomM {version} OpenAPI snapshot"

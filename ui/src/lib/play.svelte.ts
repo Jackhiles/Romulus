@@ -59,6 +59,10 @@ export function initDevice() {
         break
     }
   }).catch(() => {})
+  // A game sent to this device from RomM's web interface (RomM 5.5+).
+  listen<{ rom_id: number; title: string }>('remote-install', (e) => {
+    toast(`Sent from RomM: ${e.payload.title}. Downloading…`, 'info', 5000)
+  }).catch(() => {})
   listen<{ uploaded: number; conflicts: number }>('save-sync', (e) => {
     const { uploaded, conflicts } = e.payload
     if (uploaded) toast(`${uploaded} save${uploaded === 1 ? '' : 's'} uploaded to RomM.`)

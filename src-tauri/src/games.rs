@@ -51,10 +51,15 @@ pub fn retrodeck(state: &AppState) -> Option<RetroDeck> {
     RetroDeck::detect(&home(), over.as_deref().map(std::path::Path::new))
 }
 
-async fn session_parts(state: &AppState) -> Res<(Client, Arc<Mutex<Cache>>)> {
+pub(crate) async fn session_parts(state: &AppState) -> Res<(Client, Arc<Mutex<Cache>>)> {
     let s = state.session.read().await;
     let s = s.as_ref().ok_or("no server set")?;
     Ok((s.client.clone(), s.cache.clone()))
+}
+
+/// Is the game on this device (a finished install)?
+pub(crate) fn is_installed(cache: &Mutex<Cache>, rom_id: i64) -> bool {
+    record(cache, rom_id).is_some()
 }
 
 fn record(cache: &Mutex<Cache>, rom_id: i64) -> Option<Installed> {
@@ -238,7 +243,7 @@ pub async fn installed_ids(state: State<'_, AppState>) -> Res<Vec<i64>> {
 
 #[derive(Serialize, Clone)]
 #[serde(tag = "stage", rename_all = "snake_case")]
-enum DownloadEvent {
+pub(crate) enum DownloadEvent {
     Queued { rom_id: i64, position: usize },
     Progress { rom_id: i64, done: u64, total: u64 },
     Done { rom_id: i64 },
@@ -256,7 +261,7 @@ pub async fn download_rom(app: AppHandle, state: State<'_, AppState>, rom_id: i6
     Ok(())
 }
 
-fn enqueue(app: &AppHandle, state: &AppState, cache: &Mutex<Cache>, rom_id: i64) {
+pub(crate) fn enqueue(app: &AppHandle, state: &AppState, cache: &Mutex<Cache>, rom_id: i64) {
     {
         let mut d = lock(&state.downloads);
         if d.contains_key(&rom_id) {
@@ -298,6 +303,7 @@ async fn download_worker(app: AppHandle) {
             continue;
         };
         let event = run_download(&app, rom_id, &cancel).await;
+        crate::remote::finished(&app, rom_id, &event).await;
         lock(&st.downloads).remove(&rom_id);
         *lock(&st.active_download) = None;
         if let Ok((_, cache)) = session_parts(&st).await {

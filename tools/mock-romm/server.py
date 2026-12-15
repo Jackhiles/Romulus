@@ -12,6 +12,7 @@ Then use http://localhost:8099 as the server address.
 import argparse
 import json
 import random
+import re
 import struct
 import time
 import zlib
@@ -124,6 +125,8 @@ class State:
     platforms = []
     roms = []
     polls = {}
+    # Install requests (RomM 5.5): games sent to a device from the web interface.
+    installs = []
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -166,11 +169,40 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"detail": "authorization_pending"}, 400)
             del State.polls[code]
             self.send_json({"access_token": "rmm_mock", "device_id": "mock-device", "scopes": [], "expires_at": None})
+        elif m := re.fullmatch(r"/api/devices/([^/]+)/installs", url.path):
+            # Queue a game for a device, as RomM's web interface does:
+            #   curl -X POST -H 'Authorization: Bearer x' -H 'Content-Type: application/json' \
+            #        -d '{"rom_id": 5}' localhost:8099/api/devices/mock-device/installs
+            rom_id = json.loads(self.body() or b"{}").get("rom_id")
+            now = datetime.now(timezone.utc).isoformat()
+            req = {"id": f"req{len(State.installs) + 1}", "user_id": 1, "device_id": m.group(1),
+                   "rom_id": rom_id, "file_ids": [rom_id], "status": "pending", "reason": None,
+                   "created_at": now, "updated_at": now}
+            State.installs.append(req)
+            print(f"install request {req['id']}: rom {rom_id} for {m.group(1)}", flush=True)
+            self.send_json(req, 201)
+        elif m := re.fullmatch(r"/api/devices/([^/]+)/installs/claim", url.path):
+            mine = [r for r in State.installs if r["device_id"] == m.group(1)]
+            for r in mine:
+                if r["status"] == "pending":
+                    r["status"] = "taken"
+            self.send_json([r for r in mine if r["status"] == "taken"])
         elif url.path == "/api/token":
             self.body()
             self.send_json({"access_token": "mock-access", "refresh_token": "mock-refresh", "token_type": "bearer", "expires": 900})
         else:
             self.send_json({"detail": "Not Found"}, 404)
+
+    def do_PUT(self):
+        url = urlparse(self.path)
+        if m := re.fullmatch(r"/api/devices/([^/]+)/installs/([^/]+)", url.path):
+            body = json.loads(self.body() or b"{}")
+            for r in State.installs:
+                if r["id"] == m.group(2) and r["device_id"] == m.group(1):
+                    r["status"], r["reason"] = body.get("status"), body.get("reason")
+                    print(f"install request {r['id']}: {r['status']} {r['reason'] or ''}", flush=True)
+                    return self.send_json(r)
+        self.send_json({"detail": "Not Found"}, 404)
 
     def do_GET(self):
         url = urlparse(self.path)

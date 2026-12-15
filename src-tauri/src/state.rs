@@ -38,6 +38,8 @@ pub struct AppState {
     pub download_worker: AtomicBool,
     /// The running download: (rom id, bytes done, total).
     pub active_download: Mutex<Option<(i64, u64, u64)>>,
+    /// Downloads RomM asked for (games sent from its web interface): ROM id → request id.
+    pub remote_requests: Mutex<std::collections::HashMap<i64, String>>,
     pub music: music::Player,
     /// The game whose music is playing.
     pub music_for: Mutex<Option<i64>>,
@@ -71,6 +73,7 @@ impl AppState {
             queue: Mutex::new(Default::default()),
             download_worker: AtomicBool::new(false),
             active_download: Mutex::new(None),
+            remote_requests: Mutex::default(),
             music: music::Player::new(music_volume),
             music_for: Mutex::new(None),
             http,

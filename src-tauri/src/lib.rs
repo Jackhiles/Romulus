@@ -11,6 +11,7 @@ mod logging;
 mod mobile;
 mod music;
 pub mod paths;
+mod remote;
 mod secrets;
 mod state;
 // Steam is desktop only; on Android only its pure helpers are compiled.
@@ -98,6 +99,8 @@ pub fn run() {
                 let h = handle.clone();
                 tauri::async_runtime::spawn(async move { games::resume_downloads(&h).await });
             }
+            // Games sent to this device from RomM (it waits until there is a session).
+            remote::start(handle.clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

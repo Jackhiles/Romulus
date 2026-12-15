@@ -101,3 +101,16 @@ is to be checked on a live server. Fallback: RA web API.
 
 `youtube_video_id`, `path_video` and `has_soundtrack` on the ROM;
 `GET /roms/{id}/soundtracks/metadata`.
+
+## Games sent from RomM (5.5+)
+
+RomM keeps a queue of install requests per device; its web interface adds to it.
+
+| What | Endpoint | Notes |
+|---|---|---|
+| Claim | `POST /devices/{device_id}/installs/claim` | Takes every `pending` request and returns all the device holds as `taken`, oldest first (so ones claimed before a restart come back) |
+| Finish | `PUT /devices/{device_id}/installs/{request_id}` `{status, reason}` | `done`, `already_installed`, `failed` (reason ≤ 500 characters, shown in RomM) or `cancelled` |
+
+Romulus claims once a minute while signed in with a pairing code (only that gives it a
+`device_id`) and no game is running, queues each game as a normal download and reports
+how it ended. Servers before 5.5 answer 404, and Romulus stops asking.
