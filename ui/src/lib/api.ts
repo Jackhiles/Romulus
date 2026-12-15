@@ -206,8 +206,9 @@ export function onUpdateProgress(f: (done: number, total: number | null) => void
 // files answer at once, so the limit only paces downloads.
 
 const urls = new Map<string, string>()
-const inflight = new Map<string, Promise<string>>()
-const queue: { path: string; wanted: () => boolean; resolve: (u: string) => void; reject: (e: unknown) => void }[] = []
+/** Requests not answered yet, one per path, with everyone waiting for it. */
+const inflight = new Map<string, { promise: Promise<string>; wanted: (() => boolean)[] }>()
+const queue: { path: string; resolve: (u: string) => void; reject: (e: unknown) => void }[] = []
 let running = 0
 const MAX_PARALLEL = 8
 
@@ -215,7 +216,9 @@ function pump() {
   while (running < MAX_PARALLEL && queue.length > 0) {
     // Newest first: the tiles the user is looking at now.
     const job = queue.pop()!
-    if (!job.wanted()) {
+    // Dropped only when nobody wants it any more: a tile that scrolled away and a new
+    // one for the same game (scrolled back) share the request.
+    if (!inflight.get(job.path)?.wanted.some((w) => w())) {
       inflight.delete(job.path)
       job.reject(new Error('cancelled'))
       continue
@@ -252,13 +255,23 @@ export function assetUrl(path: string, wanted: () => boolean = () => true): Prom
   const hit = urls.get(path)
   if (hit) return Promise.resolve(hit)
   const existing = inflight.get(path)
-  if (existing) return existing
-  const p = new Promise<string>((resolve, reject) => {
-    queue.push({ path, wanted, resolve, reject })
+  if (existing) {
+    existing.wanted.push(wanted)
+    // Asked for again: it is on screen now, so it goes to the front if still waiting.
+    const i = queue.findIndex((j) => j.path === path)
+    if (i >= 0) queue.push(...queue.splice(i, 1))
+    return existing.promise
+  }
+  let resolve!: (u: string) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<string>((res, rej) => {
+    resolve = res
+    reject = rej
   })
-  inflight.set(path, p)
+  inflight.set(path, { promise, wanted: [wanted] })
+  queue.push({ path, resolve, reject })
   pump()
-  return p
+  return promise
 }
 
 // ---- Phase 2: installs and playing --------------------------------------------------
