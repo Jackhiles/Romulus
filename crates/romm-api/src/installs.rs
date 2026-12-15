@@ -1,4 +1,5 @@
-//! Install requests (RomM 5.5+): games sent to this device from RomM's web interface.
+//! Install requests (RomM 5.5+): games sent to this device from RomM's web interface;
+//! also RomM's recommendations (5.4+).
 //!
 //! RomM keeps a queue per device. The device claims what is pending (claiming also
 //! returns requests it took earlier and hasn't finished), installs the games, and reports
@@ -14,7 +15,18 @@ use url::Url;
 pub(crate) const PATHS: &[&str] = &[
     "/api/devices/{device_id}/installs/claim",
     "/api/devices/{device_id}/installs/{request_id}",
+    "/api/recommendations",
 ];
+
+#[derive(Deserialize)]
+struct Recommended {
+    rom: RecommendedRom,
+}
+
+#[derive(Deserialize)]
+struct RecommendedRom {
+    id: i64,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -53,6 +65,15 @@ impl Client {
             }
         }
         Ok(url)
+    }
+
+    /// Games RomM recommends to the user (5.4+), best first, as ROM ids. Ranked from
+    /// what is similar to the games they play.
+    pub async fn recommendations(&self, limit: u32) -> Result<Vec<i64>> {
+        let items: Vec<Recommended> = self
+            .get_json("/api/recommendations", &[("limit", limit.to_string())])
+            .await?;
+        Ok(items.into_iter().map(|r| r.rom.id).collect())
     }
 
     /// Take every pending request for this device; returns all it holds, oldest first.
@@ -140,6 +161,23 @@ mod tests {
             c.claim_install_requests("d").await,
             Err(Error::NotFound)
         ));
+    }
+
+    #[tokio::test]
+    async fn reads_recommendations_in_order() {
+        let s = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/recommendations"))
+            .and(wiremock::matchers::query_param("limit", "30"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                {"rom": {"id": 9, "name": "Nine"}, "score": 0.9, "reasons": [],
+                 "seed_rom_id": 2, "seed_rom_name": "Two"},
+                {"rom": {"id": 4, "name": "Four"}, "score": 0.5, "reasons": []}
+            ])))
+            .mount(&s)
+            .await;
+        let c = Client::new(crate::normalize_server_url(&s.uri()).unwrap(), "t").unwrap();
+        assert_eq!(c.recommendations(30).await.unwrap(), vec![9, 4]);
     }
 
     #[test]

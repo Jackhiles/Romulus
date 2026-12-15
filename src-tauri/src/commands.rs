@@ -382,6 +382,7 @@ pub async fn collection(state: State<'_, AppState>, kind: String) -> Res<Vec<Rom
         "installed" => with_cache(&state, |c| c.installed_roms()).await,
         "playing" => with_cache(&state, |c| c.user_list(UserList::Playing)).await,
         "backlog" => with_cache(&state, |c| c.user_list(UserList::Backlog)).await,
+        "recommended" => with_cache(&state, |c| c.recommended()).await,
         _ => Err("unknown collection".into()),
     }
 }
@@ -415,6 +416,23 @@ pub async fn asset(state: State<'_, AppState>, path: String) -> Res<String> {
     }
 }
 
+/// Store RomM's recommendations for "Picked for you" (RomM 5.5+; older servers have
+/// none, and the collection stays hidden).
+async fn refresh_recommendations(
+    client: &romm_api::Client,
+    cache: &std::sync::Mutex<library_cache::Cache>,
+) {
+    match client.recommendations(40).await {
+        Ok(ids) => {
+            if let Err(e) = lock(cache).set_recommended(&ids) {
+                tracing::warn!("could not store recommendations: {e}");
+            }
+        }
+        Err(romm_api::Error::NotFound) => {}
+        Err(e) => tracing::debug!("no recommendations: {e}"),
+    }
+}
+
 /// Start a background library refresh. Progress arrives as `refresh` events:
 /// `{stage: ...}` while running, then `{stage: "done", stats}` or `{stage: "error", message}`.
 #[tauri::command]
@@ -444,6 +462,7 @@ pub async fn refresh_library(app: AppHandle, state: State<'_, AppState>) -> Res<
                 crate::games::report_play_sessions(&client, &cache).await;
                 crate::games::sync_changed_saves(&app).await;
                 crate::achievements::refresh_progress(&client, &cache).await;
+                refresh_recommendations(&client, &cache).await;
                 let _ = app.emit(
                     "refresh",
                     serde_json::json!({"stage": "done", "stats": stats}),

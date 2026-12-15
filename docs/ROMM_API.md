@@ -114,3 +114,13 @@ RomM keeps a queue of install requests per device; its web interface adds to it.
 Romulus claims once a minute while signed in with a pairing code (only that gives it a
 `device_id`) and no game is running, queues each game as a normal download and reports
 how it ended. Servers before 5.5 answer 404, and Romulus stops asking.
+
+## Recommendations (5.4+)
+
+| What | Endpoint | Notes |
+|---|---|---|
+| Picks | `GET /recommendations?limit=40` | `[{rom: SimpleRomSchema, score, reasons, seed_rom_id, seed_rom_name}]`, best first |
+
+Romulus fetches the picks at each library sync and stores their ids in the cache, so the
+"Picked for you" collection opens offline; games not in the cache are skipped. Servers
+without the endpoint answer 404 and the collection stays hidden.

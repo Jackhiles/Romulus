@@ -226,6 +226,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         after = q.get("updated_after", [None])[0]
         after_t = after.replace("Z", "") if after else None
+        if path == "/api/recommendations":
+            # RomM 5.5: games like the ones played; here, a fixed pick.
+            limit = int(q.get("limit", ["20"])[0])
+            picks = State.roms[3::17][:limit]
+            return self.send_json([
+                {"rom": {"id": r["id"], "name": r["name"]}, "score": 1 - i / 50, "reasons": [],
+                 "seed_rom_id": None, "seed_rom_name": None}
+                for i, r in enumerate(picks)
+            ])
         if path == "/api/platforms":
             items = [p for p in State.platforms if not after_t or p["updated_at"] > after_t[:19]]
             return self.send_json(items)

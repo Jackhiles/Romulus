@@ -118,6 +118,9 @@ pub struct PlatformRow {
     pub logo: Option<String>,
 }
 
+/// RomM's recommendations for the user, as a JSON list of ROM ids.
+const META_RECOMMENDED: &str = "recommended";
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct RomRow {
     pub id: i64,
@@ -900,6 +903,28 @@ impl Cache {
         Ok(rows)
     }
 
+    /// Store RomM's recommendations for the user (ROM ids, best first).
+    pub fn set_recommended(&self, ids: &[i64]) -> Result<()> {
+        self.set_meta(META_RECOMMENDED, &serde_json::to_string(ids)?)
+    }
+
+    /// The recommended games that are in the cache, best first.
+    pub fn recommended(&self) -> Result<Vec<RomRow>> {
+        let ids: Vec<i64> = self
+            .meta(META_RECOMMENDED)?
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
+        let sql = format!("{ROM_SELECT} WHERE roms.id = ?1");
+        let mut st = self.conn.prepare_cached(&sql)?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(r) = st.query_row([id], rom_row).optional()? {
+                out.push(r);
+            }
+        }
+        Ok(out)
+    }
+
     /// A random game with cover art (for "Surprise me").
     pub fn random_rom(&self) -> Result<Option<RomRow>> {
         let sql =
@@ -1147,6 +1172,17 @@ pub(crate) mod tests {
         c.upsert_roms(&[rom(11, 1, "Aladdin (Rev 1)")]).unwrap();
         assert_eq!(c.rom(11).unwrap().unwrap().0.title, "Aladdin (Rev 1)");
         assert_eq!(c.rom_count().unwrap(), 3);
+    }
+
+    #[test]
+    fn recommended_keeps_server_order_and_skips_unknown_ids() {
+        let mut c = Cache::open_in_memory().unwrap();
+        assert!(c.recommended().unwrap().is_empty());
+        c.upsert_roms(&[rom(1, 1, "A"), rom(2, 1, "B"), rom(3, 1, "C")])
+            .unwrap();
+        c.set_recommended(&[3, 99, 1]).unwrap();
+        let ids: Vec<i64> = c.recommended().unwrap().iter().map(|r| r.id).collect();
+        assert_eq!(ids, [3, 1]);
     }
 
     #[test]

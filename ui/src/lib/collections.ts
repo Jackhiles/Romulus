@@ -1,6 +1,6 @@
 // Collections shown before the real systems, like ES-DE's: the automatic "Continue
 // playing" and "On this Deck", the user's RomM play status lists ("Now playing",
-// "Backlog"), then RomM's Favourites and the user's RomM collections.
+// "Backlog"), RomM's recommendations ("Picked for you"), then RomM's Favourites and the user's RomM collections.
 // They use negative ids so they can't clash with RomM platforms.
 import { DEVICE } from './app'
 import { api, collections, type Platform, type Rom, type RommCollection, type Sort } from './api'
@@ -9,13 +9,16 @@ export const RECENT = -1
 export const INSTALLED = -2
 export const PLAYING = -3
 export const BACKLOG = -4
+/** RomM's recommendations (RomM 5.5+), best first. */
+export const RECOMMENDED = -5
 
-type Kind = 'recent' | 'installed' | 'playing' | 'backlog'
+type Kind = 'recent' | 'installed' | 'playing' | 'backlog' | 'recommended'
 const KIND: Record<number, Kind> = {
   [RECENT]: 'recent',
   [INSTALLED]: 'installed',
   [PLAYING]: 'playing',
   [BACKLOG]: 'backlog',
+  [RECOMMENDED]: 'recommended',
 }
 
 /** RomM collection ids map below these, so regular and smart ones can't clash. */
@@ -55,13 +58,14 @@ export interface Systems {
 
 /** Collections (when not empty) followed by the platforms. */
 export async function systemsWithCollections(perCover = 6): Promise<Systems> {
-  const [platforms, covers, recent, installed, playing, backlog, romm] = await Promise.all([
+  const [platforms, covers, recent, installed, playing, backlog, recommended, romm] = await Promise.all([
     api.platforms(),
     api.platformCovers(perCover),
     api.collection('recent').catch(() => [] as Rom[]),
     api.collection('installed').catch(() => [] as Rom[]),
     api.collection('playing').catch(() => [] as Rom[]),
     api.collection('backlog').catch(() => [] as Rom[]),
+    api.collection('recommended').catch(() => [] as Rom[]),
     collections.list().catch(() => [] as RommCollection[]),
   ])
   const rommGames = await Promise.all(
@@ -77,6 +81,7 @@ export async function systemsWithCollections(perCover = 6): Promise<Systems> {
   add(INSTALLED, 'installed', `On this ${DEVICE}`, installed)
   add(PLAYING, 'playing', 'Now playing', playing)
   add(BACKLOG, 'backlog', 'Backlog', backlog)
+  add(RECOMMENDED, 'recommended', 'Picked for you', recommended)
   romm.forEach((c, i) => {
     const name = c.is_favorite ? 'Favourites' : c.name
     add(collectionId(c), c.is_favorite ? 'favourites' : name.toLowerCase().slice(0, 12), name, rommGames[i])

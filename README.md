@@ -13,7 +13,7 @@ states sync too, between devices using the same emulator. Your RomM collections 
 Favourites show on the systems screen. BIOS files come from RomM; RetroAchievements
 progress shows per game; games play their soundtrack (from RomM or your own music
 folder). With RomM 5.5 or newer, games you send to the Deck from RomM's web interface
-download by themselves (sign in with a pairing code for this; Romulus checks every minute). See
+download by themselves (sign in with a pairing code for this; Romulus checks every minute). RomM's recommendations show as "Picked for you". See
 [docs/SPEC.md](docs/SPEC.md) for the plan and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 for how it works.
 
