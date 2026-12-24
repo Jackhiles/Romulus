@@ -192,8 +192,15 @@ Built in `crates/launcher` (see its module docs); still to be checked on a real 
   then `pfx/dosdevices/d:`, `e:`, ... link to the discs, then `D:\SETUP.EXE` runs, then
   `cmd /c exit` (Proton's `waitforexitandrun` waits for every program still running in
   the prefix first, so installers that hand over to another program are waited for).
+  Start Menu folder windows the installer opens are closed all along: Proton would wait for them too.
   Programs new in `drive_c` (outside `windows`) go through `choose_exe`; the pick is
   stored in `<prefix>/romulus.json`. Later Plays run it, with the drive links refreshed.
+  If the installer exits with 0 and adds nothing, `choose_on_disc` looks for a game that
+  runs from the disc itself; after a failed installer the game stays uninstalled.
+- Wine gives free letters to the PC's own drives (a USB stick or SD card becomes `d::` ->
+  `/dev/sdd`) and deletes the `d:` link of such a letter on its next start if the drive
+  isn't mounted. `link_drives` therefore removes the `d::` link too; Wine then moves the
+  drive to another letter.
 - No save sync: RomM's saves are per emulator, and a Wine prefix is not one.
 
 ## Sync (Phase 3)

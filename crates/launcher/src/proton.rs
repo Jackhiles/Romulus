@@ -278,6 +278,9 @@ const NOT_THE_GAME: &[&str] = &[
     "notification_helper",
     "easyanticheat",
     "unitycrashhandler",
+    // InstallShield's own programs, beside SETUP.EXE on old discs.
+    "_isdel",
+    "_ins",
 ];
 
 /// Folders whose programs are support files, not the game.
@@ -307,6 +310,27 @@ fn squash(s: &str) -> String {
 /// an installer or tool, named like the game if one is, the least deep, then the
 /// largest. Falls back to any `.exe` (a game that is only an installer).
 pub fn choose_exe(files: &[(PathBuf, u64)], root: &Path, title: &str) -> Option<PathBuf> {
+    best_exe(files, root, title, false)
+}
+
+/// The game on a disc whose installer added nothing, for old games that run straight
+/// from their disc: at the top of the disc or named like the game, and never an
+/// installer or tool (a disc also holds previews, registration tools and the like).
+pub fn choose_on_disc(files: &[(PathBuf, u64)], disc: &Path, title: &str) -> Option<PathBuf> {
+    let want = squash(title);
+    let likely: Vec<(PathBuf, u64)> = files
+        .iter()
+        .filter(|(p, _)| {
+            let stem = squash(&p.file_stem().unwrap_or_default().to_string_lossy());
+            p.parent() == Some(disc) || (!want.is_empty() && stem == want)
+        })
+        .cloned()
+        .collect();
+    best_exe(&likely, disc, title, true)
+}
+
+/// See [`choose_exe`]; `strict` never falls back to an installer or tool.
+fn best_exe(files: &[(PathBuf, u64)], root: &Path, title: &str, strict: bool) -> Option<PathBuf> {
     let want = squash(title);
     let exes: Vec<(&PathBuf, u64, Vec<String>)> = files
         .iter()
@@ -339,7 +363,7 @@ pub fn choose_exe(files: &[(PathBuf, u64)], root: &Path, title: &str) -> Option<
     exes.iter()
         .filter(|e| usable(&e.2))
         .max_by_key(score)
-        .or_else(|| exes.iter().max_by_key(score))
+        .or_else(|| exes.iter().filter(|_| !strict).max_by_key(score))
         .map(|e| e.0.clone())
 }
 
@@ -609,10 +633,14 @@ fn state_path(prefix: &Path) -> PathBuf {
     prefix.join("romulus.json")
 }
 
-/// The installed program of a disc game, if it was installed and is still there.
+/// The installed program of a disc game, if it was installed and is still there. An
+/// installer's tool on the disc doesn't count: Romulus 0.10.8 remembered those when the
+/// installer had failed, and the game has to be installed again.
 pub fn installed_exe(prefix: &Path) -> Option<PathBuf> {
     let s: PrefixState = serde_json::from_slice(&std::fs::read(state_path(prefix)).ok()?).ok()?;
-    s.exe.is_file().then_some(s.exe)
+    let name = s.exe.file_name()?.to_string_lossy().to_ascii_lowercase();
+    let tool = !s.exe.starts_with(drive_c(prefix)) && NOT_THE_GAME.iter().any(|w| name.contains(w));
+    (!tool && s.exe.is_file()).then_some(s.exe)
 }
 
 pub fn remember_exe(prefix: &Path, exe: &Path) -> Result<()> {
@@ -628,11 +656,19 @@ pub fn remember_exe(prefix: &Path, exe: &Path) -> Result<()> {
 
 /// Point drives D:, E:, ... of the prefix at the unpacked discs (Wine's
 /// `dosdevices/d:` links). Only links are ever replaced.
+///
+/// Wine gives free letters to the PC's own drives (USB sticks, SD cards) as `d::` links to
+/// the device, and removes the `d:` link of such a letter whenever that drive isn't
+/// mounted. So the device link goes too; Wine then gives the drive another letter.
 pub fn link_drives(prefix: &Path, discs: &[PathBuf]) -> Result<()> {
     let dev = prefix.join("pfx/dosdevices");
     std::fs::create_dir_all(&dev)?;
     for (i, disc) in discs.iter().enumerate() {
         let Some(l) = drive_letter(i) else { break };
+        let device = dev.join(format!("{l}::"));
+        if std::fs::symlink_metadata(&device).is_ok_and(|m| m.file_type().is_symlink()) {
+            std::fs::remove_file(&device)?;
+        }
         let link = dev.join(format!("{l}:"));
         if let Ok(m) = std::fs::symlink_metadata(&link) {
             if !m.file_type().is_symlink() {
@@ -921,6 +957,90 @@ mod tests {
         assert_eq!(installed_exe(&prefix), Some(exe.clone()));
         std::fs::remove_file(&exe).unwrap();
         assert_eq!(installed_exe(&prefix), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn disc_drives_take_the_letter_from_a_usb_stick() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("proton/7");
+        let dev = prefix.join("pfx/dosdevices");
+        std::fs::create_dir_all(&dev).unwrap();
+        symlink("/dev/sdd", dev.join("d::")).unwrap();
+        symlink("/dev/sdd3", dev.join("e::")).unwrap();
+        let disc = dir.path().join("d1");
+        link_drives(&prefix, std::slice::from_ref(&disc)).unwrap();
+        assert_eq!(std::fs::read_link(dev.join("d:")).unwrap(), disc);
+        assert!(std::fs::symlink_metadata(dev.join("d::")).is_err());
+        // Letters no disc needs stay as Wine set them.
+        assert!(std::fs::symlink_metadata(dev.join("e::")).is_ok());
+        // Also when the disc's own link is already right.
+        symlink("/dev/sdd", dev.join("d::")).unwrap();
+        link_drives(&prefix, std::slice::from_ref(&disc)).unwrap();
+        assert!(std::fs::symlink_metadata(dev.join("d::")).is_err());
+        assert_eq!(std::fs::read_link(dev.join("d:")).unwrap(), disc);
+    }
+
+    /// The programs of the "JumpStart 2nd Grade" disc.
+    #[test]
+    fn a_failed_installer_does_not_make_its_tools_the_game() {
+        let disc = Path::new("/w/JumpStart 2nd Grade");
+        let f = |p: &str, s: u64| (disc.join(p), s);
+        let files = vec![
+            f("_ISDEL.EXE", 8_192),
+            f("SETUP.EXE", 59_392),
+            f("JSPREV/PREV32.EXE", 400_000),
+            f("NETMARK/NETMKT32.EXE", 300_000),
+            f("SUPPORT/AUTORUN/AUTORUN.EXE", 90_000),
+            f("SUPPORT/W32/2G.EXE", 689_664),
+        ];
+        let title = "JumpStart 2nd Grade";
+        assert_eq!(choose_on_disc(&files, disc, title), None);
+        // Discs that do hold the game itself.
+        let mut top = files.clone();
+        top.push(f("JS2ND.EXE", 5));
+        assert_eq!(
+            choose_on_disc(&top, disc, title),
+            Some(disc.join("JS2ND.EXE"))
+        );
+        let mut named = files;
+        named.push(f("WIN/JumpStart2ndGrade.exe", 5));
+        assert_eq!(
+            choose_on_disc(&named, disc, title),
+            Some(disc.join("WIN/JumpStart2ndGrade.exe"))
+        );
+        // What its installer really adds to C:.
+        let c = Path::new("/p/pfx/drive_c");
+        let new = vec![
+            (
+                c.join("users/steamuser/AppData/Local/Temp/_ISTMP1.DIR/IsUninst.Exe"),
+                306_688,
+            ),
+            (c.join("KA/2G/2G.EXE"), 689_664),
+        ];
+        assert_eq!(choose_exe(&new, c, title), Some(c.join("KA/2G/2G.EXE")));
+    }
+
+    #[test]
+    fn forgets_an_installer_tool_remembered_as_the_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("proton/7");
+        std::fs::create_dir_all(&prefix).unwrap();
+        let tool = dir.path().join("disc/_ISDEL.EXE");
+        touch(&tool, "MZ");
+        remember_exe(&prefix, &tool).unwrap();
+        assert_eq!(installed_exe(&prefix), None);
+        // A game that runs from its disc is fine.
+        let game = dir.path().join("disc/JS2ND.EXE");
+        touch(&game, "MZ");
+        remember_exe(&prefix, &game).unwrap();
+        assert_eq!(installed_exe(&prefix), Some(game));
+        // So is anything the installer put on C:.
+        let odd = drive_c(&prefix).join("Game/Setup.exe");
+        touch(&odd, "MZ");
+        remember_exe(&prefix, &odd).unwrap();
+        assert_eq!(installed_exe(&prefix), Some(odd));
     }
 
     #[test]

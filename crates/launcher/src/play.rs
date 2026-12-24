@@ -185,22 +185,69 @@ pub async fn install_from_discs(
         .map_err(|_| Error::Setup("the installer is not on the first disc".into()))?;
     let on_d = format!("D:\\{}", rel.to_string_lossy().replace('/', "\\"));
     tracing::info!("running the installer {on_d}");
-    let session = go(command_for(proton, steam, prefix, &[on_d], first)).await?;
+    let session = closing_start_menu_windows(
+        prefix,
+        go(command_for(proton, steam, prefix, &[on_d], first)),
+    )
+    .await?;
     // Installers often hand over to another program and exit: Proton's
     // waitforexitandrun waits for those before running this.
-    let _ = go(command_for(
-        proton,
-        steam,
+    let _ = closing_start_menu_windows(
         prefix,
-        &["cmd".into(), "/c".into(), "exit".into()],
-        first,
-    ))
+        go(command_for(
+            proton,
+            steam,
+            prefix,
+            &["cmd".into(), "/c".into(), "exit".into()],
+            first,
+        )),
+    )
     .await;
     let new = programs_in(prefix)
         .into_iter()
         .filter(|(p, _)| !before.contains(p))
         .collect();
     Ok((session, new))
+}
+
+/// Ends the Explorer windows showing a Start Menu folder in the prefix `$1`. Reads /proc
+/// in a shell because Romulus' Flatpak can't see the host's processes itself.
+const CLOSE_START_MENU: &str = r#"
+for p in /proc/[0-9]*; do
+    case "$(tr '\0' ' ' < "$p/cmdline")" in
+        *explorer.exe*"Start Menu"*)
+            tr '\0' '\n' < "$p/environ" | grep -qxF "STEAM_COMPAT_DATA_PATH=$1" &&
+                kill "${p#/proc/}" ;;
+    esac
+done 2>/dev/null
+exit 0
+"#;
+
+/// Wait for `run`, an installer in `prefix`, while closing the windows of Start Menu
+/// folders. Old installers finish by opening the game's new folder, and Proton's session
+/// would not end until the player closed each of those windows.
+async fn closing_start_menu_windows<T>(prefix: &Path, run: impl Future<Output = T>) -> T {
+    tokio::pin!(run);
+    loop {
+        tokio::select! {
+            r = &mut run => return r,
+            _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {
+                close_start_menu_windows(prefix).await;
+            }
+        }
+    }
+}
+
+async fn close_start_menu_windows(prefix: &Path) {
+    let mut cmd = crate::env::host_command_with("sh", &[], None);
+    cmd.args(["-c", CLOSE_START_MENU, "sh"]).arg(prefix);
+    if let Err(e) = tokio::process::Command::from(cmd)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .await
+    {
+        tracing::warn!("could not close the installer's folder windows: {e}");
+    }
 }
 
 /// Run `program args` and time it.
@@ -292,6 +339,39 @@ mod tests {
 boom"
         );
         assert!(s.failed_to_start());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn closes_only_the_start_menu_windows_of_the_prefix() {
+        use std::os::unix::process::CommandExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Start Menu");
+        std::fs::write(&file, "").unwrap();
+        // Stand-ins: `tail` under another name, following a file.
+        let spawn = |name: &str, prefix: &str| {
+            std::process::Command::new("tail")
+                .arg0(name)
+                .arg("-f")
+                .arg(&file)
+                .env("STEAM_COMPAT_DATA_PATH", prefix)
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        let mine = dir.path().join("7");
+        let mut window = spawn("explorer.exe", &mine.to_string_lossy());
+        let mut other_game = spawn("explorer.exe", &dir.path().join("77").to_string_lossy());
+        let mut other_program = spawn("game.exe", &mine.to_string_lossy());
+        close_start_menu_windows(&mine).await;
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let states = [&mut window, &mut other_game, &mut other_program]
+            .map(|c| c.try_wait().unwrap().is_some());
+        for c in [&mut window, &mut other_game, &mut other_program] {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        assert_eq!(states, [true, false, false]);
     }
 
     #[tokio::test]

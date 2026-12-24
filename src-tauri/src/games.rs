@@ -780,7 +780,11 @@ async fn install_windows(inst: &Installed, d: DiscInstall) -> GameEvent {
     );
     let c = launcher::proton::drive_c(&d.prefix);
     let installed = launcher::proton::choose_exe(&new, &c, &d.title).or_else(|| {
-        // Nothing installed: some old games run straight from the disc.
+        // Nothing installed: some old games run straight from the disc. Not after an
+        // installer that failed, though.
+        if session.exit_code != Some(0) {
+            return None;
+        }
         let disc = inst.discs.first()?;
         let on_disc: Vec<(std::path::PathBuf, u64)> = inst
             .files
@@ -793,7 +797,7 @@ async fn install_windows(inst: &Installed, d: DiscInstall) -> GameEvent {
                 )
             })
             .collect();
-        launcher::proton::choose_exe(&on_disc, disc, &d.title).filter(|e| *e != d.setup)
+        launcher::proton::choose_on_disc(&on_disc, disc, &d.title).filter(|e| *e != d.setup)
     });
     match installed {
         Some(exe) => match launcher::proton::remember_exe(&d.prefix, &exe) {
