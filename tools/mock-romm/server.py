@@ -10,11 +10,13 @@ Then use http://localhost:8099 as the server address.
 """
 
 import argparse
+import io
 import json
 import random
 import re
 import struct
 import time
+import zipfile
 import zlib
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -105,11 +107,59 @@ def build(n_games, seed=1):
         extra = random.Random(rid)
         roms[-1]["regions"] = [extra.choice(["USA", "USA", "Europe", "Japan"])]
         roms[-1]["metadatum"]["average_rating"] = round(extra.uniform(40, 95), 1)
+    add_windows(platforms, roms)
     return platforms, roms
+
+
+# Windows games: real zips (a game program, its data, an installer and a runtime
+# installer), so unpacking and picking the .exe can be tried with a fake Proton.
+WINDOWS_GAMES = ["Hollow Quest", "Sky Arena Tactics", "Neon Rally"]
+BLOBS = {}
+
+
+def windows_zip(title):
+    exe = title.replace(" ", "") + ".exe"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(exe, b"MZ" + bytes(200_000))
+        z.writestr("data/level1.pak", bytes(range(256)) * 4000)
+        z.writestr("unins000.exe", b"MZ" + bytes(50_000))
+        z.writestr("_CommonRedist/vcredist_x64.exe", b"MZ" + bytes(900_000))
+    return buf.getvalue()
+
+
+def add_windows(platforms, roms):
+    pid = len(platforms) + 1
+    p = {
+        "id": pid, "slug": "win", "fs_slug": "win", "name": "PC (Microsoft Windows)",
+        "display_name": "PC (Microsoft Windows)", "custom_name": None, "rom_count": 0,
+        "url_logo": None, "firmware": [], "updated_at": iso(datetime.now(timezone.utc)),
+    }
+    platforms.append(p)
+    for k, title in enumerate(WINDOWS_GAMES):
+        rid = 900_000 + k
+        BLOBS[rid] = windows_zip(title)
+        p["rom_count"] += 1
+        roms.append({
+            "id": rid, "platform_id": pid, "platform_slug": "win", "platform_fs_slug": "win",
+            "name": title, "name_sort_key": None, "fs_name": f"{title}.zip", "fs_name_no_ext": title,
+            "fs_size_bytes": len(BLOBS[rid]), "summary": f"{title} is a Windows game in the mock library.",
+            "alternative_names": [], "regions": ["USA"],
+            "path_cover_small": f"/assets/romm/resources/roms/{pid}/{rid}/cover/small.png?ts=1",
+            "path_cover_large": f"/assets/romm/resources/roms/{pid}/{rid}/cover/big.png?ts=1",
+            "merged_screenshots": [],
+            "metadatum": {"genres": ["Action"], "developers": ["Mockware"], "player_count": "1",
+                          "first_release_date": int(datetime(2015, 6, 1).timestamp() * 1000),
+                          "average_rating": 80.0},
+            # Now, so an incremental sync of an older library picks them up.
+            "ra_id": None, "updated_at": iso(datetime.now(timezone.utc)),
+        })
 
 
 def file_size(file_id):
     """Mock files are small, whatever the listed game size."""
+    if file_id in BLOBS:
+        return len(BLOBS[file_id])
     return 1_000_000 + (file_id * 7919) % 3_000_000
 
 
@@ -350,6 +400,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(size - start))
         self.send_header("Content-Type", "application/octet-stream")
         self.end_headers()
+        if file_id in BLOBS:
+            self.wfile.write(BLOBS[file_id][start:])
+            return
         block = bytes((file_id + i) % 251 for i in range(65536))
         pos = start
         try:

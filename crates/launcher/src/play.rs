@@ -131,12 +131,36 @@ pub async fn play_eden(launcher: &str, game: &Path) -> Result<Session> {
     .await
 }
 
+/// Start a Windows game with Proton (see [`crate::proton`]) and wait until it exits.
+/// The Wine prefix folder is made if missing.
+pub async fn play_proton(launch: &crate::proton::Launch) -> Result<Session> {
+    if let Some((_, prefix)) = launch
+        .env
+        .iter()
+        .find(|(k, _)| k == "STEAM_COMPAT_DATA_PATH")
+    {
+        std::fs::create_dir_all(prefix)?;
+    }
+    let args: Vec<&str> = launch.args.iter().map(String::as_str).collect();
+    run_in(&launch.program, &args, &launch.env, Some(&launch.dir)).await
+}
+
 /// Run `program args` and time it.
 pub async fn run(program: &str, args: &[&str]) -> Result<Session> {
+    run_in(program, args, &[], None).await
+}
+
+/// Run `program args` with extra environment variables, in `dir` if given, and time it.
+pub async fn run_in(
+    program: &str,
+    args: &[&str],
+    env: &[(String, String)],
+    dir: Option<&Path>,
+) -> Result<Session> {
     let start = OffsetDateTime::now_utc();
     let clock = Instant::now();
     tracing::info!("starting {program} {args:?}");
-    let mut cmd = crate::env::host_command(program);
+    let mut cmd = crate::env::host_command_with(program, env, dir);
     cmd.args(args);
     let mut child = tokio::process::Command::from(cmd)
         .stdin(std::process::Stdio::null())

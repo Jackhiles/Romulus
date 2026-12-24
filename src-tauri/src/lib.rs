@@ -140,6 +140,7 @@ pub fn run() {
             commands::platform_covers,
             commands::asset,
             commands::asset_cached,
+            games::proton_status,
             commands::refresh_library,
             commands::check_update,
             commands::install_update,

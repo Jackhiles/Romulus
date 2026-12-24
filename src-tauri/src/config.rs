@@ -61,6 +61,8 @@ pub struct Config {
     /// Games screen layout per platform slug: list, grid, covers or carousel (list when
     /// missing).
     pub games_view: std::collections::BTreeMap<String, String>,
+    /// Proton build for Windows games (its folder name); the preferred one when unset.
+    pub proton: Option<String>,
 }
 
 impl Default for Config {
@@ -92,6 +94,7 @@ impl Default for Config {
             reduce_motion: false,
             ui_mode: "classic".into(),
             games_view: Default::default(),
+            proton: None,
         }
     }
 }

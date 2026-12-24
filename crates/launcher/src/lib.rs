@@ -7,6 +7,7 @@
 //! - [`install`]: downloading (resumable, checked) and removing installs.
 //! - [`play`]: starting a game and timing the session.
 //! - [`ps3`]: PS3 disc dumps and ISOs, which RPCS3 boots directly.
+//! - [`proton`]: Windows games, run with Steam's Proton.
 //! - [`sfo`]: reading `param.sfo` (PS3 and Vita title IDs).
 //! - [`switch`]: Switch keys, firmware and emulator checks for Eden.
 //! - [`vita`]: PS Vita games, which Vita3K installs before RetroDECK can start them.
@@ -23,6 +24,7 @@ pub mod install;
 pub mod plan;
 #[cfg(feature = "desktop")]
 pub mod play;
+pub mod proton;
 pub mod ps3;
 pub mod retrodeck;
 pub mod sfo;
@@ -37,7 +39,7 @@ pub use env::host_command;
 pub use install::{Installed, install, remove};
 pub use plan::{Plan, PlannedFile, plan};
 #[cfg(feature = "desktop")]
-pub use play::{Session, play, play_eden, play_rpcs3, play_vita};
+pub use play::{Session, play, play_eden, play_proton, play_rpcs3, play_vita};
 pub use retrodeck::RetroDeck;
 
 #[derive(Debug, thiserror::Error)]

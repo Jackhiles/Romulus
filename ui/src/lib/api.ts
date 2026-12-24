@@ -101,6 +101,14 @@ export interface Settings {
   status_bar: boolean
   reduce_motion: boolean
   ui_mode: UiMode
+  /** Proton build for Windows games; null for the preferred one. */
+  proton: string | null
+}
+
+/** Proton builds Steam has installed, preferred first, and the one in use. */
+export interface ProtonStatus {
+  builds: string[]
+  chosen: string | null
 }
 
 export type Theme = 'default' | 'handheld'
@@ -205,6 +213,7 @@ export const api = {
   checkUpdate: () => invoke<Release | null>('check_update'),
   installUpdate: () => invoke<void>('install_update'),
   edenStatus: () => invoke<EdenStatus>('eden_status'),
+  protonStatus: () => invoke<ProtonStatus>('proton_status'),
   edenLatest: () => invoke<string>('eden_latest'),
   installEden: () => invoke<string>('install_eden'),
   useEden: () => invoke<void>('use_eden'),

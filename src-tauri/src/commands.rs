@@ -719,6 +719,8 @@ pub struct SettingsPatch {
     status_bar: Option<bool>,
     reduce_motion: Option<bool>,
     ui_mode: Option<String>,
+    /// A Proton build's name; empty for the preferred one.
+    proton: Option<String>,
 }
 
 /// Looks the UI knows (ui/src/lib/look.svelte.ts).
@@ -832,6 +834,9 @@ pub fn update_settings(
                 return Err("unknown interface".into());
             }
             cfg.ui_mode = v;
+        }
+        if let Some(v) = patch.proton {
+            cfg.proton = (!v.is_empty()).then_some(v);
         }
         if let Some(v) = patch.systems_view {
             if !["carousel", "list", "grid"].contains(&v.as_str()) {

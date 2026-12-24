@@ -7,7 +7,7 @@
   import Backdrop from '../components/Backdrop.svelte'
   import Footer from '../components/Footer.svelte'
   import Header from '../components/Header.svelte'
-  import { api, onEdenProgress, onUpdateProgress, type EdenStatus, type Release, type FolderAccess, type Settings, type Status, type StorageInfo } from '../lib/api'
+  import { api, onEdenProgress, onUpdateProgress, type EdenStatus, type ProtonStatus, type Release, type FolderAccess, type Settings, type Status, type StorageInfo } from '../lib/api'
   import { ANDROID } from '../lib/app'
   import { ago, size } from '../lib/format'
   import { onAction, setWebGamepad, type Action } from '../lib/input'
@@ -48,7 +48,7 @@
     library: 'Library & account',
     appearance: 'Appearance',
     sound: 'Sound',
-    saves: 'Saves & BIOS',
+    saves: 'Saves, BIOS & emulators',
     switch: 'Switch emulator',
     system: 'System',
   }
@@ -73,6 +73,22 @@
     ])
   }
   load()
+
+  let proton = $state<ProtonStatus | null>(null)
+  if (page === 'saves' && !ANDROID)
+    api
+      .protonStatus()
+      .then((p) => (proton = p))
+      .catch(() => {})
+
+  async function cycleProton(d: 1 | -1) {
+    if (!proton?.builds.length) return
+    const i = proton.builds.indexOf(proton.chosen ?? '')
+    const next = proton.builds[(i + d + proton.builds.length) % proton.builds.length]
+    // The first is the preferred one: store none, so a newer build is used once Steam has it.
+    await patch({ proton: next === proton.builds[0] ? '' : next })
+    proton = { ...proton, chosen: next }
+  }
 
   async function loadEden() {
     eden = await api.edenStatus().catch(() => null)
@@ -259,7 +275,7 @@
       { kind: 'link', label: TITLES.sound, note: desktop ? 'Menu sounds and game music' : 'Menu sounds', run: sub('sound') },
     ]
     if (desktop) {
-      rows.push({ kind: 'link', label: TITLES.saves, note: 'Save sync, backups and BIOS files', run: sub('saves') })
+      rows.push({ kind: 'link', label: TITLES.saves, note: 'Save sync, backups, BIOS files, Switch and Windows games', run: sub('saves') })
     }
     rows.push(
       { kind: 'link', label: TITLES.system, note: 'Updates, controller, Steam and troubleshooting', run: sub('system') },
@@ -427,9 +443,30 @@
       { kind: 'link', label: 'Save backups', note: 'Saves Romulus replaced; restore one', run: () => push({ name: 'backups' }) },
       { kind: 'link', label: 'BIOS files', note: 'Get BIOS files from RomM', run: () => push({ name: 'bios' }) },
       ...(desktop
-        ? [{ kind: 'link', label: TITLES.switch, note: 'Install Eden into RetroDECK', run: sub('switch') } satisfies Row]
+        ? [
+            { kind: 'link', label: TITLES.switch, note: 'Install Eden into RetroDECK', run: sub('switch') } satisfies Row,
+            protonRow(),
+          ]
         : []),
     ]
+  }
+
+  function protonRow(): Row {
+    if (!proton) return { kind: 'action', label: 'Proton for Windows games', value: 'Checking…' }
+    if (!proton.builds.length)
+      return {
+        kind: 'action',
+        label: 'Proton for Windows games',
+        note: 'Install "Proton Experimental" from Steam\'s library to play Windows games',
+        value: 'Not found',
+      }
+    return {
+      kind: 'select',
+      label: 'Proton for Windows games',
+      note: proton.chosen === proton.builds[0] ? 'The newest Steam has (GE-Proton first)' : 'Chosen in Settings',
+      value: proton.chosen ?? proton.builds[0],
+      cycle: cycleProton,
+    }
   }
 
   function switchRows(e: EdenStatus | null): Row[] {

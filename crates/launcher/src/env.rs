@@ -101,15 +101,35 @@ where
 /// A [`Command`] for a host program, with the AppImage's paths removed (or, in a
 /// Flatpak, started on the host).
 pub fn host_command(program: &str) -> Command {
+    host_command_with(program, &[], None)
+}
+
+/// [`host_command`] with extra environment variables, run in `dir` if given.
+pub fn host_command_with(
+    program: &str,
+    env: &[(String, String)],
+    dir: Option<&std::path::Path>,
+) -> Command {
     if in_flatpak() {
         let vars = std::env::vars_os()
             .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
         let mut c = Command::new("flatpak-spawn");
-        c.args(spawn_args(vars)).arg(program);
+        c.args(spawn_args(vars));
+        for (k, v) in env {
+            c.arg(format!("--env={k}={v}"));
+        }
+        if let Some(d) = dir {
+            c.arg(format!("--directory={}", d.display()));
+        }
+        c.arg(program);
         return c;
     }
     let mut c = Command::new(program);
     clean(&mut c);
+    c.envs(env.iter().map(|(k, v)| (k, v)));
+    if let Some(d) = dir {
+        c.current_dir(d);
+    }
     c
 }
 

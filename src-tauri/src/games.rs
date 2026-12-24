@@ -219,6 +219,12 @@ pub async fn install_status(state: State<'_, AppState>, rom_id: i64) -> Res<Inst
     };
     let fs = json["platform_fs_slug"].as_str().unwrap_or_default();
     let slug = json["platform_slug"].as_str().unwrap_or_default();
+    if launcher::proton::is_windows(fs, slug) {
+        return Ok(match windows_problem() {
+            Some(reason) => InstallStatus::Unavailable { reason },
+            None => InstallStatus::NotInstalled,
+        });
+    }
     // On Android the system's folder is made on the first download.
     let supported = if cfg!(target_os = "android") {
         launcher::systems::folder_name(fs, slug).is_some()
@@ -232,6 +238,51 @@ pub async fn install_status(state: State<'_, AppState>, rom_id: i64) -> Res<Inst
         });
     }
     Ok(InstallStatus::NotInstalled)
+}
+
+/// Why Windows games can't run here, if they can't.
+fn windows_problem() -> Option<String> {
+    if cfg!(target_os = "android") {
+        return Some("Windows games need Proton, on a Steam Deck or Linux PC".into());
+    }
+    launcher::proton::find(&home()).is_empty().then(|| {
+        "Windows games need Proton: install \"Proton Experimental\" from Steam's library".into()
+    })
+}
+
+/// The Proton builds Steam has, and the one Windows games use.
+#[derive(Serialize)]
+pub struct ProtonStatus {
+    builds: Vec<String>,
+    chosen: Option<String>,
+}
+
+#[tauri::command]
+pub fn proton_status(state: State<'_, AppState>) -> ProtonStatus {
+    let found = launcher::proton::find(&home());
+    let chosen = lock(&state.config).proton.clone();
+    ProtonStatus {
+        chosen: launcher::proton::pick(&found, chosen.as_deref()).map(|p| p.name.clone()),
+        builds: found.into_iter().map(|p| p.name).collect(),
+    }
+}
+
+/// How to start a Windows game: the chosen Proton, the game's own Wine prefix (kept
+/// when the game is removed: Windows games keep their saves in it).
+fn proton_launch(
+    state: &AppState,
+    rom_id: i64,
+    exe: &std::path::Path,
+) -> Res<launcher::proton::Launch> {
+    let home = home();
+    let found = launcher::proton::find(&home);
+    let chosen = lock(&state.config).proton.clone();
+    let proton = launcher::proton::pick(&found, chosen.as_deref())
+        .ok_or_else(|| windows_problem().unwrap_or_else(|| "Proton was not found".into()))?;
+    let steam = launcher::proton::steam_root(&home).ok_or("Steam was not found")?;
+    let prefix = state.paths.data_dir.join("proton").join(rom_id.to_string());
+    tracing::info!("starting {} with {}", exe.display(), proton.name);
+    Ok(launcher::proton::command(proton, &steam, &prefix, exe))
 }
 
 #[tauri::command]
@@ -327,11 +378,14 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
             message: NO_LIBRARY.into(),
         };
     };
-    let slug = lock(&cache)
+    let (slug, title) = lock(&cache)
         .rom(rom_id)
         .ok()
         .flatten()
-        .and_then(|(_, j)| j["platform_slug"].as_str().map(str::to_string))
+        .map(|(_, j)| {
+            let s = |k: &str| j[k].as_str().unwrap_or_default().to_string();
+            (s("platform_slug"), s("name"))
+        })
         .unwrap_or_default();
     *lock(&st.active_download) = Some((rom_id, 0, 0));
     let last = Mutex::new(Instant::now() - Duration::from_secs(1));
@@ -348,7 +402,13 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
         for part in parts {
             files.files.extend(client.rom_files(part).await?.files);
         }
+        let windows = launcher::proton::is_windows(&files.platform_fs_slug, &slug);
         let folder = match launcher::systems::folder_for(&rd.roms, &files.platform_fs_slug, &slug) {
+            // Not RetroDECK's: Romulus runs these with Proton.
+            _ if windows => {
+                std::fs::create_dir_all(rd.roms.join(launcher::proton::SYSTEM))?;
+                launcher::proton::SYSTEM.to_string()
+            }
             Some(f) => f,
             // RetroDECK makes a folder for every system it runs; on Android the ROMs
             // folder starts empty, so make the system's folder (ES-DE's name).
@@ -370,7 +430,7 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
             tracing::info!("rom {rom_id} is already on the device");
             return Ok(launcher::install::installed_record(&plan, &system_dir));
         }
-        launcher::install(&client, &plan, &system_dir, cancel, |done, total| {
+        let inst = launcher::install(&client, &plan, &system_dir, cancel, |done, total| {
             *lock(&st.active_download) = Some((rom_id, done, total));
             let mut l = last.lock().unwrap_or_else(|e| e.into_inner());
             if l.elapsed() >= Duration::from_millis(250) || done == total {
@@ -385,7 +445,27 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
                 );
             }
         })
-        .await
+        .await?;
+        if !windows {
+            return Ok(inst);
+        }
+        // Windows: unpack a zip and find the game's program.
+        let (files, root) = {
+            let (files, root, sys) = (inst.files.clone(), inst.root.clone(), system_dir.clone());
+            tokio::task::spawn_blocking(move || launcher::proton::unpack(&files, &root, &sys))
+                .await
+                .map_err(|e| launcher::Error::Setup(e.to_string()))??
+        };
+        let launch = launcher::proton::choose_exe(&files, &root, &title).ok_or_else(|| {
+            launcher::Error::BadLayout("no Windows program (.exe) in the game".into())
+        })?;
+        tracing::info!("rom {rom_id} starts with {}", launch.display());
+        Ok(Installed {
+            root,
+            launch,
+            files: files.into_iter().map(|(p, _)| p).collect(),
+            ..inst
+        })
     }
     .await;
     match result {
@@ -641,6 +721,9 @@ type GameEnv = (
 );
 
 fn game_env(state: &AppState, cache: &Mutex<Cache>, inst: &Installed) -> Result<GameEnv, String> {
+    if launcher::proton::is_install(&inst.system_dir) {
+        return Err("Windows games keep saves in their own Proton prefix on this device".into());
+    }
     let rd = retrodeck(state).ok_or(NO_LIBRARY)?;
     let rd_home = rd
         .roms
@@ -882,6 +965,11 @@ pub async fn play_rom(
             }
         }
     }
+    let proton = if launcher::proton::is_install(&inst.system_dir) {
+        Some(proton_launch(&state, rom_id, &inst.launch)?)
+    } else {
+        None
+    };
     if state.playing.swap(true, Ordering::SeqCst) {
         return Err("a game is already running".into());
     }
@@ -967,7 +1055,9 @@ pub async fn play_rom(
     crate::social::heartbeat(app.clone(), client.clone(), device.clone(), rom_id);
 
     tauri::async_runtime::spawn(async move {
-        let result = if launcher::vita::is_archive(&inst.system_dir, &inst.launch) {
+        let result = if let Some(p) = &proton {
+            launcher::play_proton(p).await
+        } else if launcher::vita::is_archive(&inst.system_dir, &inst.launch) {
             let ux0 = launcher::vita::ux0(&home());
             launcher::play_vita(&inst.launch, ux0.as_deref()).await
         } else if let Some(target) = launcher::ps3::boot_target(&inst.system_dir, &inst.launch) {
@@ -1001,7 +1091,14 @@ pub async fn play_rom(
                     "game",
                     GameEvent::Failed {
                         rom_id,
-                        message: format!("RetroDECK exited at once ({last})"),
+                        message: format!(
+                            "{} exited at once ({last})",
+                            if proton.is_some() {
+                                "Proton"
+                            } else {
+                                "RetroDECK"
+                            }
+                        ),
                     },
                 );
             }
@@ -1111,7 +1208,8 @@ pub struct SaveSyncStatus {
 
 /// A sentence about this game's save states for the detail page.
 fn states_line(state: &AppState, cache: &Mutex<Cache>, inst: &Installed) -> Option<String> {
-    if !lock(&state.config).state_sync {
+    // Windows games have no emulator save states (the save note says where saves are).
+    if !lock(&state.config).state_sync || launcher::proton::is_install(&inst.system_dir) {
         return None;
     }
     Some(match state_location(state, cache, inst) {

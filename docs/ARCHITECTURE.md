@@ -153,13 +153,36 @@ Built in `crates/launcher` (see its module docs); still to be checked on a real 
   override this in settings. Card labels contain spaces.
 - Folder per platform: RomM `fs_slug` → RetroDECK system folder. Most names match; the
   mapping table covers the rest (`dc`→`dreamcast`, `ngc`→`gc`, `3ds`→`n3ds`), and platforms
-  with no folder (`win`, `ps4`) can be browsed but not played.
+  with no folder (`ps4`) can be browsed but not played. Windows (`win`) is Romulus' own:
+  see Windows games below.
 - Download to `<roms>/<system>/<file>.part`, resumable with HTTP Range if the server
   supports it, renamed on success, hash-checked against `rom_files.sha1` when present.
   `statvfs` checks free space first.
 - Launch: `flatpak run net.retrodeck.retrodeck "<path>"` through `tokio::process`. Track
   the pid tree (the flatpak wrapper exits early, so watch `flatpak ps` / the
   `bwrap` child) and record a play session on exit.
+
+### Windows games (`launcher::proton`)
+
+- Platform slugs `win`/`windows` go in `<roms>/windows` (made if missing; RetroDECK has no
+  emulator for it). After the download, zips are unpacked (paths outside the folder are
+  skipped) and removed, and `choose_exe` picks the program: not an installer, runtime or
+  tool (`unins*`, `setup`, `_CommonRedist/`, crash handlers, ...), named like the game if
+  one is, the least deep, then the largest. The install record lists the unpacked files,
+  so removing the game removes exactly those; files the game wrote stay.
+- Proton builds: `steamapps/common/*/proton` in every Steam library
+  (`libraryfolders.vdf`) and `compatibilitytools.d/*/proton`. Preferred: community builds
+  (GE-Proton), then official numbered releases, then Experimental, newest first; the
+  setting `proton` names another. A build whose `toolmanifest.vdf` has
+  `require_tool_appid` runs inside that Steam Linux Runtime (found through its
+  `appmanifest_<id>.acf`), as Steam does:
+  `<runtime>/_v2-entry-point --verb=waitforexitandrun -- <proton> waitforexitandrun <exe>`;
+  builds whose runtime isn't installed are skipped.
+- Environment: `STEAM_COMPAT_DATA_PATH` = `<data>/proton/<rom id>` (one prefix per game,
+  never deleted: Windows games keep their saves there), `STEAM_COMPAT_CLIENT_INSTALL_PATH`
+  = Steam's folder, `STEAM_COMPAT_INSTALL_PATH` and the working folder = the exe's folder.
+  From the Flatpak these go through `flatpak-spawn --env=... --directory=...`.
+- No save sync: RomM's saves are per emulator, and a Wine prefix is not one.
 
 ## Sync (Phase 3)
 
