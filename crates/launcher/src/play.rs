@@ -145,6 +145,64 @@ pub async fn play_proton(launch: &crate::proton::Launch) -> Result<Session> {
     run_in(&launch.program, &args, &launch.env, Some(&launch.dir)).await
 }
 
+/// Install a Windows game from its unpacked discs: make them CD drives D:, E:, ... in
+/// the game's prefix (made by Proton on its first run), run the installer from D:, and
+/// wait until everything it started has ended. Returns the installer's session and the
+/// programs that are new in the prefix.
+pub async fn install_from_discs(
+    proton: &crate::proton::Proton,
+    steam: &Path,
+    prefix: &Path,
+    discs: &[std::path::PathBuf],
+    setup: &Path,
+) -> Result<(Session, Vec<(std::path::PathBuf, u64)>)> {
+    use crate::proton::{cdrom_command, command_for, link_drives, programs_in};
+    let first = discs
+        .first()
+        .ok_or_else(|| Error::Setup("no disc to install from".into()))?;
+    std::fs::create_dir_all(prefix)?;
+    let go = |l: crate::proton::Launch| async move {
+        let args: Vec<&str> = l.args.iter().map(String::as_str).collect();
+        run_in(&l.program, &args, &l.env, Some(&l.dir)).await
+    };
+    // Makes the prefix on the first run, and marks the drives as CD drives.
+    let prep = go(command_for(
+        proton,
+        steam,
+        prefix,
+        &cdrom_command(discs.len()),
+        first,
+    ))
+    .await?;
+    if prep.exit_code != Some(0) {
+        tracing::warn!("setting up the CD drives failed: {}", prep.stderr_tail);
+    }
+    link_drives(prefix, discs)?;
+    let before: std::collections::HashSet<_> =
+        programs_in(prefix).into_iter().map(|(p, _)| p).collect();
+    let rel = setup
+        .strip_prefix(first)
+        .map_err(|_| Error::Setup("the installer is not on the first disc".into()))?;
+    let on_d = format!("D:\\{}", rel.to_string_lossy().replace('/', "\\"));
+    tracing::info!("running the installer {on_d}");
+    let session = go(command_for(proton, steam, prefix, &[on_d], first)).await?;
+    // Installers often hand over to another program and exit: Proton's
+    // waitforexitandrun waits for those before running this.
+    let _ = go(command_for(
+        proton,
+        steam,
+        prefix,
+        &["cmd".into(), "/c".into(), "exit".into()],
+        first,
+    ))
+    .await;
+    let new = programs_in(prefix)
+        .into_iter()
+        .filter(|(p, _)| !before.contains(p))
+        .collect();
+    Ok((session, new))
+}
+
 /// Run `program args` and time it.
 pub async fn run(program: &str, args: &[&str]) -> Result<Session> {
     run_in(program, args, &[], None).await

@@ -182,6 +182,18 @@ Built in `crates/launcher` (see its module docs); still to be checked on a real 
   never deleted: Windows games keep their saves there), `STEAM_COMPAT_CLIENT_INSTALL_PATH`
   = Steam's folder, `STEAM_COMPAT_INSTALL_PATH` and the working folder = the exe's folder.
   From the Flatpak these go through `flatpak-spawn --env=... --directory=...`.
+- Installer discs (`launcher::disc`): `.iso` and raw `.bin` (Mode 1/2, through a
+  `.cue`) are read as ISO 9660 with Joliet names and unpacked into `<game>/<image name>/`;
+  the images are removed. A `.windows-label` file gives the folder the disc's volume name
+  in Wine. The install record lists the discs, and `launch` is the first disc's installer
+  (`autorun.inf`'s `open=`, else `setup`/`install`/`autorun.exe`).
+- Installing (Play while the prefix has no installed game; the game page says Install):
+  `cmd /c reg add HKLM\Software\Wine\Drives /v d: /d cdrom` (which also makes the prefix),
+  then `pfx/dosdevices/d:`, `e:`, ... link to the discs, then `D:\SETUP.EXE` runs, then
+  `cmd /c exit` (Proton's `waitforexitandrun` waits for every program still running in
+  the prefix first, so installers that hand over to another program are waited for).
+  Programs new in `drive_c` (outside `windows`) go through `choose_exe`; the pick is
+  stored in `<prefix>/romulus.json`. Later Plays run it, with the drive links refreshed.
 - No save sync: RomM's saves are per emulator, and a Wine prefix is not one.
 
 ## Sync (Phase 3)

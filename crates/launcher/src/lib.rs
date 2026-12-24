@@ -16,6 +16,7 @@
 //! they downloaded, inside the ROM folder.
 
 pub mod bios;
+pub mod disc;
 #[cfg(feature = "desktop")]
 pub mod eden;
 #[cfg(feature = "desktop")]
@@ -39,7 +40,7 @@ pub use env::host_command;
 pub use install::{Installed, install, remove};
 pub use plan::{Plan, PlannedFile, plan};
 #[cfg(feature = "desktop")]
-pub use play::{Session, play, play_eden, play_proton, play_rpcs3, play_vita};
+pub use play::{Session, install_from_discs, play, play_eden, play_proton, play_rpcs3, play_vita};
 pub use retrodeck::RetroDeck;
 
 #[derive(Debug, thiserror::Error)]

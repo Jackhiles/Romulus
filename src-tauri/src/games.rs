@@ -165,6 +165,10 @@ pub enum InstallStatus {
     Installed {
         size_bytes: u64,
         path: String,
+        /// A Windows game on installer discs that isn't installed in its prefix yet:
+        /// Play runs the installer.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        setup: bool,
     },
     Downloading,
     NotInstalled,
@@ -194,9 +198,12 @@ pub async fn install_status(state: State<'_, AppState>, rom_id: i64) -> Res<Inst
         .unwrap_or(0);
     if let Some(r) = record(&cache, rom_id).filter(|r| parts == 0 || r.files.len() > parts) {
         if r.launch.is_file() {
+            let setup = !r.discs.is_empty()
+                && launcher::proton::installed_exe(&prefix_for(&state, rom_id)).is_none();
             return Ok(InstallStatus::Installed {
                 size_bytes: r.size_bytes,
                 path: r.launch.to_string_lossy().into_owned(),
+                setup,
             });
         }
         // Deleted outside Romulus (or the SD card is out).
@@ -269,20 +276,67 @@ pub fn proton_status(state: State<'_, AppState>) -> ProtonStatus {
 
 /// How to start a Windows game: the chosen Proton, the game's own Wine prefix (kept
 /// when the game is removed: Windows games keep their saves in it).
-fn proton_launch(
+fn prefix_for(state: &AppState, rom_id: i64) -> std::path::PathBuf {
+    state.paths.data_dir.join("proton").join(rom_id.to_string())
+}
+
+/// Installing a Windows game from its discs (Play, the first time).
+struct DiscInstall {
+    proton: launcher::proton::Proton,
+    steam: std::path::PathBuf,
+    prefix: std::path::PathBuf,
+    setup: std::path::PathBuf,
+    title: String,
+}
+
+/// What Play does for a Windows game: run it, or install it from its discs first.
+fn windows_run(
     state: &AppState,
-    rom_id: i64,
-    exe: &std::path::Path,
-) -> Res<launcher::proton::Launch> {
+    cache: &Mutex<Cache>,
+    inst: &Installed,
+) -> Res<(Option<launcher::proton::Launch>, Option<DiscInstall>)> {
+    let chosen = lock(&state.config).proton.clone();
     let home = home();
     let found = launcher::proton::find(&home);
-    let chosen = lock(&state.config).proton.clone();
     let proton = launcher::proton::pick(&found, chosen.as_deref())
+        .cloned()
         .ok_or_else(|| windows_problem().unwrap_or_else(|| "Proton was not found".into()))?;
     let steam = launcher::proton::steam_root(&home).ok_or("Steam was not found")?;
-    let prefix = state.paths.data_dir.join("proton").join(rom_id.to_string());
+    let prefix = prefix_for(state, inst.rom_id);
+    let exe = if inst.discs.is_empty() {
+        inst.launch.clone()
+    } else if let Some(exe) = launcher::proton::installed_exe(&prefix) {
+        // Games that check for their disc find it in the same drive.
+        launcher::proton::link_drives(&prefix, &inst.discs).map_err(err)?;
+        exe
+    } else {
+        let title = lock(cache)
+            .rom(inst.rom_id)
+            .ok()
+            .flatten()
+            .and_then(|(_, j)| j["name"].as_str().map(str::to_string))
+            .unwrap_or_default();
+        tracing::info!(
+            "installing rom {} from its discs with {}",
+            inst.rom_id,
+            proton.name
+        );
+        return Ok((
+            None,
+            Some(DiscInstall {
+                proton,
+                steam,
+                prefix,
+                setup: inst.launch.clone(),
+                title,
+            }),
+        ));
+    };
     tracing::info!("starting {} with {}", exe.display(), proton.name);
-    Ok(launcher::proton::command(proton, &steam, &prefix, exe))
+    Ok((
+        Some(launcher::proton::command(&proton, &steam, &prefix, &exe)),
+        None,
+    ))
 }
 
 #[tauri::command]
@@ -449,21 +503,28 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
         if !windows {
             return Ok(inst);
         }
-        // Windows: unpack a zip and find the game's program.
-        let (files, root) = {
+        // Windows: unpack zips and disc images, and find the game's program (or the
+        // installer on its first disc).
+        let u = {
             let (files, root, sys) = (inst.files.clone(), inst.root.clone(), system_dir.clone());
             tokio::task::spawn_blocking(move || launcher::proton::unpack(&files, &root, &sys))
                 .await
                 .map_err(|e| launcher::Error::Setup(e.to_string()))??
         };
-        let launch = launcher::proton::choose_exe(&files, &root, &title).ok_or_else(|| {
-            launcher::Error::BadLayout("no Windows program (.exe) in the game".into())
-        })?;
+        let launch = match u.discs.first() {
+            Some(disc) => launcher::proton::choose_setup(disc).ok_or_else(|| {
+                launcher::Error::BadLayout("no installer (.exe) on the first disc".into())
+            })?,
+            None => launcher::proton::choose_exe(&u.files, &u.root, &title).ok_or_else(|| {
+                launcher::Error::BadLayout("no Windows program (.exe) in the game".into())
+            })?,
+        };
         tracing::info!("rom {rom_id} starts with {}", launch.display());
         Ok(Installed {
-            root,
+            root: u.root,
             launch,
-            files: files.into_iter().map(|(p, _)| p).collect(),
+            files: u.files.into_iter().map(|(p, _)| p).collect(),
+            discs: u.discs,
             ..inst
         })
     }
@@ -695,6 +756,64 @@ enum GameEvent {
         rom_id: i64,
         message: String,
     },
+    /// A Windows game's installer finished and the game was found: Play runs it now.
+    Installed {
+        rom_id: i64,
+    },
+}
+
+/// Run a Windows game's installer from its discs and remember what it installed.
+async fn install_windows(inst: &Installed, d: DiscInstall) -> GameEvent {
+    let rom_id = inst.rom_id;
+    let failed = |message: String| GameEvent::Failed { rom_id, message };
+    let (session, new) =
+        match launcher::install_from_discs(&d.proton, &d.steam, &d.prefix, &inst.discs, &d.setup)
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => return failed(format!("the installer could not start ({e})")),
+        };
+    tracing::info!(
+        "installer of rom {rom_id} exited with {:?}; {} new program(s)",
+        session.exit_code,
+        new.len()
+    );
+    let c = launcher::proton::drive_c(&d.prefix);
+    let installed = launcher::proton::choose_exe(&new, &c, &d.title).or_else(|| {
+        // Nothing installed: some old games run straight from the disc.
+        let disc = inst.discs.first()?;
+        let on_disc: Vec<(std::path::PathBuf, u64)> = inst
+            .files
+            .iter()
+            .filter(|f| f.starts_with(disc))
+            .map(|f| {
+                (
+                    f.clone(),
+                    std::fs::metadata(f).map(|m| m.len()).unwrap_or(0),
+                )
+            })
+            .collect();
+        launcher::proton::choose_exe(&on_disc, disc, &d.title).filter(|e| *e != d.setup)
+    });
+    match installed {
+        Some(exe) => match launcher::proton::remember_exe(&d.prefix, &exe) {
+            Ok(()) => {
+                tracing::info!("rom {rom_id} is installed: {}", exe.display());
+                GameEvent::Installed { rom_id }
+            }
+            Err(e) => failed(format!("could not remember the installed game ({e})")),
+        },
+        None => {
+            if !session.stderr_tail.is_empty() {
+                tracing::warn!("installer output: {}", session.stderr_tail);
+            }
+            failed(
+                "the installer closed, but no installed game was found. \
+                 Press Install again and finish the installation"
+                    .into(),
+            )
+        }
+    }
 }
 
 /// What `play_rom` did.
@@ -965,10 +1084,10 @@ pub async fn play_rom(
             }
         }
     }
-    let proton = if launcher::proton::is_install(&inst.system_dir) {
-        Some(proton_launch(&state, rom_id, &inst.launch)?)
+    let (proton, disc_install) = if launcher::proton::is_install(&inst.system_dir) {
+        windows_run(&state, &cache, &inst)?
     } else {
-        None
+        (None, None)
     };
     if state.playing.swap(true, Ordering::SeqCst) {
         return Err("a game is already running".into());
@@ -1047,14 +1166,31 @@ pub async fn play_rom(
 
     let warning = located.as_ref().and_then(|l| l.warning.clone());
     crate::music::stop(&state);
-    if let Err(e) = lock(&cache).mark_played_now(rom_id) {
+    // Installing isn't playing: no "last played", and RomM isn't told.
+    if disc_install.is_none()
+        && let Err(e) = lock(&cache).mark_played_now(rom_id)
+    {
         tracing::warn!("could not record last played: {e}");
     }
     state.input_paused.store(true, Ordering::Relaxed);
     let _ = app.emit("game", GameEvent::Started { rom_id });
-    crate::social::heartbeat(app.clone(), client.clone(), device.clone(), rom_id);
+    if disc_install.is_none() {
+        crate::social::heartbeat(app.clone(), client.clone(), device.clone(), rom_id);
+    }
 
     tauri::async_runtime::spawn(async move {
+        if let Some(d) = disc_install {
+            let event = install_windows(&inst, d).await;
+            let st = app.state::<AppState>();
+            let web_gamepad = lock(&st.config).web_gamepad;
+            st.input_paused.store(web_gamepad, Ordering::Relaxed);
+            st.playing.store(false, Ordering::SeqCst);
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_focus();
+            }
+            let _ = app.emit("game", event);
+            return;
+        }
         let result = if let Some(p) = &proton {
             launcher::play_proton(p).await
         } else if launcher::vita::is_archive(&inst.system_dir, &inst.launch) {

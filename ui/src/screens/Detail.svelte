@@ -330,7 +330,7 @@
     if (starting) return 'Syncing save…'
     switch (status?.state) {
       case 'installed':
-        return '▶ Play'
+        return status.setup ? '💿 Install' : '▶ Play'
       case 'not_installed':
         return `⬇ Download${rom && rom.size_bytes >= 1024 ? ` · ${size(rom.size_bytes)}` : ''}`
       case 'unavailable':
@@ -343,7 +343,7 @@
   const hints = $derived.by(() => {
     const h: [Action, string][] = []
     if (simIndex !== null) return [['a', 'Details'], ['right', 'Move'], ['up', 'Back to game']] as [Action, string][]
-    if (status?.state === 'installed') h.push(['a', 'Play'], ['x', 'Remove'])
+    if (status?.state === 'installed') h.push(['a', status.setup ? 'Install' : 'Play'], ['x', 'Remove'])
     else if (busy) h.push(['x', progress?.queued ? 'Remove from queue' : 'Stop download'])
     else if (status?.state === 'not_installed') h.push(['a', 'Download'])
     if (shots.length > 1) h.push(['right', 'Screenshots'])
@@ -399,6 +399,12 @@
             </div>
           {/if}
         </div>
+        {#if status?.state === 'installed' && status.setup}
+          <div class="sync-line">
+            Install runs the installer from the game's discs once, with Proton: click through it with the
+            touchscreen or trackpad. After that, Play starts the game.
+          </div>
+        {/if}
         <div class="sync-line" class:warn={!!sync?.note && sync.syncs}>
           {#if sync}{syncText(sync)}{/if}
         </div>

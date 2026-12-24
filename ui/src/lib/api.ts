@@ -358,7 +358,8 @@ export function assetUrl(path: string, wanted: () => boolean = () => true): Prom
 // ---- Phase 2: installs and playing --------------------------------------------------
 
 export type InstallStatus =
-  | { state: 'installed'; size_bytes: number; path: string }
+  /** `setup`: a Windows game on installer discs, not installed yet; Play runs the installer. */
+  | { state: 'installed'; size_bytes: number; path: string; setup?: boolean }
   | { state: 'downloading' }
   | { state: 'not_installed' }
   | { state: 'unavailable'; reason: string }
@@ -376,6 +377,8 @@ export type GameEvent =
   | { stage: 'exited'; rom_id: number }
   | { stage: 'ended'; rom_id: number; duration_ms: number; save: string | null; states?: number }
   | { stage: 'failed'; rom_id: number; message: string }
+  /** A Windows game's installer finished; Play starts the game now. */
+  | { stage: 'installed'; rom_id: number }
 
 export interface DownloadItem {
   rom_id: number

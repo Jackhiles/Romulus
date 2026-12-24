@@ -104,6 +104,13 @@ export function initDevice() {
         device.playing = null
         device.syncing = false
         toast(`Could not start the game: ${e.message}`, 'error', 7000)
+        device.revision++
+        break
+      case 'installed':
+        device.playing = null
+        device.syncing = false
+        toast('The game is installed. Press Play to start it.', 'info', 6000)
+        device.revision++
         break
     }
   }).catch(() => {})

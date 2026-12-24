@@ -21,7 +21,10 @@ notifications; while you play, RomM shows the game as being played. Windows game
 "PC (Microsoft Windows)" platform) download into a `windows` folder beside RetroDECK's
 systems, zips are unpacked, and they run with Steam's Proton (GE-Proton if you have it,
 else the newest Proton; pick one in Settings → Saves, BIOS & emulators). Install
-"Proton Experimental" from Steam's library if you have none. See
+"Proton Experimental" from Steam's library if you have none. Installer discs (`.iso`, or
+`.bin`/`.cue`) are unpacked too; the game page then has an Install button that runs the
+disc's installer once (the discs are CD drives D:, E:, ... for it), and Play starts what
+it installed. See
 [docs/SPEC.md](docs/SPEC.md) for the plan and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 for how it works.
 

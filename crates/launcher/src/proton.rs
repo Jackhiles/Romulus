@@ -198,9 +198,33 @@ pub struct Launch {
 
 /// The command that starts `exe` with `proton`, using the Wine prefix in `prefix`.
 pub fn command(proton: &Proton, steam: &Path, prefix: &Path, exe: &Path) -> Launch {
-    let s = |p: &Path| p.to_string_lossy().into_owned();
     let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
-    let run = [s(&proton.script), "waitforexitandrun".into(), s(exe)];
+    command_for(
+        proton,
+        steam,
+        prefix,
+        &[exe.to_string_lossy().into_owned()],
+        &dir,
+    )
+}
+
+/// The command that runs `windows_args` (a program and its arguments, as Wine takes
+/// them) with `proton` in `dir`. Proton's `waitforexitandrun` first waits for
+/// everything still running in the prefix to end, so a command run after an
+/// installer also waits for the programs the installer started.
+pub fn command_for(
+    proton: &Proton,
+    steam: &Path,
+    prefix: &Path,
+    windows_args: &[String],
+    dir: &Path,
+) -> Launch {
+    let s = |p: &Path| p.to_string_lossy().into_owned();
+    let dir = dir.to_path_buf();
+    let run: Vec<String> = [s(&proton.script), "waitforexitandrun".into()]
+        .into_iter()
+        .chain(windows_args.iter().cloned())
+        .collect();
     let (program, args) = match &proton.runtime {
         // As Steam starts a game: the runtime's entry point runs Proton inside it.
         Some(entry) => (
@@ -324,7 +348,7 @@ pub fn choose_exe(files: &[(PathBuf, u64)], root: &Path, title: &str) -> Option<
 /// are removed once unpacked. Returns the files now there, with their sizes, and the
 /// install's root.
 #[cfg(feature = "desktop")]
-pub fn unpack(
+fn unpack_zips(
     files: &[PathBuf],
     root: &Path,
     system_dir: &Path,
@@ -394,6 +418,248 @@ pub fn unpack(
         std::fs::remove_file(f)?;
     }
     Ok((out, root))
+}
+
+/// A Windows game after [`unpack`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unpacked {
+    /// Every file of the install, with its size.
+    pub files: Vec<(PathBuf, u64)>,
+    pub root: PathBuf,
+    /// Unpacked installer discs, in order (empty for a game that runs as it is).
+    pub discs: Vec<PathBuf>,
+}
+
+/// Is there room for `need` more bytes next to `dir`?
+#[cfg(feature = "desktop")]
+fn room_for(need: u64, dir: &Path) -> Result<()> {
+    let free = fs4::available_space(dir)?;
+    if crate::install::fits(need, free) {
+        Ok(())
+    } else {
+        Err(Error::NoSpace {
+            need_mb: need.div_ceil(1 << 20),
+            free_mb: free / (1 << 20),
+        })
+    }
+}
+
+/// Unpack a finished download: zips first (see [`unpack_zips`]), then disc images
+/// (`.iso`, `.cue` with its `.bin`, a lone `.bin`), each into a folder named after it
+/// in the game's folder. Images and zips are removed once unpacked.
+#[cfg(feature = "desktop")]
+pub fn unpack(files: &[PathBuf], root: &Path, system_dir: &Path) -> Result<Unpacked> {
+    let (mut files, mut root) = unpack_zips(files, root, system_dir)?;
+    let ext = |p: &Path| {
+        p.extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+    };
+    // The data files of cue sheets are read through their sheet.
+    let mut used: Vec<PathBuf> = Vec::new();
+    for (f, _) in files.iter().filter(|(f, _)| ext(f) == "cue") {
+        if let Ok(bin) = crate::disc::cue_data_file(f) {
+            used.push(bin);
+        }
+    }
+    let mut images: Vec<PathBuf> = files
+        .iter()
+        .map(|(f, _)| f.clone())
+        .filter(|f| crate::disc::is_image(f) && !used.contains(f))
+        .collect();
+    images.sort_by_key(|f| f.file_name().map(|n| n.to_ascii_lowercase()));
+    if images.is_empty() {
+        return Ok(Unpacked {
+            files,
+            root,
+            discs: vec![],
+        });
+    }
+    // A loose image: its game folder is named after it.
+    if !root.is_dir() {
+        let stem = images[0]
+            .file_stem()
+            .ok_or_else(|| Error::BadLayout("disc image without a name".into()))?;
+        root = system_dir.join(stem);
+    }
+    let mut discs = Vec::new();
+    for img in &images {
+        let stem = img
+            .file_stem()
+            .ok_or_else(|| Error::BadLayout("disc image without a name".into()))?;
+        let dest = root.join(stem);
+        room_for(crate::disc::data_size(img)?, system_dir)?;
+        tracing::info!("unpacking disc {} into {}", img.display(), dest.display());
+        let u = crate::disc::unpack(img, &dest)?;
+        let label = dest.join(".windows-label");
+        if label.is_file() {
+            files.push((label, u.label.len() as u64));
+        }
+        files.extend(u.files);
+        // The image (and a cue sheet's data file) is not needed any more.
+        let mut gone = vec![img.clone()];
+        if ext(img) == "cue"
+            && let Ok(bin) = crate::disc::cue_data_file(img)
+        {
+            gone.push(bin);
+        }
+        for g in &gone {
+            std::fs::remove_file(g)?;
+        }
+        files.retain(|(f, _)| !gone.contains(f));
+        discs.push(dest);
+    }
+    Ok(Unpacked { files, root, discs })
+}
+
+/// The installer on an unpacked disc: what `autorun.inf` opens, else a top-level
+/// `setup`/`install`/`autorun` program, else any top-level program.
+pub fn choose_setup(disc: &Path) -> Option<PathBuf> {
+    let top: Vec<PathBuf> = std::fs::read_dir(disc)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
+    let named = |want: &str| {
+        top.iter()
+            .find(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(want))
+            })
+            .cloned()
+    };
+    let is_exe = |p: &PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    let from_autorun = named("autorun.inf")
+        .and_then(|inf| std::fs::read(inf).ok())
+        .and_then(|bytes| {
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            text.lines().find_map(|l| {
+                let (k, v) = l.split_once('=')?;
+                if !k.trim().eq_ignore_ascii_case("open") {
+                    return None;
+                }
+                let v = v.trim();
+                let prog = match v.strip_prefix('"') {
+                    Some(q) => q.split('"').next()?,
+                    None => v.split_whitespace().next()?,
+                };
+                // Only a program at the top of the disc (`setup.exe`, `.\setup.exe`).
+                let prog = prog.trim_start_matches(".\\");
+                (!prog.contains(['\\', '/'])).then(|| named(prog)).flatten()
+            })
+        })
+        .filter(is_exe);
+    from_autorun
+        .or_else(|| {
+            ["setup.exe", "install.exe", "autorun.exe", "autoplay.exe"]
+                .iter()
+                .find_map(|n| named(n))
+        })
+        .or_else(|| top.iter().filter(|p| is_exe(p)).min().cloned())
+}
+
+/// Drive letters for discs: D:, E:, ...
+pub fn drive_letter(i: usize) -> Option<char> {
+    (b'd'..=b'z').nth(i).map(char::from)
+}
+
+/// The Wine prefix's `C:` folder.
+pub fn drive_c(prefix: &Path) -> PathBuf {
+    prefix.join("pfx/drive_c")
+}
+
+/// Every Windows program in the prefix's `C:` outside `C:\windows`, for spotting what an
+/// installer added.
+pub fn programs_in(prefix: &Path) -> Vec<(PathBuf, u64)> {
+    let c = drive_c(prefix);
+    let mut out = Vec::new();
+    let mut stack = vec![(c.clone(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                let windows = depth == 0
+                    && p.file_name()
+                        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("windows"));
+                if !windows && depth < 12 {
+                    stack.push((p, depth + 1));
+                }
+            } else if ft.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")) {
+                out.push((p, e.metadata().map(|m| m.len()).unwrap_or(0)));
+            }
+        }
+    }
+    out
+}
+
+/// What Romulus remembers about a disc game in its prefix: the program the installer
+/// put there.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PrefixState {
+    pub exe: PathBuf,
+}
+
+fn state_path(prefix: &Path) -> PathBuf {
+    prefix.join("romulus.json")
+}
+
+/// The installed program of a disc game, if it was installed and is still there.
+pub fn installed_exe(prefix: &Path) -> Option<PathBuf> {
+    let s: PrefixState = serde_json::from_slice(&std::fs::read(state_path(prefix)).ok()?).ok()?;
+    s.exe.is_file().then_some(s.exe)
+}
+
+pub fn remember_exe(prefix: &Path, exe: &Path) -> Result<()> {
+    let s = PrefixState {
+        exe: exe.to_path_buf(),
+    };
+    std::fs::write(
+        state_path(prefix),
+        serde_json::to_vec_pretty(&s).map_err(|e| Error::Setup(e.to_string()))?,
+    )?;
+    Ok(())
+}
+
+/// Point drives D:, E:, ... of the prefix at the unpacked discs (Wine's
+/// `dosdevices/d:` links). Only links are ever replaced.
+pub fn link_drives(prefix: &Path, discs: &[PathBuf]) -> Result<()> {
+    let dev = prefix.join("pfx/dosdevices");
+    std::fs::create_dir_all(&dev)?;
+    for (i, disc) in discs.iter().enumerate() {
+        let Some(l) = drive_letter(i) else { break };
+        let link = dev.join(format!("{l}:"));
+        if let Ok(m) = std::fs::symlink_metadata(&link) {
+            if !m.file_type().is_symlink() {
+                return Err(Error::Setup(format!(
+                    "{} is not a link; leaving it alone",
+                    link.display()
+                )));
+            }
+            if std::fs::read_link(&link).ok().as_deref() == Some(disc.as_path()) {
+                continue;
+            }
+            std::fs::remove_file(&link)?;
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(disc, &link)?;
+    }
+    Ok(())
+}
+
+/// The Windows command (run with [`command_for`]) that makes the disc drives CD drives
+/// in Wine's registry, which installers look for.
+pub fn cdrom_command(n: usize) -> Vec<String> {
+    let adds: Vec<String> = (0..n)
+        .filter_map(drive_letter)
+        .map(|l| format!("reg add HKLM\\Software\\Wine\\Drives /v {l}: /d cdrom /f"))
+        .collect();
+    vec!["cmd".into(), "/c".into(), adds.join(" & ")]
 }
 
 #[cfg(test)]
@@ -559,6 +825,104 @@ mod tests {
         assert_eq!(choose_exe(&[f("readme.txt", 1)], root, "X"), None);
     }
 
+    fn fixture() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/disc.iso")
+    }
+
+    #[test]
+    fn unpacks_installer_discs_and_finds_the_setup() {
+        let dir = tempfile::tempdir().unwrap();
+        let sys = dir.path().join("windows");
+        let game = sys.join("Hollow Quest");
+        std::fs::create_dir_all(&game).unwrap();
+        let d1 = game.join("Hollow Quest (Disc 1).iso");
+        let d2 = game.join("Hollow Quest (Disc 2).iso");
+        std::fs::copy(fixture(), &d1).unwrap();
+        std::fs::copy(fixture(), &d2).unwrap();
+        let u = unpack(&[d2.clone(), d1.clone()], &game, &sys).unwrap();
+        assert_eq!(u.root, game);
+        assert_eq!(
+            u.discs,
+            [
+                game.join("Hollow Quest (Disc 1)"),
+                game.join("Hollow Quest (Disc 2)")
+            ]
+        );
+        assert!(!d1.exists() && !d2.exists());
+        assert!(
+            u.files
+                .iter()
+                .all(|(f, _)| f.starts_with(&game) && f.is_file())
+        );
+        assert!(u.files.iter().any(|(f, _)| f.ends_with(".windows-label")));
+        // autorun.inf says `open=SETUP.EXE /auto`.
+        assert_eq!(
+            choose_setup(&u.discs[0]),
+            Some(u.discs[0].join("SETUP.EXE"))
+        );
+    }
+
+    #[test]
+    fn a_loose_disc_gets_a_game_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let sys = dir.path().join("windows");
+        std::fs::create_dir_all(&sys).unwrap();
+        let iso = sys.join("Neon Rally.iso");
+        std::fs::copy(fixture(), &iso).unwrap();
+        let u = unpack(std::slice::from_ref(&iso), &iso, &sys).unwrap();
+        assert_eq!(u.root, sys.join("Neon Rally"));
+        assert_eq!(u.discs, [sys.join("Neon Rally/Neon Rally")]);
+    }
+
+    #[test]
+    fn setup_without_autorun() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(&dir.path().join("Install.EXE"), "");
+        touch(&dir.path().join("readme.txt"), "");
+        assert_eq!(
+            choose_setup(dir.path()),
+            Some(dir.path().join("Install.EXE"))
+        );
+        let other = tempfile::tempdir().unwrap();
+        touch(&other.path().join("game.exe"), "");
+        assert_eq!(
+            choose_setup(other.path()),
+            Some(other.path().join("game.exe"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_disc_drives_and_remembers_the_installed_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("proton/7");
+        let discs = [dir.path().join("d1"), dir.path().join("d2")];
+        link_drives(&prefix, &discs).unwrap();
+        link_drives(&prefix, &discs[1..]).unwrap();
+        let dev = prefix.join("pfx/dosdevices");
+        assert_eq!(std::fs::read_link(dev.join("d:")).unwrap(), discs[1]);
+        assert_eq!(std::fs::read_link(dev.join("e:")).unwrap(), discs[1]);
+        assert_eq!(
+            cdrom_command(2)[2],
+            "reg add HKLM\\Software\\Wine\\Drives /v d: /d cdrom /f & reg add HKLM\\Software\\Wine\\Drives /v e: /d cdrom /f"
+        );
+
+        assert_eq!(installed_exe(&prefix), None);
+        let c = drive_c(&prefix);
+        touch(&c.join("windows/system32/notepad.exe"), "");
+        let before = programs_in(&prefix);
+        assert!(before.is_empty());
+        let exe = c.join("Program Files/Hollow Quest/HQ.exe");
+        touch(&exe, "MZ");
+        touch(&c.join("Program Files/Hollow Quest/uninst.exe"), "");
+        let new = programs_in(&prefix);
+        assert_eq!(choose_exe(&new, &c, "Hollow Quest"), Some(exe.clone()));
+        remember_exe(&prefix, &exe).unwrap();
+        assert_eq!(installed_exe(&prefix), Some(exe.clone()));
+        std::fs::remove_file(&exe).unwrap();
+        assert_eq!(installed_exe(&prefix), None);
+    }
+
     #[test]
     fn unpacks_a_zip_into_a_game_folder() {
         use std::io::Write;
@@ -576,7 +940,8 @@ mod tests {
         z.write_all(b"no").unwrap();
         z.finish().unwrap();
 
-        let (files, root) = unpack(std::slice::from_ref(&zp), &zp, &sys).unwrap();
+        let Unpacked { files, root, discs } = unpack(std::slice::from_ref(&zp), &zp, &sys).unwrap();
+        assert!(discs.is_empty());
         assert_eq!(root, sys.join("Hollow Quest"));
         assert!(!zp.exists());
         assert!(!dir.path().join("escape.txt").exists());

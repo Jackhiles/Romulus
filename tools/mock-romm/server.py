@@ -10,6 +10,7 @@ Then use http://localhost:8099 as the server address.
 """
 
 import argparse
+from pathlib import Path
 import io
 import json
 import random
@@ -114,6 +115,9 @@ def build(n_games, seed=1):
 # Windows games: real zips (a game program, its data, an installer and a runtime
 # installer), so unpacking and picking the .exe can be tried with a fake Proton.
 WINDOWS_GAMES = ["Hollow Quest", "Sky Arena Tactics", "Neon Rally"]
+# An installer disc (the launcher's test ISO: SETUP.EXE, AUTORUN.INF, DATA/...).
+DISC_GAME = "Ember Siege"
+DISC_ISO = Path(__file__).resolve().parents[2] / "crates/launcher/tests/data/disc.iso"
 BLOBS = {}
 
 
@@ -136,13 +140,15 @@ def add_windows(platforms, roms):
         "url_logo": None, "firmware": [], "updated_at": iso(datetime.now(timezone.utc)),
     }
     platforms.append(p)
-    for k, title in enumerate(WINDOWS_GAMES):
+    for k, title in enumerate(WINDOWS_GAMES + [DISC_GAME]):
         rid = 900_000 + k
-        BLOBS[rid] = windows_zip(title)
+        disc = title == DISC_GAME
+        BLOBS[rid] = DISC_ISO.read_bytes() if disc else windows_zip(title)
+        ext = "iso" if disc else "zip"
         p["rom_count"] += 1
         roms.append({
             "id": rid, "platform_id": pid, "platform_slug": "win", "platform_fs_slug": "win",
-            "name": title, "name_sort_key": None, "fs_name": f"{title}.zip", "fs_name_no_ext": title,
+            "name": title, "name_sort_key": None, "fs_name": f"{title}.{ext}", "fs_name_no_ext": title,
             "fs_size_bytes": len(BLOBS[rid]), "summary": f"{title} is a Windows game in the mock library.",
             "alternative_names": [], "regions": ["USA"],
             "path_cover_small": f"/assets/romm/resources/roms/{pid}/{rid}/cover/small.png?ts=1",

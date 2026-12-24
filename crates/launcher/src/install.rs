@@ -31,6 +31,10 @@ pub struct Installed {
     pub launch: PathBuf,
     pub files: Vec<PathBuf>,
     pub size_bytes: u64,
+    /// Windows installer discs, unpacked (see [`crate::proton`]); `launch` is the
+    /// installer on the first until the game is installed in its prefix.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub discs: Vec<PathBuf>,
 }
 
 fn part_path(dest: &Path) -> PathBuf {
@@ -68,6 +72,7 @@ pub fn installed_record(plan: &Plan, system_dir: &Path) -> Installed {
         launch: plan.launch.clone(),
         files: plan.files.iter().map(|f| f.dest.clone()).collect(),
         size_bytes: plan.total_bytes,
+        discs: vec![],
     }
 }
 
@@ -574,6 +579,7 @@ mod tests {
             launch: PathBuf::from("/sd/saves/psx/G.srm"),
             files: vec![PathBuf::from("/sd/saves/psx/G.srm")],
             size_bytes: 1,
+            discs: vec![],
         };
         assert!(matches!(remove(&inst), Err(Error::BadLayout(_))));
     }
@@ -602,6 +608,7 @@ mod tests {
             launch: game.clone(),
             files: vec![game.clone()],
             size_bytes: 2,
+            discs: vec![],
         };
         remove(&inst).unwrap();
         assert!(!game.exists());
