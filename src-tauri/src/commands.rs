@@ -435,6 +435,21 @@ pub async fn search(state: State<'_, AppState>, query: String) -> Res<Vec<RomRow
     with_cache(&state, move |c| c.search(&query, 200)).await
 }
 
+/// Local file for a server asset if it is on disk already; never downloads. The UI asks
+/// this first, outside its download queue, so cached art shows at once even while slow
+/// downloads fill the queue.
+#[tauri::command]
+pub async fn asset_cached(state: State<'_, AppState>, path: String) -> Res<Option<String>> {
+    if !path.starts_with('/') || path.contains("..") {
+        return Err("bad asset path".into());
+    }
+    let session = state.session.read().await;
+    let s = session.as_ref().ok_or("no server set")?;
+    Ok(s.covers
+        .cached(&path)
+        .map(|f| f.to_string_lossy().into_owned()))
+}
+
 /// Local file for a server asset (cover, screenshot), downloading it if needed. The UI
 /// shows it through Tauri's asset protocol.
 #[tauri::command]

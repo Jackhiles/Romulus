@@ -257,9 +257,11 @@ export function onUpdateProgress(f: (done: number, total: number | null) => void
 
 // ---- assets (covers, screenshots) ------------------------------------------------------
 //
-// Each request goes through Rust (auth header, disk cache, retries). At most a few run at
-// once, and requests for tiles that scrolled away before their turn are dropped. Cached
-// files answer at once, so the limit only paces downloads.
+// Each request goes through Rust (auth header, disk cache, retries). Files already on disk
+// are asked for directly; downloads go through a queue where at most a few run at once,
+// and requests for tiles that scrolled away before their turn are dropped. A download
+// that has started runs to the end, so the queue can be full of slow ones (large covers
+// while scrolling): cached art must not wait behind them.
 
 const urls = new Map<string, string>()
 /** Requests not answered yet, one per path, with everyone waiting for it. */
@@ -325,8 +327,22 @@ export function assetUrl(path: string, wanted: () => boolean = () => true): Prom
     reject = rej
   })
   inflight.set(path, { promise, wanted: [wanted] })
-  queue.push({ path, resolve, reject })
+  const job = { path, resolve, reject }
+  queue.push(job)
   pump()
+  // Still waiting for a free slot: answer from disk if the file is there.
+  if (queue.includes(job))
+    invoke<string | null>('asset_cached', { path })
+      .catch(() => null)
+      .then((file) => {
+        const i = queue.indexOf(job)
+        if (!file || i < 0) return
+        queue.splice(i, 1)
+        const u = convertFileSrc(file)
+        urls.set(path, u)
+        inflight.delete(path)
+        resolve(u)
+      })
   return promise
 }
 

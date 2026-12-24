@@ -159,7 +159,7 @@
       {#key d.id}
         <div class="game" in:fly={{ x: 70 * dir, duration: 240, opacity: 0 }}>
           <div class="box">
-            <Cover path={d.cover_large ?? d.cover_small} title={d.title} focused />
+            <Cover path={d.cover_large ?? d.cover_small} fallback={d.cover_small} title={d.title} focused />
           </div>
           <div class="text">
             <div class="system">

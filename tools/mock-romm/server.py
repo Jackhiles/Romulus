@@ -136,6 +136,8 @@ class State:
     # Devices playing right now: device_id -> (rom_id, started_at).
     playing = {}
     notifications = []
+    # Seconds to wait before serving a large cover (--slow-art).
+    slow_art = 0.0
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -263,6 +265,9 @@ class Handler(BaseHTTPRequestHandler):
             if "screenshots" in path:
                 w, h = 640, 480
             data = png(w, h, seed)
+            if "big" in path and State.slow_art:
+                # Like a real server behind a proxy: large covers take a while.
+                time.sleep(State.slow_art)
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
             self.send_header("Content-Length", str(len(data)))
@@ -385,7 +390,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8099)
     ap.add_argument("--games", type=int, default=1500)
+    ap.add_argument("--slow-art", type=float, default=0, help="delay large covers by this many seconds")
     args = ap.parse_args()
+    State.slow_art = args.slow_art
     State.platforms, State.roms = build(args.games)
     seed_social()
     print(f"mock RomM on http://localhost:{args.port} with {args.games} games", flush=True)

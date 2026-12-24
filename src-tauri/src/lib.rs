@@ -139,6 +139,7 @@ pub fn run() {
             commands::set_games_view,
             commands::platform_covers,
             commands::asset,
+            commands::asset_cached,
             commands::refresh_library,
             commands::check_update,
             commands::install_update,

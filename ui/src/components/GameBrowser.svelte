@@ -174,7 +174,7 @@
           <div class="shot" class:empty={!focus.shot}>
             {#if focus.shot}<img src={focus.shot} alt="" />{/if}
           </div>
-          <div class="box"><Cover path={rom.cover_large ?? rom.cover_small} title={rom.title} /></div>
+          <div class="box"><Cover path={rom.cover_large ?? rom.cover_small} fallback={rom.cover_small} title={rom.title} /></div>
         </div>
         <GameInfo title={rom.title} detail={focus.detail?.id === rom.id ? focus.detail : null} lines={6} />
       {/if}
@@ -195,7 +195,7 @@
             style:opacity={d === 0 ? 1 : Math.max(0.15, 0.75 - Math.abs(d) * 0.13)}
             onclick={() => (d === 0 ? onopen(i) : (index = i))}
           >
-            <Cover path={r.cover_large ?? r.cover_small} title={r.title} focused={d === 0 && active} />
+            <Cover path={r.cover_large ?? r.cover_small} fallback={r.cover_small} title={r.title} focused={d === 0 && active} />
           </div>
         {/each}
         {#if roms.length}<div class="position">{index + 1} / {roms.length}</div>{/if}
@@ -226,7 +226,12 @@
           onactivate={onopen}
         >
           {#snippet tile(r: Rom, _i: number, focused: boolean)}
-            <Cover path={big ? (r.cover_large ?? r.cover_small) : r.cover_small} title={r.title} focused={focused && active} />
+            <Cover
+              path={big ? (r.cover_large ?? r.cover_small) : r.cover_small}
+              fallback={r.cover_small}
+              title={r.title}
+              focused={focused && active}
+            />
           {/snippet}
         </VirtualGrid>
       {/key}

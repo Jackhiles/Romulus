@@ -362,7 +362,7 @@
   <Backdrop src={shots[shot] ?? null} hue={hueOf(String(rom?.data?.platform_slug ?? ''))} strength={0.3} />
   {#if rom}
     <div class="body">
-      <div class="cover"><Cover path={rom.cover_large ?? rom.cover_small} title={rom.title} /></div>
+      <div class="cover"><Cover path={rom.cover_large ?? rom.cover_small} fallback={rom.cover_small} title={rom.title} /></div>
       <div class="info">
         {#if platform}<div class="platform">{platform}</div>{/if}
         <GameInfo title={rom.title} detail={rom} lines={7} size="lg" />

@@ -1,10 +1,17 @@
 <script lang="ts">
   // Cover art for a tile: loads lazily (only mounted tiles exist) and fades in. Shows the
-  // title on a tinted card until the image arrives, or if there is none.
+  // title on a tinted card until the image arrives, or if there is none. With a
+  // `fallback` (the small cover, which the background warm-up keeps on disk), that shows
+  // at once while `path` (the large cover, fetched from RomM on demand) loads.
   import { invoke } from '@tauri-apps/api/core'
   import { assetUrl, assetUrlCached, forgetAsset } from '../lib/api'
 
-  let { path, title, focused = false }: { path: string | null; title: string; focused?: boolean } = $props()
+  let {
+    path,
+    fallback = null,
+    title,
+    focused = false,
+  }: { path: string | null; fallback?: string | null; title: string; focused?: boolean } = $props()
 
   let src = $state<string | null>(null)
   let loaded = $state(false)
@@ -45,6 +52,27 @@
     }
   })
 
+  // The fallback, while the main image isn't there yet.
+  let low = $state<string | null>(null)
+  let lowLoaded = $state(false)
+  $effect(() => {
+    const f = fallback && fallback !== path ? fallback : null
+    let alive = true
+    // Never read `low` here: this effect writes it.
+    const cached = assetUrlCached(f)
+    low = cached
+    lowLoaded = false
+    if (f && !cached)
+      assetUrl(f, () => alive)
+        .then((u) => {
+          if (alive) low = u
+        })
+        .catch(() => {})
+    return () => {
+      alive = false
+    }
+  })
+
   function failed() {
     invoke('log_ui', { level: 'warn', message: `cover failed to load: ${src}` }).catch(() => {})
     // The file may have been pruned from the cache since its URL was handed out.
@@ -60,8 +88,11 @@
 </script>
 
 <div class="cover" class:focused style:--hue={hue}>
-  {#if !loaded}
+  {#if !loaded && !lowLoaded}
     <div class="placeholder"><span>{title}</span></div>
+  {/if}
+  {#if low && !loaded}
+    <img src={low} alt="" class:loaded={lowLoaded} draggable="false" onload={() => (lowLoaded = true)} />
   {/if}
   {#if src}
     <img
