@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { forgetLists } from './lib/collections'
   import { onMount } from 'svelte'
   import Playing from './components/Playing.svelte'
   import Toasts from './components/Toasts.svelte'
@@ -42,6 +43,7 @@
   })
 
   function toSetup() {
+    forgetLists()
     reset({ name: 'setup' })
   }
 

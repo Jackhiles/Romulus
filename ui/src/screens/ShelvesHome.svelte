@@ -19,7 +19,7 @@
   import { device } from '../lib/play.svelte'
   import { push, type Screen } from '../lib/nav.svelte'
   import { clampIndex, greeting, shelfTops } from '../lib/shell'
-  import { TOOLS, loadHome, openGame, openSystem, runTool, surprise, type HomeData, type Tool } from '../lib/shellData'
+  import { TOOLS, lastHome, loadHome, openGame, openSystem, runTool, surprise, type HomeData, type Tool } from '../lib/shellData'
 
   let { entry = $bindable() }: { entry: Screen } = $props()
 
@@ -39,7 +39,7 @@
     tools: { w: 112, h: 148, pitch: 146, block: 230 },
   }
 
-  let data = $state<HomeData | null>(null)
+  let data = $state.raw<HomeData | null>(lastHome())
   // svelte-ignore state_referenced_locally
   let row = $state(entry.row ?? 0)
   // svelte-ignore state_referenced_locally

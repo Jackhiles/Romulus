@@ -35,6 +35,11 @@
   let offset = $state(0)
   let target = $state(0)
   let raf = 0
+  // Where the focus is when the screen opens (coming back to it) is shown at once;
+  // only later moves scroll there.
+  let placed = false
+  // Derived, so that reloading the same games does not scroll again.
+  const ready = $derived(!!(width && height && items.length))
 
   const rowH = $derived(tileHeight + gap)
   $effect(() => {
@@ -52,8 +57,10 @@
     const next = scrollFor(row, rowH, height, untrack(() => target), totalH)
     untrack(() => {
       target = next
-      animate()
+      if (placed) animate()
+      else offset = next
     })
+    if (ready && !placed) requestAnimationFrame(() => (placed = true))
   })
 
   function animate() {

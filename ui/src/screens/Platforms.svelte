@@ -15,7 +15,7 @@
   import { hueOf } from '../lib/format'
   import { page, step } from '../lib/grid'
   import { onAction, type Action } from '../lib/input'
-  import { systemsWithCollections } from '../lib/collections'
+  import { lastSystems, systemsWithCollections } from '../lib/collections'
   import { library, refresh } from '../lib/library.svelte'
   import { device } from '../lib/play.svelte'
   import { push, type Screen } from '../lib/nav.svelte'
@@ -24,14 +24,15 @@
 
   const VIEWS: SystemsView[] = ['carousel', 'list', 'grid']
 
-  let platforms = $state<Platform[]>([])
-  let covers = $state<Record<string, string[]>>({})
+  const last = lastSystems(6)
+  let platforms = $state.raw<Platform[]>(last?.list ?? [])
+  let covers = $state.raw<Record<string, string[]>>(last?.covers ?? {})
   // svelte-ignore state_referenced_locally
   let index = $state(entry.index ?? 0)
   let view = $state<SystemsView>('carousel')
   let cols = $state(1)
   let rows = $state(1)
-  let loaded = $state(false)
+  let loaded = $state(!!last)
 
   $effect(() => {
     entry.index = index

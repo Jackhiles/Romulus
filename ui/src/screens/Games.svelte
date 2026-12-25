@@ -12,7 +12,7 @@
   import { hueOf, size } from '../lib/format'
   import { toast } from '../lib/toast.svelte'
   import { onAction, type Action } from '../lib/input'
-  import { INSTALLED, gamesOf, isCollection, systemsWithCollections } from '../lib/collections'
+  import { INSTALLED, gamesOf, isCollection, lastGamesOf, lastSystems, systemsWithCollections } from '../lib/collections'
   import { library } from '../lib/library.svelte'
   import { device } from '../lib/play.svelte'
   import { push, type Screen } from '../lib/nav.svelte'
@@ -22,7 +22,8 @@
   // App only mounts this screen for a 'games' entry.
   const g = $derived(entry as Extract<Screen, { name: 'games' }>)
 
-  let roms = $state<Rom[]>([])
+  // svelte-ignore state_referenced_locally
+  let roms = $state.raw<Rom[]>(lastGamesOf(g.platformId, g.sort ?? 'title', g.filter) ?? [])
   // svelte-ignore state_referenced_locally
   let index = $state(g.index ?? 0)
   // svelte-ignore state_referenced_locally
@@ -43,7 +44,7 @@
     const v = views[slug]
     return isGamesView(v) ? v : 'list'
   }
-  let platforms: Platform[] = []
+  let platforms: Platform[] = lastSystems(0)?.list ?? []
   // Collections mix systems, so their rows name the system.
   let slugOf = $state<Record<number, string>>({})
   api.platforms().then((ps) => (slugOf = Object.fromEntries(ps.map((p) => [p.id, p.slug.toUpperCase()]))))
@@ -58,7 +59,6 @@
     views = s.games_view ?? {}
     view = viewFor(g.platformSlug)
   })
-  systemsWithCollections(0).then((s) => (platforms = s.list))
 
   $effect(() => {
     void library.revision
@@ -83,15 +83,18 @@
     }
   })
 
+  // After the games were asked for: they matter more than the neighbouring systems.
+  systemsWithCollections(0).then((s) => (platforms = s.list))
+
   /** ES-DE-style: left/right in the list moves to the previous/next system. */
   function switchSystem(delta: 1 | -1) {
     const n = platforms.length
     if (n < 2) return
     const i = platforms.findIndex((p) => p.id === g.platformId)
     const p = platforms[(i + delta + n) % n]
-    roms = []
     index = 0
     filter = carryOver(filter)
+    roms = lastGamesOf(p.id, sort, filter) ?? []
     g.platformId = p.id
     g.platformName = p.name
     g.platformSlug = p.slug

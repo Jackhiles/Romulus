@@ -2,7 +2,7 @@
 // games, games on this device, systems, collections and the tools.
 import type { IconName } from '../components/shell/Icon.svelte'
 import { api, type Platform, type Rom } from './api'
-import { INSTALLED, RECENT, systemsWithCollections } from './collections'
+import { INSTALLED, RECENT, lastSystems, systemsWithCollections, type Systems } from './collections'
 import { refresh } from './library.svelte'
 import { push } from './nav.svelte'
 
@@ -18,11 +18,16 @@ export interface HomeData {
 }
 
 export async function loadHome(perCover = 4): Promise<HomeData> {
-  const [{ list, covers }, recent, installed] = await Promise.all([
-    systemsWithCollections(perCover),
-    api.collection('recent').catch(() => [] as Rom[]),
-    api.collection('installed').catch(() => [] as Rom[]),
-  ])
+  return homeOf(await systemsWithCollections(perCover))
+}
+
+/** The home screen as last loaded, to draw at once while [`loadHome`] runs. */
+export function lastHome(perCover = 4): HomeData | null {
+  const s = lastSystems(perCover)
+  return s ? homeOf(s) : null
+}
+
+function homeOf({ list, covers, recent, installed }: Systems): HomeData {
   return {
     recent,
     installed,

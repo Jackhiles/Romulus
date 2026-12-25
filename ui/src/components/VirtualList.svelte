@@ -20,6 +20,11 @@
   let offset = $state(0)
   let target = 0
   let raf = 0
+  // Where the focus is when the screen opens (coming back to it) is shown at once;
+  // only later moves scroll there.
+  let placed = false
+  // Derived, so that reloading the same games does not scroll again.
+  const ready = $derived(!!(height && items.length))
 
   // Space above the first row and below the last, clear of the faded edges.
   const PAD = 30
@@ -32,8 +37,10 @@
     const want = Math.min(Math.max(PAD + index * rowHeight - height / 2 + rowHeight / 2, 0), Math.max(total - height, 0))
     untrack(() => {
       target = want
-      animate()
+      if (placed) animate()
+      else offset = want
     })
+    if (ready && !placed) requestAnimationFrame(() => (placed = true))
   })
 
   function animate() {

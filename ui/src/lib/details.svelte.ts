@@ -1,6 +1,6 @@
 // The focused game's cached details and first screenshot, loaded a moment after focus
 // settles so holding a direction doesn't query every game it passes.
-import { api, assetUrl, type RomDetail } from './api'
+import { api, assetUrl, assetUrlCached, type RomDetail } from './api'
 
 const details = new Map<number, RomDetail | null>()
 const MAX = 400
@@ -34,6 +34,7 @@ export class FocusedDetail {
   set(id: number | null | undefined) {
     const want = id ?? null
     if (want === this.id) return
+    const first = this.id === null
     this.id = want
     clearTimeout(this.#timer)
     if (want === null) {
@@ -42,7 +43,11 @@ export class FocusedDetail {
       return
     }
     const cached = details.get(want)
-    if (cached !== undefined) this.detail = cached
+    if (cached !== undefined) {
+      this.detail = cached
+      // The screen just opened on a game seen before: its picture is there from the start.
+      if (first) this.shot = assetUrlCached(screenshots(cached)[0] ?? null)
+    }
     this.#timer = setTimeout(async () => {
       const d = await load(want)
       if (this.id !== want) return

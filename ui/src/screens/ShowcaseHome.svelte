@@ -23,7 +23,7 @@
   import { device, progressText } from '../lib/play.svelte'
   import { push, type Screen } from '../lib/nav.svelte'
   import { greeting } from '../lib/shell'
-  import { TOOLS, loadHome, openGame, openSystem, runTool, surprise, type HomeData, type Tool } from '../lib/shellData'
+  import { TOOLS, lastHome, loadHome, openGame, openSystem, runTool, surprise, type HomeData, type Tool } from '../lib/shellData'
 
   let { entry = $bindable() }: { entry: Screen } = $props()
 
@@ -51,7 +51,7 @@
     tools: { w: 118, h: 150, gap: 30 },
   }
 
-  let data = $state<HomeData | null>(null)
+  let data = $state.raw<HomeData | null>(lastHome())
   // svelte-ignore state_referenced_locally
   let tab = $state(Math.min(entry.row ?? 0, TABS.length - 1))
   // svelte-ignore state_referenced_locally

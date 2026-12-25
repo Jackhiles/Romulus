@@ -12,11 +12,11 @@
   import { push, type Screen } from '../lib/nav.svelte'
   import { pad } from '../lib/pad.svelte'
   import { device } from '../lib/play.svelte'
-  import { loadHome, openGame, openSystem, type HomeData } from '../lib/shellData'
+  import { lastHome, loadHome, openGame, openSystem, type HomeData } from '../lib/shellData'
 
   let { entry = $bindable() }: { entry: Screen } = $props()
 
-  let data = $state<HomeData | null>(null)
+  let data = $state.raw<HomeData | null>(lastHome(0))
   let logos = $state<Record<number, string>>({})
   $effect(() => {
     void library.revision

@@ -45,10 +45,46 @@ export function isCollection(id: number): boolean {
 /** Games of a system or collection. Collections keep their own order unless sorting
  *  "On this Deck" by newest. */
 export async function gamesOf(id: number, order: Sort, filter?: RomFilter): Promise<Rom[]> {
-  const list = await unfiltered(id, order)
-  if (!isFiltered(filter)) return list
-  const keep = new Set(await api.filterRoms(list.map((r) => r.id), filter!))
-  return list.filter((r) => keep.has(r.id))
+  const from = session
+  let list = await unfiltered(id, order)
+  if (isFiltered(filter)) {
+    const keep = new Set(await api.filterRoms(list.map((r) => r.id), filter!))
+    list = list.filter((r) => keep.has(r.id))
+  }
+  if (from === session) {
+    const key = gamesKey(id, order, filter)
+    lists.delete(key)
+    lists.set(key, list)
+    if (lists.size > MAX_LISTS) lists.delete(lists.keys().next().value!)
+  }
+  return list
+}
+
+// What was last shown, so that going back (or into the same system again) draws at once.
+// Only a first picture: screens always load again and replace it.
+const MAX_LISTS = 12
+const lists = new Map<string, Rom[]>()
+const systems = new Map<number, Systems>()
+let session = 0
+
+const gamesKey = (id: number, order: Sort, filter?: RomFilter) =>
+  `${id}/${order}/${isFiltered(filter) ? JSON.stringify(filter) : ''}`
+
+/** The games [`gamesOf`] last gave for the same arguments, if it was asked lately. */
+export function lastGamesOf(id: number, order: Sort, filter?: RomFilter): Rom[] | undefined {
+  return lists.get(gamesKey(id, order, filter))
+}
+
+/** What [`systemsWithCollections`] last gave. */
+export function lastSystems(perCover = 6): Systems | undefined {
+  return systems.get(perCover)
+}
+
+/** Forget remembered lists (another server or user signs in). */
+export function forgetLists() {
+  session++
+  lists.clear()
+  systems.clear()
 }
 
 async function unfiltered(id: number, order: Sort): Promise<Rom[]> {
@@ -68,10 +104,14 @@ export interface Systems {
   list: Platform[]
   /** A few cover paths per system or collection. */
   covers: Record<string, string[]>
+  /** The games of "Continue playing" and "On this Deck". */
+  recent: Rom[]
+  installed: Rom[]
 }
 
 /** Collections (when not empty) followed by the platforms. */
 export async function systemsWithCollections(perCover = 6): Promise<Systems> {
+  const from = session
   const [platforms, covers, recent, installed, playing, backlog, recommended, romm] = await Promise.all([
     api.platforms(),
     api.platformCovers(perCover),
@@ -100,5 +140,7 @@ export async function systemsWithCollections(perCover = 6): Promise<Systems> {
     const name = c.is_favorite ? 'Favourites' : c.name
     add(collectionId(c), c.is_favorite ? 'favourites' : name.toLowerCase().slice(0, 12), name, rommGames[i])
   })
-  return { list: [...virtual, ...platforms], covers }
+  const out = { list: [...virtual, ...platforms], covers, recent, installed }
+  if (from === session) systems.set(perCover, out)
+  return out
 }

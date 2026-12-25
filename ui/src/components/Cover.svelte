@@ -15,6 +15,8 @@
 
   let src = $state<string | null>(null)
   let loaded = $state(false)
+  // Its file is known (seen before): no fade, so going back to a screen looks finished.
+  let known = $state(false)
   // Bumped to load the cover again after a failure; it counts for one path only, so a
   // tile that gets another game starts over.
   let retry = $state<{ path: string | null; n: number }>({ path: null, n: 0 })
@@ -29,6 +31,7 @@
     // Never read `src` here: this effect writes it.
     const cached = n === 0 ? assetUrlCached(p) : null
     src = cached
+    known = !!cached
     loaded = false
     if (p && !cached) {
       assetUrl(p, () => alive)
@@ -99,6 +102,7 @@
       {src}
       alt=""
       class:loaded
+      class:known
       draggable="false"
       onload={() => (loaded = true)}
       onerror={failed}
@@ -163,6 +167,9 @@
     object-fit: cover;
     opacity: 0;
     transition: opacity 160ms ease-out;
+  }
+  img.known {
+    transition: none;
   }
   img.loaded {
     opacity: 1;

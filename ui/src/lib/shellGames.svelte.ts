@@ -4,7 +4,7 @@
 // sets up effects).
 import { onDestroy, untrack } from 'svelte'
 import { api, music, type Platform, type Rom, type Sort } from './api'
-import { gamesOf, systemsWithCollections } from './collections'
+import { gamesOf, lastGamesOf, lastSystems, systemsWithCollections } from './collections'
 import { filterLabel, type RomFilter } from './filter'
 import { carryOver, FilterMenu } from './filterMenu.svelte'
 import { FocusedDetail } from './details.svelte'
@@ -16,7 +16,8 @@ import { device } from './play.svelte'
 type GamesEntry = Extract<Screen, { name: 'games' }>
 
 export class GameList {
-  roms = $state<Rom[]>([])
+  // Raw: thousands of rows that are only ever replaced as a whole.
+  roms = $state.raw<Rom[]>([])
   index = $state(0)
   sort = $state<Sort>('title')
   filter = $state<RomFilter>({})
@@ -34,7 +35,7 @@ export class GameList {
     },
   )
   #entry: () => GamesEntry
-  #systems: Platform[] = []
+  #systems: Platform[] = lastSystems(0)?.list ?? []
   #letterTimer: ReturnType<typeof setTimeout> | undefined
   #musicTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -44,7 +45,7 @@ export class GameList {
     this.index = g.index ?? 0
     this.sort = g.sort ?? 'title'
     this.filter = g.filter ?? {}
-    systemsWithCollections(0).then((s) => (this.#systems = s.list))
+    this.roms = lastGamesOf(g.platformId, this.sort, this.filter) ?? []
     api.platforms().then((ps) => (this.slugOf = Object.fromEntries(ps.map((p) => [p.id, p.slug.toUpperCase()]))))
 
     $effect(() => {
@@ -82,6 +83,11 @@ export class GameList {
       untrack(() => this.focus.set(id))
       clearTimeout(this.#musicTimer)
       if (id !== undefined && withMusic) this.#musicTimer = setTimeout(() => music.preview(id).catch(() => {}), 1200)
+    })
+
+    // In an effect, so that it is asked for after the games: they matter more.
+    $effect(() => {
+      systemsWithCollections(0).then((s) => (this.#systems = s.list))
     })
 
     onDestroy(() => {
@@ -122,9 +128,9 @@ export class GameList {
     const g = this.#entry()
     const i = list.findIndex((p) => p.id === g.platformId)
     const p = list[(i + delta + list.length) % list.length]
-    this.roms = []
     this.index = 0
     this.filter = carryOver(this.filter)
+    this.roms = lastGamesOf(p.id, this.sort, this.filter) ?? []
     g.platformId = p.id
     g.platformName = p.name
     g.platformSlug = p.slug
