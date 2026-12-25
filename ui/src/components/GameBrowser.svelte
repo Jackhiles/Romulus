@@ -17,6 +17,7 @@
   import Backdrop from './Backdrop.svelte'
   import Cover from './Cover.svelte'
   import GameInfo from './GameInfo.svelte'
+  import PickMark from './PickMark.svelte'
   import VirtualGrid from './VirtualGrid.svelte'
   import VirtualList from './VirtualList.svelte'
 
@@ -162,6 +163,7 @@
         {#snippet row(r: Rom, _i: number, focused: boolean)}
           {@const t = tagOf(r)}
           <div class="row" class:focused class:dim={!active}>
+            <PickMark id={r.id} inline />
             <span class="t">{r.title}</span>{#if t}<span class="tag">{t}</span>{/if}
             {#if device.installed.has(r.id)}<span class="here" title="On this {DEVICE}"></span>{/if}
           </div>
@@ -196,6 +198,7 @@
             onclick={() => (d === 0 ? onopen(i) : (index = i))}
           >
             <Cover path={r.cover_large ?? r.cover_small} fallback={r.cover_small} title={r.title} focused={d === 0 && active} />
+            <PickMark id={r.id} />
           </div>
         {/each}
         {#if roms.length}<div class="position">{index + 1} / {roms.length}</div>{/if}
@@ -232,6 +235,7 @@
               title={r.title}
               focused={focused && active}
             />
+            <PickMark id={r.id} />
           {/snippet}
         </VirtualGrid>
       {/key}

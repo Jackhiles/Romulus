@@ -5,6 +5,7 @@
   import Backdrop from '../components/Backdrop.svelte'
   import Footer from '../components/Footer.svelte'
   import GameInfo from '../components/GameInfo.svelte'
+  import GamePicker from '../components/GamePicker.svelte'
   import Menu from '../components/Menu.svelte'
   import Bar from '../components/shell/Bar.svelte'
   import GameTile from '../components/shell/GameTile.svelte'
@@ -14,6 +15,7 @@
   import { isCollection } from '../lib/collections'
   import { hueOf } from '../lib/format'
   import { onAction, type Action } from '../lib/input'
+  import { picker } from '../lib/picker.svelte'
   import { push, type Screen } from '../lib/nav.svelte'
   import { device, progressText } from '../lib/play.svelte'
   import { GameList } from '../lib/shellGames.svelte'
@@ -120,8 +122,9 @@
     {#if list.letter}<div class="letter">{list.letter}</div>{/if}
   </main>
 
-  <Footer {hints} />
+  <Footer hints={picker.on ? picker.hints : hints} />
 </div>
+{#if picker.on}<GamePicker roms={list.roms} rom={list.rom} />{/if}
 {#if list.filterMenu.open}
   <Menu title="Sort & filter" rows={list.filterMenu.rows} onclose={() => (list.filterMenu.open = false)} />
 {/if}

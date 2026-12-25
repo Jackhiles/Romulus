@@ -95,7 +95,8 @@ uninstall Romulus once and install the new APK. Downloaded games stay; sign in a
 | RT (systems screen) | Surprise me: a random game (Select on its page picks another) |
 | LT (systems screen) | Discover: flick through random games. A opens one, Y keeps it (adds it to Favourites), X skips, Select picks from the whole library, this Deck or games never played here |
 | Y (game page) | RetroAchievements list (and a note if RetroDECK's emulators aren't signed in to RetroAchievements, or are signed in as a different account than RomM's) |
-| ☰ (Start, game page) | Game menu: Favourite, Now playing, Backlog, status (finished, completed 100%, ...), your rating and the manual, all saved on RomM |
+| ☰ (Start, game page) | Game menu: save states (pick one from this device, RomM or a backup to put in its slot), Favourite, Now playing, Backlog, status (finished, completed 100%, ...), your rating and the manual, all saved on RomM |
+| X → Select several games (game lists) | Tick games with A (⧉ for all or none), also across systems, then X downloads them together |
 | ☰ (Start, in a collection) | Download every game in it (after checking they fit) |
 | ☰ (Start) | Settings |
 

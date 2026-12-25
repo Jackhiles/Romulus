@@ -5,6 +5,7 @@
   import type { Rom } from '../../lib/api'
   import { device } from '../../lib/play.svelte'
   import Cover from '../Cover.svelte'
+  import PickMark from '../PickMark.svelte'
 
   let { rom, focused = false, origin = 'center' }: { rom: Rom; focused?: boolean; origin?: string } = $props()
 
@@ -14,6 +15,7 @@
 
 <div class="tile" class:focused style:transform-origin={origin}>
   <div class="art"><Cover path={rom.cover_small} title={rom.title} /></div>
+  <PickMark id={rom.id} />
   {#if installed}<span class="dot" title="On this device"></span>{/if}
   {#if dl}
     <div class="bar"><div class="fill" style:transform="scaleX({dl.total ? dl.done / dl.total : 0})"></div></div>

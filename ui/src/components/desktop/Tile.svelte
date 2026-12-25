@@ -3,13 +3,14 @@
   import type { Rom } from '../../lib/api'
   import { device } from '../../lib/play.svelte'
   import Cover from '../Cover.svelte'
+  import PickMark from '../PickMark.svelte'
 
   let { rom, focused = false, onopen }: { rom: Rom; focused?: boolean; onopen: () => void } = $props()
   const dl = $derived(device.downloads[rom.id])
 </script>
 
 <button class="tile" class:focused title={rom.title} tabindex="-1" onclick={onopen}>
-  <span class="art"><Cover path={rom.cover_large ?? rom.cover_small} fallback={rom.cover_small} title={rom.title} /></span>
+  <span class="art"><Cover path={rom.cover_large ?? rom.cover_small} fallback={rom.cover_small} title={rom.title} /><PickMark id={rom.id} /></span>
   <span class="title">{rom.title}</span>
   <span class="sub" class:ok={!dl && device.installed.has(rom.id)}>
     {dl ? 'Downloading' : device.installed.has(rom.id) ? 'Installed' : ''}
@@ -31,6 +32,7 @@
     outline: none;
   }
   .art {
+    position: relative;
     flex: none;
     width: 150px;
     height: 200px;

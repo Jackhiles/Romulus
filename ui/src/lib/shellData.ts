@@ -1,5 +1,6 @@
 // What the console shells' home screens show, all read from the cache: recently played
 // games, games on this device, systems, collections and the tools.
+import { picker } from './picker.svelte'
 import type { IconName } from '../components/shell/Icon.svelte'
 import { api, type Platform, type Rom } from './api'
 import { INSTALLED, RECENT, lastSystems, systemsWithCollections, type Systems } from './collections'
@@ -88,5 +89,7 @@ export function openSystem(p: Platform) {
 
 /** Open a game's page; `siblings` are the games LB/RB step through there. */
 export function openGame(r: Rom, siblings: Rom[]) {
+  // A click on a game while several are being picked.
+  if (picker.on) return picker.toggle(r.id)
   push({ name: 'detail', romId: r.id, siblings: siblings.map((x) => x.id) })
 }

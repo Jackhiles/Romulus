@@ -2,6 +2,7 @@
 import type { MenuRow } from '../components/Menu.svelte'
 import type { Sort } from './api'
 import { filterOptionsOf } from './collections'
+import { picker } from './picker.svelte'
 import { filterRows, NO_OPTIONS, type FilterOptions, type RomFilter } from './filter'
 
 export interface Listing {
@@ -29,7 +30,10 @@ export class FilterMenu {
 
   get rows(): MenuRow[] {
     const l = this.#get()
-    return filterRows(l.sort, l.filter, this.options, this.#set)
+    return [
+      ...filterRows(l.sort, l.filter, this.options, this.#set),
+      { label: 'Select several games', value: 'Download', run: () => picker.start() },
+    ]
   }
 }
 

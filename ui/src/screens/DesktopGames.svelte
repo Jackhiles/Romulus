@@ -3,10 +3,12 @@
   import { onDestroy, untrack } from 'svelte'
   import Tile from '../components/desktop/Tile.svelte'
   import Footer from '../components/Footer.svelte'
+  import GamePicker from '../components/GamePicker.svelte'
   import Menu from '../components/Menu.svelte'
   import { columns, rowsInView, scrollToShow } from '../lib/desktop'
   import { isFiltered } from '../lib/filter'
   import { onAction } from '../lib/input'
+  import { picker } from '../lib/picker.svelte'
   import { push, type Screen } from '../lib/nav.svelte'
   import { pad } from '../lib/pad.svelte'
   import { openGame } from '../lib/shellData'
@@ -100,6 +102,7 @@
   <button onclick={() => (list.sort = list.sort === 'title' ? 'newest' : 'title')}>
     Sort: {list.sort === 'title' ? 'A–Z' : 'Newest'}
   </button>
+  <button onclick={() => picker.start()}>Select…</button>
   <button class:on={isFiltered(list.filter)} onclick={() => list.filterMenu.show()}>Filter…</button>
 </div>
 <div class="grid" bind:this={box} bind:clientHeight={height} onscroll={() => (scroll = box?.scrollTop ?? 0)}>
@@ -113,9 +116,10 @@
   </div>
   {#if !list.roms.length}<p class="none">No games here.</p>{/if}
 </div>
+{#if picker.on}<GamePicker roms={list.roms} rom={list.rom} />{/if}
 {#if pad.active}
   <Footer
-    hints={[['a', 'Open'], ['rb', 'Next system'], ['rt', 'Letter'], ['x', 'Sort & filter'], ['y', 'Search'], ['start', 'Settings'], ['b', 'Back']]}
+    hints={picker.on ? picker.hints : [['a', 'Open'], ['rb', 'Next system'], ['rt', 'Letter'], ['x', 'Sort & filter'], ['y', 'Search'], ['start', 'Settings'], ['b', 'Back']]}
   />
 {/if}
 {#if list.filterMenu.open}
