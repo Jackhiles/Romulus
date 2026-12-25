@@ -141,6 +141,8 @@ pub fn run() {
             commands::asset,
             commands::asset_cached,
             games::proton_status,
+            games::windows_screen,
+            games::set_windows_screen,
             commands::refresh_library,
             commands::check_update,
             commands::install_update,

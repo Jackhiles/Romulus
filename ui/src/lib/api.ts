@@ -512,7 +512,19 @@ export interface Storage {
   games: InstalledGame[]
 }
 
+/** The screen size an installed Windows game gets, enlarged to the display by gamescope. */
+export interface WindowsScreen {
+  /** `640x480`, ...; null for the display's own. */
+  size: string | null
+  sizes: string[]
+  /** gamescope is installed. */
+  available: boolean
+}
+
 export const games = {
+  /** Null for anything but an installed Windows game. */
+  windowsScreen: (romId: number) => invoke<WindowsScreen | null>('windows_screen', { romId }),
+  setWindowsScreen: (romId: number, size: string | null) => invoke<void>('set_windows_screen', { romId, size }),
   planDownloadAll: (romIds: number[]) => invoke<DownloadAllPlan>('plan_download_all', { romIds }),
   downloadAll: (romIds: number[]) => invoke<number>('download_all', { romIds }),
   storage: () => invoke<Storage>('storage'),

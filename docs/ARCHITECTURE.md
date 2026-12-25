@@ -201,6 +201,10 @@ Built in `crates/launcher` (see its module docs); still to be checked on a real 
   `/dev/sdd`) and deletes the `d:` link of such a letter on its next start if the drive
   isn't mounted. `link_drives` therefore removes the `d::` link too; Wine then moves the
   drive to another letter.
+- Screen size (the game's menu; `screen` in `<prefix>/romulus.json`): old games that draw a
+  fixed 640x480 picture run inside `gamescope -w 640 -h 480 -f -- <the command above>`,
+  which enlarges it to the display. Per game, as modern games want the display's own size.
+  Installers aren't scaled; without gamescope the game starts unscaled.
 - No save sync: RomM's saves are per emulator, and a Wine prefix is not one.
 
 ## Sync (Phase 3)

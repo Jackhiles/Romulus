@@ -333,10 +333,52 @@ fn windows_run(
         ));
     };
     tracing::info!("starting {} with {}", exe.display(), proton.name);
-    Ok((
-        Some(launcher::proton::command(&proton, &steam, &prefix, &exe)),
-        None,
-    ))
+    let mut launch = launcher::proton::command(&proton, &steam, &prefix, &exe);
+    if let Some(size) = launcher::proton::screen_size(&prefix) {
+        if launcher::has_gamescope() {
+            launch = launcher::proton::scaled(launch, &size);
+        } else {
+            tracing::warn!("not scaling from {size}: gamescope is not installed");
+        }
+    }
+    Ok((Some(launch), None))
+}
+
+/// The screen size a Windows game gets, for its menu.
+#[derive(Serialize)]
+pub struct WindowsScreen {
+    /// `640x480`, ...; null for the display's own.
+    size: Option<String>,
+    sizes: &'static [&'static str],
+    /// gamescope, which does the scaling, is installed.
+    available: bool,
+}
+
+/// Null for anything but an installed Windows game.
+#[tauri::command]
+pub async fn windows_screen(state: State<'_, AppState>, rom_id: i64) -> Res<Option<WindowsScreen>> {
+    let (_, cache) = session_parts(&state).await?;
+    let windows = record(&cache, rom_id)
+        .is_some_and(|r| launcher::proton::is_install(&r.system_dir) && r.launch.is_file());
+    if cfg!(target_os = "android") || !windows {
+        return Ok(None);
+    }
+    Ok(Some(WindowsScreen {
+        size: launcher::proton::screen_size(&prefix_for(&state, rom_id)),
+        sizes: launcher::proton::SCREEN_SIZES,
+        available: tokio::task::spawn_blocking(launcher::has_gamescope)
+            .await
+            .map_err(err)?,
+    }))
+}
+
+#[tauri::command]
+pub fn set_windows_screen(
+    state: State<'_, AppState>,
+    rom_id: i64,
+    size: Option<String>,
+) -> Res<()> {
+    launcher::proton::set_screen_size(&prefix_for(&state, rom_id), size.as_deref()).map_err(err)
 }
 
 #[tauri::command]

@@ -40,7 +40,9 @@ pub use env::host_command;
 pub use install::{Installed, install, remove};
 pub use plan::{Plan, PlannedFile, plan};
 #[cfg(feature = "desktop")]
-pub use play::{Session, install_from_discs, play, play_eden, play_proton, play_rpcs3, play_vita};
+pub use play::{
+    Session, has_gamescope, install_from_discs, play, play_eden, play_proton, play_rpcs3, play_vita,
+};
 pub use retrodeck::RetroDeck;
 
 #[derive(Debug, thiserror::Error)]

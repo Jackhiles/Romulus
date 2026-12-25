@@ -131,6 +131,17 @@ pub async fn play_eden(launcher: &str, game: &Path) -> Result<Session> {
     .await
 }
 
+/// Is gamescope installed (on the host, for the Flatpak)?
+pub fn has_gamescope() -> bool {
+    crate::env::host_command_with("sh", &[], None)
+        .args(["-c", "command -v gamescope"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 /// Start a Windows game with Proton (see [`crate::proton`]) and wait until it exits.
 /// The Wine prefix folder is made if missing.
 pub async fn play_proton(launch: &crate::proton::Launch) -> Result<Session> {

@@ -248,6 +248,34 @@ pub fn command_for(
     }
 }
 
+/// Screen sizes old Windows games were made for, smallest first.
+pub const SCREEN_SIZES: &[&str] = &["640x480", "800x600", "1024x768"];
+
+/// `launch` inside gamescope, which gives the game a screen of `size` (one of
+/// [`SCREEN_SIZES`]) and enlarges that to the whole display, keeping its shape. For games
+/// that draw a small picture in the middle of a modern screen. An unknown size changes
+/// nothing.
+pub fn scaled(launch: Launch, size: &str) -> Launch {
+    let Some((w, h)) = SCREEN_SIZES
+        .contains(&size)
+        .then(|| size.split_once('x'))
+        .flatten()
+    else {
+        return launch;
+    };
+    let args = ["-w", w, "-h", h, "-f", "--"]
+        .into_iter()
+        .map(String::from)
+        .chain([launch.program])
+        .chain(launch.args)
+        .collect();
+    Launch {
+        program: "gamescope".into(),
+        args,
+        ..launch
+    }
+}
+
 /// Parts of an `.exe` name that mark it as not the game: installers, uninstallers,
 /// runtimes, crash reporters and setup tools.
 const NOT_THE_GAME: &[&str] = &[
@@ -622,11 +650,49 @@ pub fn programs_in(prefix: &Path) -> Vec<(PathBuf, u64)> {
     out
 }
 
-/// What Romulus remembers about a disc game in its prefix: the program the installer
-/// put there.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct PrefixState {
-    pub exe: PathBuf,
+/// What Romulus remembers about a Windows game in its prefix.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct PrefixState {
+    /// A disc game: the program the installer put there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exe: Option<PathBuf>,
+    /// The screen size to give the game (see [`scaled`]); the display's own when unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    screen: Option<String>,
+}
+
+fn read_state(prefix: &Path) -> PrefixState {
+    std::fs::read(state_path(prefix))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn write_state(prefix: &Path, s: &PrefixState) -> Result<()> {
+    std::fs::create_dir_all(prefix)?;
+    std::fs::write(
+        state_path(prefix),
+        serde_json::to_vec_pretty(s).map_err(|e| Error::Setup(e.to_string()))?,
+    )?;
+    Ok(())
+}
+
+/// The screen size chosen for a game, if one is.
+pub fn screen_size(prefix: &Path) -> Option<String> {
+    read_state(prefix)
+        .screen
+        .filter(|s| SCREEN_SIZES.contains(&s.as_str()))
+}
+
+/// Remember the screen size for a game; `None` for the display's own.
+pub fn set_screen_size(prefix: &Path, size: Option<&str>) -> Result<()> {
+    if size.is_some_and(|s| !SCREEN_SIZES.contains(&s)) {
+        return Err(Error::Setup("unknown screen size".into()));
+    }
+    let mut s = read_state(prefix);
+    s.screen = size.map(str::to_string);
+    write_state(prefix, &s)
 }
 
 fn state_path(prefix: &Path) -> PathBuf {
@@ -637,21 +703,16 @@ fn state_path(prefix: &Path) -> PathBuf {
 /// installer's tool on the disc doesn't count: Romulus 0.10.8 remembered those when the
 /// installer had failed, and the game has to be installed again.
 pub fn installed_exe(prefix: &Path) -> Option<PathBuf> {
-    let s: PrefixState = serde_json::from_slice(&std::fs::read(state_path(prefix)).ok()?).ok()?;
-    let name = s.exe.file_name()?.to_string_lossy().to_ascii_lowercase();
-    let tool = !s.exe.starts_with(drive_c(prefix)) && NOT_THE_GAME.iter().any(|w| name.contains(w));
-    (!tool && s.exe.is_file()).then_some(s.exe)
+    let exe = read_state(prefix).exe?;
+    let name = exe.file_name()?.to_string_lossy().to_ascii_lowercase();
+    let tool = !exe.starts_with(drive_c(prefix)) && NOT_THE_GAME.iter().any(|w| name.contains(w));
+    (!tool && exe.is_file()).then_some(exe)
 }
 
 pub fn remember_exe(prefix: &Path, exe: &Path) -> Result<()> {
-    let s = PrefixState {
-        exe: exe.to_path_buf(),
-    };
-    std::fs::write(
-        state_path(prefix),
-        serde_json::to_vec_pretty(&s).map_err(|e| Error::Setup(e.to_string()))?,
-    )?;
-    Ok(())
+    let mut s = read_state(prefix);
+    s.exe = Some(exe.to_path_buf());
+    write_state(prefix, &s)
 }
 
 /// Point drives D:, E:, ... of the prefix at the unpacked discs (Wine's
@@ -1020,6 +1081,58 @@ mod tests {
             (c.join("KA/2G/2G.EXE"), 689_664),
         ];
         assert_eq!(choose_exe(&new, c, title), Some(c.join("KA/2G/2G.EXE")));
+    }
+
+    #[test]
+    fn scales_a_small_game_with_gamescope() {
+        let l = Launch {
+            program: "/s/entry".into(),
+            args: vec!["--".into(), "/p/proton".into()],
+            env: vec![("A".into(), "b".into())],
+            dir: "/g".into(),
+        };
+        let s = scaled(l.clone(), "640x480");
+        assert_eq!(s.program, "gamescope");
+        assert_eq!(
+            s.args,
+            [
+                "-w",
+                "640",
+                "-h",
+                "480",
+                "-f",
+                "--",
+                "/s/entry",
+                "--",
+                "/p/proton"
+            ]
+        );
+        assert_eq!((&s.env, &s.dir), (&l.env, &l.dir));
+        assert_eq!(scaled(l.clone(), "1x1"), l);
+    }
+
+    #[test]
+    fn remembers_the_screen_size_beside_the_installed_game() {
+        let dir = tempfile::tempdir().unwrap();
+        // Also before the game ever ran (no prefix yet).
+        let prefix = dir.path().join("proton/7");
+        assert_eq!(screen_size(&prefix), None);
+        set_screen_size(&prefix, Some("640x480")).unwrap();
+        let exe = drive_c(&prefix).join("KA/2G/2G.EXE");
+        touch(&exe, "MZ");
+        remember_exe(&prefix, &exe).unwrap();
+        assert_eq!(screen_size(&prefix).as_deref(), Some("640x480"));
+        assert!(set_screen_size(&prefix, Some("9x9")).is_err());
+        set_screen_size(&prefix, None).unwrap();
+        assert_eq!(screen_size(&prefix), None);
+        assert_eq!(installed_exe(&prefix), Some(exe.clone()));
+        // The file Romulus 0.10.9 and earlier wrote.
+        touch(
+            &prefix.join("romulus.json"),
+            &serde_json::json!({ "exe": exe }).to_string(),
+        );
+        assert_eq!(installed_exe(&prefix), Some(exe));
+        assert_eq!(screen_size(&prefix), None);
     }
 
     #[test]
