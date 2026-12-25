@@ -179,6 +179,8 @@ pub fn run() {
             games::play_rom,
             games::save_backups,
             games::restore_backup,
+            games::save_states,
+            games::use_state,
             games::save_sync_status,
             commands::quit,
         ])

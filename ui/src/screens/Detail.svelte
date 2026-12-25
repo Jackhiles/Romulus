@@ -91,6 +91,11 @@
       { label: 'Your rating', value: stars(user.rating), cycle: (d) => setUser({ rating: nextRating(user.rating, d) }) },
     ]
     if (winScreen) rows.push({ label: 'Screen size', value: screenLabel(winScreen), cycle: cycleScreen })
+    if (sync?.has_states && rom) {
+      const title = rom.title
+      const romId = id
+      rows.push({ label: 'Save states', value: 'Choose', run: () => push({ name: 'states', romId, title }) })
+    }
     if (manualPath && rom) {
       const title = rom.title
       const path = manualPath

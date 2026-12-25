@@ -401,6 +401,27 @@ export interface SaveSyncStatus {
   pending: boolean
   /** How save states sync (a sentence); null when state sync is off. */
   states?: string | null
+  /** Its save states can be listed and picked. */
+  has_states?: boolean
+}
+
+/** Where a version of a save state is. */
+export type StateSource = { kind: 'device' } | { kind: 'romm'; id: number } | { kind: 'backup'; label: string }
+
+export interface StateVersion {
+  source: StateSource
+  file_name: string
+  slot: string
+  /** Unix seconds. */
+  at: number | null
+  size_bytes: number
+  synced: boolean
+  screenshot: string | null
+}
+
+export const saveStates = {
+  list: (romId: number) => invoke<{ versions: StateVersion[]; offline: boolean }>('save_states', { romId }),
+  use: (romId: number, v: StateVersion) => invoke<void>('use_state', { romId, fileName: v.file_name, source: v.source }),
 }
 
 export interface SaveConflict {
@@ -456,6 +477,8 @@ export const music = {
 export interface GameBackups {
   rom_id: number
   title: string
+  /** Its saves sync with RomM (Windows games' don't). */
+  syncs: boolean
   versions: { label: string }[]
 }
 

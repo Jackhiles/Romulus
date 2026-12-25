@@ -280,6 +280,49 @@ fn prefix_for(state: &AppState, rom_id: i64) -> std::path::PathBuf {
     state.paths.data_dir.join("proton").join(rom_id.to_string())
 }
 
+/// Where a Windows game's saves can be.
+fn win_game(state: &AppState, inst: &Installed) -> launcher::winsaves::WinGame {
+    let prefix = prefix_for(state, inst.rom_id);
+    let exe = if inst.discs.is_empty() {
+        inst.launch.clone()
+    } else {
+        launcher::proton::installed_exe(&prefix).unwrap_or_else(|| inst.launch.clone())
+    };
+    launcher::winsaves::WinGame {
+        exe,
+        // A game that is a single file has no folder of its own.
+        folder: (inst.root != inst.system_dir && inst.root.is_dir()).then(|| inst.root.clone()),
+        prefix,
+    }
+}
+
+/// Back up a Windows game's saves if they changed. `started`: when play began, if it just
+/// ended. Ok(true) when a backup was made.
+async fn backup_windows(
+    state: &AppState,
+    inst: &Installed,
+    reason: &str,
+    started: Option<std::time::SystemTime>,
+) -> Res<bool> {
+    let game = win_game(state, inst);
+    let dir = state
+        .paths
+        .data_dir
+        .join("backups")
+        .join(inst.rom_id.to_string());
+    let label = format!("{}-{reason}", sync::run::stamp());
+    let made = tokio::task::spawn_blocking(move || {
+        launcher::winsaves::backup(&game, &dir, &label, started)
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)?;
+    if let Some(d) = &made {
+        tracing::info!("backed up saves of rom {} to {}", inst.rom_id, d.display());
+    }
+    Ok(made.is_some())
+}
+
 /// Installing a Windows game from its discs (Play, the first time).
 struct DiscInstall {
     proton: launcher::proton::Proton,
@@ -686,6 +729,12 @@ pub async fn resume_downloads(app: &AppHandle) {
 pub async fn remove_rom(state: State<'_, AppState>, rom_id: i64) -> Res<()> {
     let (_, cache) = session_parts(&state).await?;
     let inst = record(&cache, rom_id).ok_or("this game isn't on the device")?;
+    if launcher::proton::is_install(&inst.system_dir) {
+        // Its own folder goes, and the game may have saved in there.
+        backup_windows(&state, &inst, "before-removal", None)
+            .await
+            .map_err(|e| format!("not removed: its saves could not be backed up ({e})"))?;
+    }
     tokio::task::spawn_blocking(move || launcher::remove(&inst))
         .await
         .map_err(err)?
@@ -887,7 +936,7 @@ type GameEnv = (
 
 fn game_env(state: &AppState, cache: &Mutex<Cache>, inst: &Installed) -> Result<GameEnv, String> {
     if launcher::proton::is_install(&inst.system_dir) {
-        return Err("Windows games keep saves in their own Proton prefix on this device".into());
+        return Err("Saves stay on this device; Romulus backs them up when you play".into());
     }
     let rd = retrodeck(state).ok_or(NO_LIBRARY)?;
     let rd_home = rd
@@ -1139,6 +1188,13 @@ pub async fn play_rom(
         return Err("a game is already running".into());
     }
 
+    // Windows: saves changed outside Romulus (or by the last run, too late to be seen).
+    if proton.is_some()
+        && let Err(e) = backup_windows(&state, &inst, "before-playing", None).await
+    {
+        tracing::warn!("could not back up saves of rom {rom_id}: {e}");
+    }
+
     // Save sync before playing. Failures never stop the game from starting.
     let device = client
         .credentials()
@@ -1307,6 +1363,18 @@ pub async fn play_rom(
                     }
                     save = save_note(&outcome);
                 }
+                if proton.is_some() {
+                    save = match backup_windows(&st, &inst, "after-playing", Some(s.start.into()))
+                        .await
+                    {
+                        Ok(true) => Some("backed-up".into()),
+                        Ok(false) => None,
+                        Err(e) => {
+                            tracing::warn!("could not back up saves of rom {rom_id}: {e}");
+                            Some(format!("failed: {e}"))
+                        }
+                    };
+                }
                 let mut states_uploaded = 0;
                 if let Some(set) = &states {
                     let ctx = sync::Ctx {
@@ -1386,6 +1454,8 @@ pub struct SaveSyncStatus {
     pending: bool,
     /// How save states sync (a sentence), or None when state sync is off.
     states: Option<String>,
+    /// Romulus knows where this game's save states are, so they can be picked.
+    has_states: bool,
 }
 
 /// A sentence about this game's save states for the detail page.
@@ -1415,6 +1485,11 @@ pub async fn save_sync_status(
     state: State<'_, AppState>,
     rom_id: i64,
 ) -> Res<Option<SaveSyncStatus>> {
+    let (_, cache) = session_parts(&state).await?;
+    let inst = record(&cache, rom_id);
+    let has_states = inst
+        .as_ref()
+        .is_some_and(|i| state_location(&state, &cache, i).is_ok());
     if !lock(&state.config).save_sync {
         return Ok(Some(SaveSyncStatus {
             syncs: false,
@@ -1427,10 +1502,10 @@ pub async fn save_sync_status(
             synced_at: None,
             pending: false,
             states: None,
+            has_states,
         }));
     }
-    let (_, cache) = session_parts(&state).await?;
-    let Some(inst) = record(&cache, rom_id) else {
+    let Some(inst) = inst else {
         return Ok(None);
     };
     let states = states_line(&state, &cache, &inst);
@@ -1445,6 +1520,7 @@ pub async fn save_sync_status(
                 synced_at: rec.and_then(|r| r.synced_at),
                 pending,
                 states,
+                has_states,
             }
         }
         Err(why) => SaveSyncStatus {
@@ -1454,8 +1530,64 @@ pub async fn save_sync_status(
             synced_at: None,
             pending: false,
             states,
+            has_states,
         },
     }))
+}
+
+/// A game's save states, for picking one.
+#[derive(Serialize)]
+pub struct StateList {
+    versions: Vec<sync::states::Version>,
+    /// RomM couldn't be asked, so its states are missing from the list.
+    offline: bool,
+}
+
+#[tauri::command]
+pub async fn save_states(state: State<'_, AppState>, rom_id: i64) -> Res<StateList> {
+    let (client, cache) = session_parts(&state).await?;
+    let inst = record(&cache, rom_id).ok_or("this game isn't on the device")?;
+    let set = state_location(&state, &cache, &inst)?;
+    let server = match tokio::time::timeout(Duration::from_secs(15), client.states(rom_id)).await {
+        Ok(Ok(s)) => Some(s),
+        Ok(Err(e)) => {
+            tracing::warn!("could not list states of rom {rom_id}: {e}");
+            None
+        }
+        Err(_) => None,
+    };
+    let offline = server.is_none();
+    let recs = load_state_records(&cache, rom_id);
+    let backups = state.paths.data_dir.join("backups");
+    let versions =
+        sync::states::versions(&set, &recs, server.unwrap_or_default(), &backups, rom_id)
+            .map_err(err)?;
+    Ok(StateList { versions, offline })
+}
+
+/// Put a version of a save state into its slot (the one there is backed up first).
+#[tauri::command]
+pub async fn use_state(
+    state: State<'_, AppState>,
+    rom_id: i64,
+    file_name: String,
+    source: sync::states::Source,
+) -> Res<()> {
+    let (client, cache) = session_parts(&state).await?;
+    let inst = record(&cache, rom_id).ok_or("this game isn't on the device")?;
+    let set = state_location(&state, &cache, &inst)?;
+    // Not while a game runs or its states sync.
+    if state.playing.swap(true, Ordering::SeqCst) {
+        return Err("close the running game first".into());
+    }
+    let ctx = sync::Ctx {
+        client: &client,
+        device_id: None,
+        backups: &state.paths.data_dir.join("backups"),
+    };
+    let r = sync::states::put(&ctx, rom_id, &set, &file_name, &source).await;
+    state.playing.store(false, Ordering::SeqCst);
+    r.map_err(err)
 }
 
 /// Upload saves that changed on the Deck since their last sync: ones whose upload
@@ -1620,6 +1752,8 @@ pub struct BackupVersion {
 pub struct GameBackups {
     rom_id: i64,
     title: String,
+    /// Its saves sync with RomM (Windows games' don't).
+    syncs: bool,
     /// Newest first.
     versions: Vec<BackupVersion>,
 }
@@ -1638,7 +1772,10 @@ pub async fn save_backups(state: State<'_, AppState>) -> Res<Vec<GameBackups>> {
             .into_iter()
             .flatten()
             .flatten()
-            .filter(|v| v.path().is_dir())
+            .filter(|v| {
+                // Hidden: a backup that was never finished.
+                !v.file_name().to_string_lossy().starts_with('.') && v.path().is_dir()
+            })
             .map(|v| BackupVersion {
                 label: v.file_name().to_string_lossy().into_owned(),
             })
@@ -1656,6 +1793,8 @@ pub async fn save_backups(state: State<'_, AppState>) -> Res<Vec<GameBackups>> {
         out.push(GameBackups {
             rom_id,
             title,
+            syncs: record(&cache, rom_id)
+                .is_none_or(|i| !launcher::proton::is_install(&i.system_dir)),
             versions,
         });
     }
@@ -1673,12 +1812,26 @@ pub async fn restore_backup(state: State<'_, AppState>, rom_id: i64, label: Stri
     let (_, cache) = session_parts(&state).await?;
     let inst =
         record(&cache, rom_id).ok_or("download the game first; its save location depends on it")?;
-    let game = save_location(&state, &cache, &inst)?;
+    if state.playing.load(Ordering::SeqCst) {
+        return Err("close the running game first".into());
+    }
     let dir = state
         .paths
         .data_dir
         .join("backups")
         .join(rom_id.to_string());
+    if launcher::proton::is_install(&inst.system_dir) {
+        let game = win_game(&state, &inst);
+        tokio::task::spawn_blocking(move || {
+            launcher::winsaves::restore(&game, &dir.join(&label), &dir, &sync::run::stamp())
+        })
+        .await
+        .map_err(err)?
+        .map_err(err)?;
+        tracing::info!("restored a save backup for rom {rom_id}");
+        return Ok(());
+    }
+    let game = save_location(&state, &cache, &inst)?;
     sync::local::restore(&game.spec, &dir.join(&label), &dir, &sync::run::stamp()).map_err(err)?;
     tracing::info!("restored save backup {label} for rom {rom_id}");
     Ok(())

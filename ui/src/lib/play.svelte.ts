@@ -137,6 +137,7 @@ export function saveMessage(note: string | null, when: 'before' | 'after'): stri
   if (!note) return ''
   if (note === 'downloaded') return 'Your latest save was restored from RomM.'
   if (note === 'uploaded') return when === 'after' ? 'Save uploaded to RomM.' : 'Your save was uploaded to RomM.'
+  if (note === 'backed-up') return 'Save backed up.'
   if (note === 'offline') return "RomM couldn't be reached; your save will sync next time."
   if (note === 'conflict')
     return 'Another device saved this game while you played. Your save is kept; you choose which to use next time.'

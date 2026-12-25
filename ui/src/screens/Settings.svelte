@@ -451,7 +451,7 @@
     return [
       { kind: 'toggle', label: 'Save sync', note: 'Before and after playing', on: s.save_sync, set: (on) => patch({ save_sync: on }) },
       { kind: 'toggle', label: 'Save state sync', note: 'Same emulator only', on: s.state_sync, set: (on) => patch({ state_sync: on }) },
-      { kind: 'link', label: 'Save backups', note: 'Saves Romulus replaced; restore one', run: () => push({ name: 'backups' }) },
+      { kind: 'link', label: 'Save backups', note: 'Replaced saves and Windows games’ saves; restore one', run: () => push({ name: 'backups' }) },
       { kind: 'link', label: 'BIOS files', note: 'Get BIOS files from RomM', run: () => push({ name: 'bios' }) },
       ...(desktop
         ? [

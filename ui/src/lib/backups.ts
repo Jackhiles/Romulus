@@ -3,6 +3,9 @@ const REASONS: Record<string, string> = {
   'before-download': 'before RomM’s save was downloaded',
   'romm-version': 'RomM’s version, replaced by this Deck’s',
   'before-restore': 'before a backup was restored',
+  'before-playing': 'as it was before you played',
+  'after-playing': 'after you played',
+  'before-removal': 'before the game was removed',
   'before-card-format': 'before the memory card was formatted',
 }
 

@@ -48,6 +48,32 @@ impl Pattern {
     }
 }
 
+impl Pattern {
+    /// The slot a state file is for, as its emulator names it.
+    pub fn slot(&self, name: &str) -> String {
+        let id = match self {
+            Pattern::RetroArch { .. } => match name.rsplit_once(".state") {
+                Some((_, "")) => "0",
+                Some((_, ".auto")) => "auto",
+                Some((_, n)) => n,
+                None => "",
+            },
+            Pattern::Affix { prefix, suffix } => name
+                .strip_prefix(prefix.as_str())
+                .and_then(|n| n.strip_suffix(suffix.as_str()))
+                .and_then(|n| n.rsplit(['.', '_']).next())
+                .unwrap_or_default(),
+        };
+        match id.parse::<u32>() {
+            // PPSSPP counts from 0 in the file name and from 1 on screen.
+            Ok(n) if name.ends_with(".ppst") => format!("Slot {}", n + 1),
+            Ok(n) => format!("Slot {n}"),
+            Err(_) if id == "auto" || id == "resume" => "Automatic".into(),
+            Err(_) => name.to_string(),
+        }
+    }
+}
+
 /// Where a game's states are.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StateSet {
@@ -268,6 +294,167 @@ fn server_states(list: Vec<ServerState>, set: &StateSet) -> HashMap<String, Serv
     out
 }
 
+/// Where a version of a state is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Source {
+    /// In its slot on this device.
+    Device,
+    /// On RomM, by state ID.
+    Romm { id: i64 },
+    /// Replaced by Romulus, by backup folder name.
+    Backup { label: String },
+}
+
+/// A version of one of the game's states, for the picker.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Version {
+    pub source: Source,
+    pub file_name: String,
+    pub slot: String,
+    /// When it was made or uploaded, in unix seconds.
+    pub at: Option<i64>,
+    pub size_bytes: u64,
+    /// It is on this device and on RomM.
+    pub synced: bool,
+    /// Its picture on RomM (server path).
+    pub screenshot: Option<String>,
+}
+
+/// Every version of the game's states: on this device, on RomM (`server`; from the same
+/// emulator only) and in Romulus' backups. By slot, newest first, the device's own first.
+pub fn versions(
+    set: &StateSet,
+    records: &HashMap<String, StateRecord>,
+    server: Vec<ServerState>,
+    backups: &Path,
+    rom_id: i64,
+) -> std::io::Result<Vec<Version>> {
+    let mut out = Vec::new();
+    let mut add = |source, name: &str, path: &Path| {
+        out.push(Version {
+            source,
+            slot: set.pattern.slot(name),
+            file_name: name.to_string(),
+            at: local_time(path),
+            size_bytes: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+            synced: false,
+            screenshot: None,
+        });
+    };
+    let local = local_states(set)?;
+    for name in local.keys() {
+        add(Source::Device, name, &set.dir.join(name));
+    }
+    let dir = backups.join("states").join(rom_id.to_string());
+    for b in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let label = b.file_name().to_string_lossy().into_owned();
+        for f in std::fs::read_dir(b.path()).into_iter().flatten().flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            if set.pattern.matches(&name) {
+                let label = label.clone();
+                add(Source::Backup { label }, &name, &f.path());
+            }
+        }
+    }
+    for s in server {
+        let name = s.base_name();
+        if s.emulator.as_deref() != Some(set.emulator.as_str()) || !set.pattern.matches(&name) {
+            continue;
+        }
+        let screenshot = s.screenshot.as_ref().map(|p| p.download_path.clone());
+        // The one that is already in the slot is listed once, as the device's.
+        let same = records.get(&name).is_some_and(|r| {
+            r.server.as_deref() == Some(version(&s).as_str())
+                && r.local.as_ref() == local.get(&name)
+        });
+        if same
+            && let Some(v) = out
+                .iter_mut()
+                .find(|v| v.source == Source::Device && v.file_name == name)
+        {
+            v.synced = true;
+            v.screenshot = screenshot;
+            continue;
+        }
+        out.push(Version {
+            source: Source::Romm { id: s.id },
+            slot: set.pattern.slot(&name),
+            file_name: name,
+            at: server_time(&s.updated_at),
+            size_bytes: s.file_size_bytes,
+            synced: false,
+            screenshot,
+        });
+    }
+    out.sort_by(|a, b| {
+        a.file_name
+            .cmp(&b.file_name)
+            .then((a.source != Source::Device).cmp(&(b.source != Source::Device)))
+            .then(b.at.cmp(&a.at))
+    });
+    Ok(out)
+}
+
+/// Put a version of `name` into its slot; the state that is there is backed up first.
+/// The next sync uploads it, so it becomes the newest on RomM too.
+pub async fn put(
+    ctx: &Ctx<'_>,
+    rom_id: i64,
+    set: &StateSet,
+    name: &str,
+    source: &Source,
+) -> Result<()> {
+    let plain = |s: &str| !s.is_empty() && !s.starts_with('.') && !s.contains(['/', '\\']);
+    if !plain(name) || !set.pattern.matches(name) {
+        return Err(Error::Io(std::io::Error::other("not a state of this game")));
+    }
+    let bytes = match source {
+        Source::Device => return Ok(()),
+        Source::Romm { id } => ctx.client.download_state(*id).await?,
+        Source::Backup { label } if plain(label) => std::fs::read(
+            ctx.backups
+                .join("states")
+                .join(rom_id.to_string())
+                .join(label)
+                .join(name),
+        )?,
+        Source::Backup { .. } => {
+            return Err(Error::Io(std::io::Error::other("bad backup name")));
+        }
+    };
+    let path = set.dir.join(name);
+    replace(ctx, rom_id, set, name, &bytes, "before-switch")?;
+    tracing::info!("put another version of {} in its slot", path.display());
+    Ok(())
+}
+
+/// Write a state into its slot, after backing up what is there (and its thumbnail, which
+/// no longer fits).
+fn replace(
+    ctx: &Ctx<'_>,
+    rom_id: i64,
+    set: &StateSet,
+    name: &str,
+    bytes: &[u8],
+    reason: &str,
+) -> Result<()> {
+    let path = set.dir.join(name);
+    if path.is_file() {
+        backup_file(ctx, rom_id, reason, name, &std::fs::read(&path)?)?;
+    }
+    std::fs::create_dir_all(&set.dir)?;
+    let tmp = set.dir.join(format!("{name}.romulus-tmp"));
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, &path)?;
+    let shot = format!("{name}.png");
+    if let Ok(png) = std::fs::read(set.dir.join(&shot)) {
+        backup_file(ctx, rom_id, reason, &shot, &png)?;
+        std::fs::remove_file(set.dir.join(&shot))?;
+    }
+    Ok(())
+}
+
 fn version(s: &ServerState) -> String {
     format!("{}@{}", s.id, s.updated_at)
 }
@@ -360,7 +547,14 @@ pub async fn sync(
                 }
                 let up = ctx
                     .client
-                    .upload_state(rom_id, &set.emulator, name, bytes)
+                    .upload_state(
+                        rom_id,
+                        &set.emulator,
+                        name,
+                        bytes,
+                        // RetroArch's thumbnail.
+                        std::fs::read(set.dir.join(format!("{name}.png"))).ok(),
+                    )
                     .await?;
                 tracing::info!("uploaded state {name} for rom {rom_id}");
                 sum.uploaded += 1;
@@ -376,13 +570,7 @@ pub async fn sync(
                     Some(b) => b,
                     None => ctx.client.download_state(srv.id).await?,
                 };
-                if path.is_file() {
-                    backup_file(ctx, rom_id, "before-download", name, &std::fs::read(&path)?)?;
-                }
-                std::fs::create_dir_all(&set.dir)?;
-                let tmp = set.dir.join(format!("{name}.romulus-tmp"));
-                std::fs::write(&tmp, &bytes)?;
-                std::fs::rename(&tmp, &path)?;
+                replace(ctx, rom_id, set, name, &bytes, "before-download")?;
                 tracing::info!("restored state {name} for rom {rom_id} from RomM");
                 sum.downloaded += 1;
                 StateRecord {
@@ -434,6 +622,98 @@ mod tests {
         ];
         for (name, l, s, rec, want) in cases {
             assert_eq!(decide(l, s, rec.as_ref()), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn names_slots_as_the_emulator_does() {
+        let ra = Pattern::RetroArch { stem: "G".into() };
+        assert_eq!(ra.slot("G.state"), "Slot 0");
+        assert_eq!(ra.slot("G.state12"), "Slot 12");
+        assert_eq!(ra.slot("G.state.auto"), "Automatic");
+        let affix = |p: &str, s: &str| Pattern::Affix {
+            prefix: p.into(),
+            suffix: s.into(),
+        };
+        let ps2 = affix("SLUS-21008 (", ".p2s");
+        assert_eq!(ps2.slot("SLUS-21008 (1A2B3C4D).01.p2s"), "Slot 1");
+        assert_eq!(ps2.slot("SLUS-21008 (1A2B3C4D).resume.p2s"), "Automatic");
+        assert_eq!(affix("U1_", ".ppst").slot("U1_1.00_0.ppst"), "Slot 1");
+        assert_eq!(affix("S1_", ".sav").slot("S1_resume.sav"), "Automatic");
+        assert_eq!(affix("S1_", ".sav").slot("S1_3.sav"), "Slot 3");
+        assert_eq!(affix("GM8E01.s", "").slot("GM8E01.s02"), "Slot 2");
+    }
+
+    #[tokio::test]
+    async fn lists_versions_and_puts_one_back() {
+        let d = tempfile::tempdir().unwrap();
+        let set = StateSet {
+            dir: d.path().join("states"),
+            pattern: Pattern::RetroArch { stem: "G".into() },
+            emulator: "retroarch-mgba".into(),
+        };
+        std::fs::create_dir_all(&set.dir).unwrap();
+        std::fs::write(set.dir.join("G.state"), b"now").unwrap();
+        std::fs::write(set.dir.join("G.state.png"), b"png").unwrap();
+        let backups = d.path().join("backups");
+        let old = backups.join("states/7/1-before-download");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("G.state"), b"old").unwrap();
+        let srv = |id: i64, at: &str, emu: &str| ServerState {
+            id,
+            rom_id: 7,
+            file_name: "G [2026-01-15 23-09-20-955].state".into(),
+            emulator: Some(emu.into()),
+            file_size_bytes: 3,
+            updated_at: at.into(),
+            screenshot: None,
+        };
+        let server = vec![
+            srv(1, "2026-01-15T23:09:20", "retroarch-mgba"),
+            srv(2, "2026-02-15T23:09:20", "retroarch-mgba"),
+            srv(3, "2026-02-16T23:09:20", "emulatorjs"),
+        ];
+        let rec = StateRecord {
+            local: Some(hex::encode(Md5::digest(b"now"))),
+            server: Some(version(&server[1])),
+            synced_at: None,
+        };
+        let recs = HashMap::from([("G.state".to_string(), rec)]);
+        let v = versions(&set, &recs, server, &backups, 7).unwrap();
+        let backup = Source::Backup {
+            label: "1-before-download".into(),
+        };
+        let sources: Vec<_> = v.iter().map(|v| v.source.clone()).collect();
+        assert_eq!(
+            sources,
+            [Source::Device, backup.clone(), Source::Romm { id: 1 }]
+        );
+        assert!(v[0].synced);
+
+        let client = romm_api::Client::new("http://127.0.0.1:9".parse().unwrap(), "test").unwrap();
+        let ctx = Ctx {
+            client: &client,
+            device_id: None,
+            backups: &backups,
+        };
+        put(&ctx, 7, &set, "G.state", &backup).await.unwrap();
+        assert_eq!(std::fs::read(set.dir.join("G.state")).unwrap(), b"old");
+        assert!(!set.dir.join("G.state.png").exists());
+        // What was there (and its picture) is a backup now, and the sync will upload.
+        let v = versions(&set, &recs, vec![], &backups, 7).unwrap();
+        let Some(Source::Backup { label }) = v
+            .iter()
+            .map(|v| &v.source)
+            .find(|s| matches!(s, Source::Backup { label } if label.ends_with("before-switch")))
+        else {
+            panic!("no backup of the replaced state");
+        };
+        let kept = backups.join("states/7").join(label);
+        assert_eq!(std::fs::read(kept.join("G.state")).unwrap(), b"now");
+        assert_eq!(std::fs::read(kept.join("G.state.png")).unwrap(), b"png");
+        assert_eq!(changed_locally(&set, &recs).unwrap(), ["G.state"]);
+        for bad in ["../G.state", "H.state", ""] {
+            assert!(put(&ctx, 7, &set, bad, &backup).await.is_err());
         }
     }
 

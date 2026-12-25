@@ -18,6 +18,15 @@ pub struct ServerState {
     #[serde(default)]
     pub file_size_bytes: u64,
     pub updated_at: String,
+    /// The picture stored with the state, if there is one.
+    #[serde(default)]
+    pub screenshot: Option<StateShot>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StateShot {
+    /// Server-relative.
+    pub download_path: String,
 }
 
 impl ServerState {
@@ -65,6 +74,8 @@ impl Client {
         emulator: &str,
         file_name: &str,
         bytes: Vec<u8>,
+        // A PNG of the moment, shown with the state.
+        screenshot: Option<Vec<u8>>,
     ) -> Result<ServerState> {
         let q = [
             ("rom_id", rom_id.to_string()),
@@ -75,10 +86,19 @@ impl Client {
                 let part = Part::bytes(bytes.clone())
                     .file_name(file_name.to_string())
                     .mime_str("application/octet-stream")?;
+                let mut form = Form::new().part("stateFile", part);
+                if let Some(png) = &screenshot {
+                    form = form.part(
+                        "screenshotFile",
+                        Part::bytes(png.clone())
+                            .file_name(format!("{file_name}.png"))
+                            .mime_str("image/png")?,
+                    );
+                }
                 Ok(self
                     .request(Method::POST, "/api/states")?
                     .query(&q)
-                    .multipart(Form::new().part("stateFile", part)))
+                    .multipart(form))
             })
             .await?;
         resp.json().await.map_err(|e| Error::Decode(e.to_string()))

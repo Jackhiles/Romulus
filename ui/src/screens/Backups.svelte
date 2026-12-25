@@ -5,6 +5,7 @@
   import Confirm from '../components/Confirm.svelte'
   import Footer from '../components/Footer.svelte'
   import Header from '../components/Header.svelte'
+  import VirtualList from '../components/VirtualList.svelte'
   import { backups, type GameBackups } from '../lib/api'
   import { describeBackup } from '../lib/backups'
   import { onAction, type Action } from '../lib/input'
@@ -28,6 +29,18 @@
 
   const game = $derived(games?.[gi])
 
+  // With a mouse (or touch): a click picks a game, then a version.
+  function pickGame(i: number) {
+    if (i !== gi) vi = 0
+    gi = i
+    inVersions = false
+  }
+  function pickVersion(i: number) {
+    vi = i
+    inVersions = true
+    confirming = true
+  }
+
   async function restore() {
     confirming = false
     const g = game
@@ -35,7 +48,7 @@
     if (!g || !v) return
     try {
       await backups.restore(g.rom_id, v.label)
-      toast(`Restored. It will upload to RomM at the next sync.`)
+      toast(g.syncs ? 'Restored. It will upload to RomM at the next sync.' : 'Restored.')
       device.revision++
       await load()
     } catch (e) {
@@ -82,27 +95,33 @@
   )
 </script>
 
-<Header title="Save backups" subtitle="Saves Romulus replaced. Nothing here is ever deleted." />
+<Header title="Save backups" subtitle="Saves Romulus replaced, and Windows games' saves. Nothing here is ever deleted." />
 <main>
   {#if games && games.length === 0}
-    <p class="empty">No backups yet. Romulus makes one whenever it replaces a save.</p>
+    <p class="empty">No backups yet. Romulus makes one whenever it replaces a save, and after you play a Windows game.</p>
   {:else if games}
     <div class="list">
-      {#each games as g, i (g.rom_id)}
-        <div class="row" class:focused={i === gi && !inVersions} class:current={i === gi}>
-          <span>{g.title}</span><span class="n">{g.versions.length}</span>
-        </div>
-      {/each}
+      <VirtualList items={games} bind:index={() => gi, pickGame} rowHeight={50} onactivate={() => (inVersions = true)}>
+        {#snippet row(g: GameBackups, i: number, focused: boolean)}
+          <div class="row" class:focused={focused && !inVersions} class:current={i === gi}>
+            <span class="t">{g.title}</span><span class="n">{g.versions.length}</span>
+          </div>
+        {/snippet}
+      </VirtualList>
     </div>
     {#if game}
       <div class="versions">
-        {#each game.versions as v, i (v.label)}
-          {@const d = describeBackup(v.label)}
-          <div class="ver" class:focused={inVersions && i === vi}>
-            <div class="when">{d.when}</div>
-            <div class="why">{d.why}</div>
-          </div>
-        {/each}
+        {#key game.rom_id}
+          <VirtualList items={game.versions} bind:index={() => vi, pickVersion} rowHeight={70} onactivate={pickVersion}>
+            {#snippet row(v: { label: string }, _i: number, focused: boolean)}
+              {@const d = describeBackup(v.label)}
+              <div class="ver" class:focused={inVersions && focused}>
+                <div class="when">{d.when}</div>
+                <div class="why">{d.why}</div>
+              </div>
+            {/snippet}
+          </VirtualList>
+        {/key}
       </div>
     {/if}
   {/if}
@@ -135,9 +154,6 @@
   .list {
     width: 42%;
     max-width: 480px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
   }
   .row {
     display: flex;
@@ -156,6 +172,11 @@
     color: #fff;
     font-weight: 600;
   }
+  .t {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .n {
     color: inherit;
     opacity: 0.7;
@@ -164,9 +185,6 @@
   .versions {
     flex: 1;
     min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
   }
   .ver {
     padding: 10px 14px;

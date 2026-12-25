@@ -21,6 +21,7 @@
   import Search from './screens/Search.svelte'
   import AchievementsScreen from './screens/Achievements.svelte'
   import Backups from './screens/Backups.svelte'
+  import States from './screens/States.svelte'
   import Bios from './screens/Bios.svelte'
   import Downloads from './screens/Downloads.svelte'
   import Activity from './screens/Activity.svelte'
@@ -143,6 +144,8 @@
         <AchievementsScreen romId={top.romId} title={top.title} />
       {:else if top.name === 'backups'}
         <Backups />
+      {:else if top.name === 'states'}
+        <States romId={top.romId} title={top.title} />
       {:else if top.name === 'activity'}
         <Activity bind:entry={nav.stack[nav.stack.length - 1]} />
       {:else if top.name === 'downloads'}

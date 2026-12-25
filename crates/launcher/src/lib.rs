@@ -34,6 +34,7 @@ pub mod switch;
 pub mod systems;
 #[cfg(feature = "desktop")]
 pub mod vita;
+pub mod winsaves;
 
 #[cfg(feature = "desktop")]
 pub use env::host_command;

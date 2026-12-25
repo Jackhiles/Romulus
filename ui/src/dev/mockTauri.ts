@@ -201,7 +201,25 @@ const handlers: Record<string, (a: any) => unknown> = {
     ] },
   ],
   download_bios: () => ({ installed: 1, failed: [] }),
-  save_sync_status: () => ({ syncs: true, emulator: 'retroarch-swanstation', note: null, synced_at: new Date(Date.now() - 300000).toISOString(), pending: false, states: 'Save states sync too' }),
+  save_sync_status: () => ({ syncs: true, emulator: 'retroarch-swanstation', note: null, synced_at: new Date(Date.now() - 300000).toISOString(), pending: false, states: 'Save states sync too', has_states: true }),
+  save_states: () => ({
+    offline: false,
+    versions: Array.from({ length: 14 }, (_, i) => ({
+      source: i % 7 === 0 ? { kind: 'device' } : i % 7 === 3 ? { kind: 'backup', label: '2026-12-01_10-00-00-before-download' } : { kind: 'romm', id: i },
+      file_name: `Game.state${i < 7 ? '' : 1}`,
+      slot: `Slot ${i < 7 ? 0 : 1}`,
+      at: Math.floor(Date.now() / 1000) - i * 90000,
+      size_bytes: 400000 + i * 1000,
+      synced: i % 7 === 0,
+      screenshot: i % 2 ? null : (Object.keys(assets)[i] ?? null),
+    })),
+  }),
+  use_state: () => null,
+  save_backups: () => [
+    { rom_id: 1, title: 'A Windows game', syncs: false, versions: Array.from({ length: 30 }, (_, i) => ({ label: `2026-11-${String(30 - i).padStart(2, '0')}_10-00-00-after-playing` })) },
+    { rom_id: 2, title: 'Another game', syncs: true, versions: [{ label: '2026-11-27_05-20-33-before-download' }] },
+  ],
+  restore_backup: () => null,
   status: () => ({
     app_name: 'Romulus',
     version: 'dev',

@@ -26,6 +26,7 @@ export type Screen = Saved &
     | { name: 'bios' }
     | { name: 'downloads' }
     | { name: 'backups' }
+    | { name: 'states'; romId: number; title: string }
     | { name: 'achievements'; romId: number; title: string }
     | { name: 'activity'; tab?: ActivityTab }
   )

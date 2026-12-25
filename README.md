@@ -114,7 +114,7 @@ effects** (no screenshot backdrops or animations, for older hardware).
 | Library cache | `~/.local/share/romulus/library-*.db` |
 | Covers | `~/.cache/romulus/covers/` (pruned at 1 GB) |
 | Logs | `~/.local/state/romulus/logs/` |
-| Save backups | `~/.local/share/romulus/backups/<game id>/` (every save Romulus replaces; restore from Settings → Saves & BIOS → Save backups); replaced save states in `backups/states/<game id>/` |
+| Save backups | `~/.local/share/romulus/backups/<game id>/` (every save Romulus replaces, and Windows games' saves each time you play; restore from Settings → Saves & BIOS → Save backups); replaced save states in `backups/states/<game id>/` |
 | Your own game music | `~/.local/share/romulus/music/` (a file named like the game, e.g. `Katamari Damacy.mp3`) |
 | Windows games' Wine prefixes (their saves) | `~/.local/share/romulus/proton/<game id>/` (kept when a game is removed) |
 | Credentials | `~/.config/romulus/credentials.json` (readable only by you) |

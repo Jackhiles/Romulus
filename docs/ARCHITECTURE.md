@@ -213,7 +213,13 @@ Built in `crates/launcher` (see its module docs); still to be checked on a real 
   fixed 640x480 picture run inside `gamescope -w 640 -h 480 -f -- <the command above>`,
   which enlarges it to the display. Per game, as modern games want the display's own size.
   Installers aren't scaled; without gamescope the game starts unscaled.
-- No save sync: RomM's saves are per emulator, and a Wine prefix is not one.
+- Saves (`crates/launcher/src/winsaves.rs`): no sync, as RomM's saves are per emulator and a
+  Wine prefix is not one. Instead they are backed up before and after playing (when they
+  changed) and before the game is removed, to `backups/<game id>/<time>-<reason>/`. The
+  save is the Windows user's folders and `ProgramData` (without caches), files elsewhere on
+  `C:` and in the game's folder that changed since it was installed, and `user.reg`. Once a
+  file counted it always does (`<prefix>/romulus-saves.json`). Unchanged files are hard
+  links to the last backup. Restoring leaves files that the backup doesn't have alone.
 
 ## Sync (Phase 3)
 
