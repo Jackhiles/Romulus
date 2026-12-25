@@ -2,7 +2,7 @@
 //!
 //! Games are downloaded into a shared `ROMs` folder with ES-DE's system folder names
 //! (`ROMs/snes`, `ROMs/psx`, ...), the layout ES-DE for Android uses, so emulators and
-//! ES-DE find them. Playing hands the file to an emulator the user picks. Save sync,
+//! ES-DE find them. Playing hands the file to an emulator the user picks. Save states,
 //! game music and the Steam features are desktop only.
 //!
 //! The commands exist on every platform so the UI can ask; off Android they report
@@ -45,9 +45,14 @@ pub fn internal_storage() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/storage/emulated/0"))
 }
 
+/// Where emulators' shared folders can be: internal storage, then cards.
+pub fn shared_storage() -> Vec<PathBuf> {
+    storage_roots(&internal_storage(), Path::new("/storage"))
+}
+
 /// The folders games can go in: `ROMs` on each storage root.
 pub fn roms_candidates() -> Vec<PathBuf> {
-    storage_roots(&internal_storage(), Path::new("/storage"))
+    shared_storage()
         .into_iter()
         .map(|r| r.join(ROMS_FOLDER))
         .collect()
@@ -68,8 +73,12 @@ pub fn roms_dir(state: &AppState) -> PathBuf {
 pub fn adjust_config(c: &mut crate::config::Config) {
     // No native controller reading: the web view's Gamepad API is the input.
     c.web_gamepad = true;
-    // Save sync knows RetroDECK's emulators and folders, not Android's.
-    c.save_sync = false;
+    // Off in every config from before Android could sync saves, not by choice.
+    if !c.android_save_sync {
+        c.android_save_sync = true;
+        c.save_sync = true;
+    }
+    // Save states only load in the emulator version that made them; not on Android yet.
     c.state_sync = false;
     c.music = false;
 }
@@ -155,22 +164,29 @@ fn storage_granted(_app: &AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Open a downloaded game in an emulator.
-#[cfg(target_os = "android")]
+/// Open a downloaded game in an emulator (Android only).
 pub fn open_game(app: &AppHandle, launch: &Path) -> Result<(), String> {
-    let mime = match launch
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-        .as_deref()
+    #[cfg(target_os = "android")]
     {
-        // Disc playlists and cue sheets are text; emulators register for them by
-        // extension, so a generic type lets the chooser list them.
-        Some("m3u" | "cue" | "gdi") => Some("application/octet-stream"),
-        _ => None,
-    };
-    tauri_plugin_android_host::open_file(app, &launch.to_string_lossy(), mime)
-        .map_err(|e| e.to_string())
+        let mime = match launch
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            // Disc playlists and cue sheets are text; emulators register for them by
+            // extension, so a generic type lets the chooser list them.
+            Some("m3u" | "cue" | "gdi") => Some("application/octet-stream"),
+            _ => None,
+        };
+        tauri_plugin_android_host::open_file(app, &launch.to_string_lossy(), mime)
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, launch);
+        Err("only used on Android".into())
+    }
 }
 
 /// Hand a downloaded APK to Android's installer.

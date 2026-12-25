@@ -290,7 +290,12 @@ generated on every build and not committed; what Romulus adds to Android is in
   ROMs folder starts empty. `config.retrodeck_roms` holds a non-default ROMs folder (an
   SD card).
 - **Playing**: an `ACTION_VIEW` chooser with a `FileProvider` content URI. Romulus can't
-  tell when the emulator exits, so there is no save sync or play time on Android.
+  tell when the emulator exits, so there is no play time on Android.
+- **Saves** (`crates/sync/src/android.rs`): RetroArch and PPSSPP only, as Android lets no
+  app read another's `Android/data` folder. Synced on Play and when Romulus is shown again
+  (`sync_saves`). RetroArch's settings can't be read, so its folder layout is read off
+  `RetroArch/saves`; nothing is written until RetroArch has saved a game of that system.
+  Save states don't sync on Android.
 - **Updates**: the updater crate downloads `Romulus-android.apk` (checked against its
   `.sha256`) into the cache folder and the plugin hands it to the package installer
   (`REQUEST_INSTALL_PACKAGES`). Android only installs it over the old version when both

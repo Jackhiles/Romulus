@@ -30,6 +30,8 @@ pub struct Config {
     pub menu_sounds_volume: u8,
     /// Sync saves with RomM before and after playing.
     pub save_sync: bool,
+    /// Android: save sync was switched on once, when it became available there.
+    pub android_save_sync: bool,
     /// Also sync save states (only with states from the same emulator).
     pub state_sync: bool,
     /// Use WebKitGTK's DMA-BUF renderer (default; much faster, but a blank window on
@@ -80,6 +82,7 @@ impl Default for Config {
             cover_cache_mb: 4096,
             fast_renderer: true,
             save_sync: true,
+            android_save_sync: false,
             state_sync: true,
             music: true,
             music_volume: 40,

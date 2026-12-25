@@ -3,7 +3,7 @@
   import { onMount } from 'svelte'
   import Playing from './components/Playing.svelte'
   import Toasts from './components/Toasts.svelte'
-  import { api } from './lib/api'
+  import { api, syncSaves } from './lib/api'
   import { onAction, setWebGamepad } from './lib/input'
   import Shell from './components/desktop/Shell.svelte'
   import { applyLook, look, setPlace } from './lib/look.svelte'
@@ -17,6 +17,7 @@
   import Manual from './screens/Manual.svelte'
   import Storage from './screens/Storage.svelte'
   import Games from './screens/Games.svelte'
+  import { ANDROID } from './lib/app'
   import Platforms from './screens/Platforms.svelte'
   import Search from './screens/Search.svelte'
   import AchievementsScreen from './screens/Achievements.svelte'
@@ -53,6 +54,12 @@
     loadInstalled()
     refresh()
   }
+
+  // Android doesn't say when an emulator is done: coming back to Romulus is the sign.
+  if (ANDROID)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && current()?.name !== 'setup') syncSaves().catch(() => {})
+    })
 
   onMount(async () => {
     initLibrary(toSetup)

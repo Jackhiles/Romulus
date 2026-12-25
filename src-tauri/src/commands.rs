@@ -793,10 +793,10 @@ pub fn update_settings(
         if let Some(v) = patch.menu_sounds_volume {
             cfg.menu_sounds_volume = v.min(100);
         }
-        // Save sync and music are desktop only (see mobile::adjust_config).
+        // Save states and music are desktop only (see mobile::adjust_config).
         let desktop = !cfg!(target_os = "android");
         if let Some(v) = patch.save_sync {
-            cfg.save_sync = v && desktop;
+            cfg.save_sync = v;
         }
         if let Some(v) = patch.state_sync {
             cfg.state_sync = v && desktop;

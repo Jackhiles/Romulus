@@ -419,6 +419,9 @@ export interface StateVersion {
   screenshot: string | null
 }
 
+/** Upload saves that changed while an emulator had the screen (Android). */
+export const syncSaves = () => invoke<void>('sync_saves')
+
 export const saveStates = {
   list: (romId: number) => invoke<{ versions: StateVersion[]; offline: boolean }>('save_states', { romId }),
   use: (romId: number, v: StateVersion) => invoke<void>('use_state', { romId, fileName: v.file_name, source: v.source }),

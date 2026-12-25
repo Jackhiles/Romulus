@@ -978,6 +978,25 @@ fn save_location(
     cache: &Mutex<Cache>,
     inst: &Installed,
 ) -> Result<sync::layout::Located, String> {
+    if cfg!(target_os = "android") {
+        let json = lock(cache)
+            .rom(inst.rom_id)
+            .ok()
+            .flatten()
+            .map(|(_, j)| j)
+            .unwrap_or_default();
+        return sync::android::locate(
+            &crate::mobile::shared_storage(),
+            &inst
+                .system_dir
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy(),
+            &inst.launch,
+            json["save_target"].as_str(),
+            json["save_target_layout"].as_str(),
+        );
+    }
     let (emu, dirs, json) = game_env(state, cache, inst)?;
     // RomM has no save target for Vita games; Vita3K names saves by the title ID.
     let local_target = match emu {
@@ -1112,7 +1131,6 @@ fn save_note(outcome: &sync::Result<sync::Outcome>) -> Option<String> {
 /// Controller input to Romulus is paused while it runs. Events: `game`
 /// {stage: started | ended | failed}.
 #[tauri::command]
-#[cfg_attr(target_os = "android", allow(unreachable_code, unused_variables))]
 pub async fn play_rom(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1124,32 +1142,15 @@ pub async fn play_rom(
     if !inst.launch.is_file() {
         return Err("the game's files are missing; download it again".into());
     }
-    // Android: the emulator the player picks runs the game; Romulus can't tell when it
-    // ends, so there is no save sync or play time.
-    #[cfg(target_os = "android")]
-    {
-        crate::mobile::open_game(&app, &inst.launch)?;
-        if let Err(e) = lock(&cache).mark_played_now(rom_id) {
-            tracing::warn!("could not record last played: {e}");
-        }
-        tauri::async_runtime::spawn(async move {
-            if let Err(e) = client.mark_played(rom_id).await {
-                tracing::warn!("could not update last played: {e}");
-            }
-        });
-        return Ok(PlayStart::Started {
-            save: None,
-            warning: None,
-            states: 0,
-        });
-    }
+    let android = cfg!(target_os = "android");
     // Switch: RetroDECK has no Switch emulator of its own; say so before it fails. Eden
     // is started directly (RetroDECK 0.10.10b can't find it), so it needs its keys first.
     let mut eden_launcher = None;
-    if inst
-        .system_dir
-        .file_name()
-        .is_some_and(|n| n == launcher::switch::SYSTEM)
+    if !android
+        && inst
+            .system_dir
+            .file_name()
+            .is_some_and(|n| n == launcher::switch::SYSTEM)
         && let Ok((emu, _, _)) = game_env(&state, &cache, &inst)
     {
         if let Some(why) = launcher::switch::launch_problem(&emu.label(), |n| {
@@ -1179,7 +1180,7 @@ pub async fn play_rom(
             }
         }
     }
-    let (proton, disc_install) = if launcher::proton::is_install(&inst.system_dir) {
+    let (proton, disc_install) = if !android && launcher::proton::is_install(&inst.system_dir) {
         windows_run(&state, &cache, &inst)?
     } else {
         (None, None)
@@ -1267,6 +1268,25 @@ pub async fn play_rom(
     }
 
     let warning = located.as_ref().and_then(|l| l.warning.clone());
+    // Android: the emulator the player picks runs the game, and Romulus can't tell when it
+    // ends: its save syncs when the player comes back (see `sync_saves`), without play time.
+    if android {
+        state.playing.store(false, Ordering::SeqCst);
+        crate::mobile::open_game(&app, &inst.launch)?;
+        if let Err(e) = lock(&cache).mark_played_now(rom_id) {
+            tracing::warn!("could not record last played: {e}");
+        }
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = client.mark_played(rom_id).await {
+                tracing::warn!("could not update last played: {e}");
+            }
+        });
+        return Ok(PlayStart::Started {
+            save: note,
+            warning,
+            states: 0,
+        });
+    }
     crate::music::stop(&state);
     // Installing isn't playing: no "last played", and RomM isn't told.
     if disc_install.is_none()
@@ -1494,11 +1514,7 @@ pub async fn save_sync_status(
         return Ok(Some(SaveSyncStatus {
             syncs: false,
             emulator: None,
-            note: Some(if cfg!(target_os = "android") {
-                "Saves stay in the emulator on Android (no save sync yet)".into()
-            } else {
-                "Save sync is off (Settings)".into()
-            }),
+            note: Some("Save sync is off (Settings)".into()),
             synced_at: None,
             pending: false,
             states: None,
@@ -1590,10 +1606,20 @@ pub async fn use_state(
     r.map_err(err)
 }
 
+/// The player came back to Romulus: upload what changed meanwhile. Android's stand-in for
+/// syncing when a game ends.
+#[tauri::command]
+pub fn sync_saves(app: AppHandle) {
+    tauri::async_runtime::spawn(async move { sync_changed_saves(&app).await });
+}
+
 /// Upload saves that changed on the Deck since their last sync: ones whose upload
 /// failed (RomM was down) and ones played outside Romulus (e.g. from ES-DE). Only games
 /// whose save actually changed are contacted. Emits `save-sync` {uploaded, conflicts}.
 pub async fn sync_changed_saves(app: &AppHandle) {
+    // One at a time, so that two can't upload the same save.
+    static SYNCING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = SYNCING.lock().await;
     let state = app.state::<AppState>();
     if !lock(&state.config).save_sync || state.playing.load(Ordering::SeqCst) {
         return;

@@ -271,6 +271,46 @@ pub(crate) fn ini_value(text: &str, section: &str, key: &str) -> Option<String> 
     None
 }
 
+/// A PSP game's save folders in PPSSPP's `SAVEDATA`.
+pub(crate) fn ppsspp_save(
+    savedata: PathBuf,
+    save_target: Option<&str>,
+    layout: Option<&str>,
+) -> Result<Located, String> {
+    match (save_target, layout) {
+        (Some(t), Some("folder-prefix")) if !t.is_empty() => Ok(zipped(
+            SaveSpec::CardFolders {
+                card_dir: savedata,
+                prefix: t.to_string(),
+            },
+            &Emulator::Ppsspp,
+        )),
+        _ => Err("RomM doesn't know this game's PSP ID".into()),
+    }
+}
+
+/// The battery save `<stem>.srm` that RetroArch's `core` keeps in `dir`.
+pub(crate) fn retroarch_save(dir: &Path, stem: &str, core: &str, emulator: String) -> Located {
+    // DeSmuME keeps its own `.dsv` (the save plus a 122-byte footer).
+    let (ext, exts): (&str, &'static [&'static str]) = if core.starts_with("desmume") {
+        ("dsv", &["dsv"])
+    } else if PSX_CARD_CORES.contains(&core) {
+        ("srm", PSX_CARD)
+    } else {
+        ("srm", &["srm"])
+    };
+    Located {
+        spec: SaveSpec::File {
+            path: dir.join(format!("{stem}.{ext}")),
+        },
+        emulator,
+        upload_name: format!("{stem}.{ext}"),
+        exts,
+        warning: None,
+        pcsx2_card: false,
+    }
+}
+
 /// Where `emu` keeps the save of the game started from `launch`. `save_target` and
 /// `layout` are RomM's (`BASLUS-21008`, `folder-prefix`). Err says why it isn't
 /// supported.
@@ -289,24 +329,11 @@ pub fn locate(
         Emulator::RetroArch { core } if NON_SRM_CORES.contains(&core.as_str()) => Err(format!(
             "save sync for RetroArch's {core} core isn't supported yet"
         )),
-        Emulator::Ppsspp => {
-            let dir = dirs.ppsspp_memstick.join("PSP/SAVEDATA");
-            let prefix = match (save_target, layout) {
-                (Some(t), Some("folder-prefix")) if !t.is_empty() => t.to_string(),
-                _ => return Err("RomM doesn't know this game's PSP ID".into()),
-            };
-            Ok(Located {
-                spec: SaveSpec::CardFolders {
-                    card_dir: dir,
-                    prefix,
-                },
-                emulator: emu.romm_name(),
-                upload_name: "autosave.zip".into(),
-                exts: &["zip"],
-                warning: None,
-                pcsx2_card: false,
-            })
-        }
+        Emulator::Ppsspp => ppsspp_save(
+            dirs.ppsspp_memstick.join("PSP/SAVEDATA"),
+            save_target,
+            layout,
+        ),
         Emulator::DuckStation => {
             let ini =
                 std::fs::read_to_string(dirs.duckstation.join("settings.ini")).unwrap_or_default();
@@ -355,24 +382,7 @@ pub fn locate(
                 .ok_or("game has no file name")?
                 .to_string_lossy()
                 .into_owned();
-            // DeSmuME keeps its own `.dsv` (the save plus a 122-byte footer).
-            let (ext, exts): (&str, &'static [&'static str]) = if core.starts_with("desmume") {
-                ("dsv", &["dsv"])
-            } else if PSX_CARD_CORES.contains(&core.as_str()) {
-                ("srm", PSX_CARD)
-            } else {
-                ("srm", &["srm"])
-            };
-            Ok(Located {
-                spec: SaveSpec::File {
-                    path: dir.join(format!("{stem}.{ext}")),
-                },
-                emulator: emu.romm_name(),
-                upload_name: format!("{stem}.{ext}"),
-                exts,
-                warning: None,
-                pcsx2_card: false,
-            })
+            Ok(retroarch_save(&dir, &stem, core, emu.romm_name()))
         }
         Emulator::Pcsx2 => {
             let ini = std::fs::read_to_string(&dirs.pcsx2_ini).unwrap_or_default();

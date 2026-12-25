@@ -74,8 +74,13 @@ The AppImage and the Flatpak both work; RetroDECK must be installed as a Flatpak
    so ES-DE and emulators find them). Settings → Library & account → **ROMs folder** switches to an SD card.
 3. **Play** opens the game in the emulator you pick (Android's "open with").
 
-Not on Android (yet): save and state sync (they know RetroDECK's emulators, not
-Android's), BIOS downloads, game music, and play time tracking. The app is landscape and
+Saves sync with RomM for **RetroArch** (its default `RetroArch/saves` folder) and **PPSSPP**
+(with its memory stick in a folder named `PSP` at the top of the storage): when you press
+Play, and when you come back to Romulus. Close the game in the emulator first, so that it
+writes its save. A system starts syncing once RetroArch has saved one of its games on the
+device. Other emulators keep saves where Android lets no other app read them.
+
+Not on Android (yet): save state sync, BIOS downloads, game music, and play time tracking. The app is landscape and
 controller-first; the Android back gesture works like B. Updates install from Settings
 through Android's installer. Versions up to 0.10.8 can't be updated ("App not installed"):
 uninstall Romulus once and install the new APK. Downloaded games stay; sign in again.

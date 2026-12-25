@@ -180,6 +180,7 @@ pub fn run() {
             games::save_backups,
             games::restore_backup,
             games::save_states,
+            games::sync_saves,
             games::use_state,
             games::save_sync_status,
             commands::quit,

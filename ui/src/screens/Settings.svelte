@@ -274,9 +274,12 @@
       { kind: 'link', label: TITLES.appearance, note: 'Theme, colour, size, clock and effects', run: sub('appearance') },
       { kind: 'link', label: TITLES.sound, note: desktop ? 'Menu sounds and game music' : 'Menu sounds', run: sub('sound') },
     ]
-    if (desktop) {
-      rows.push({ kind: 'link', label: TITLES.saves, note: 'Save sync, backups, BIOS files, Switch and Windows games', run: sub('saves') })
-    }
+    rows.push({
+      kind: 'link',
+      label: desktop ? TITLES.saves : 'Saves',
+      note: desktop ? 'Save sync, backups, BIOS files, Switch and Windows games' : 'Save sync and backups',
+      run: sub('saves'),
+    })
     rows.push(
       { kind: 'link', label: TITLES.system, note: 'Updates, controller, Steam and troubleshooting', run: sub('system') },
       {
@@ -449,12 +452,12 @@
 
   function savesRows(s: Settings): Row[] {
     return [
-      { kind: 'toggle', label: 'Save sync', note: 'Before and after playing', on: s.save_sync, set: (on) => patch({ save_sync: on }) },
-      { kind: 'toggle', label: 'Save state sync', note: 'Same emulator only', on: s.state_sync, set: (on) => patch({ state_sync: on }) },
+      { kind: 'toggle', label: 'Save sync', note: desktop ? 'Before and after playing' : 'RetroArch and PPSSPP: when you press Play, and when you come back', on: s.save_sync, set: (on) => patch({ save_sync: on }) },
       { kind: 'link', label: 'Save backups', note: 'Replaced saves and Windows games’ saves; restore one', run: () => push({ name: 'backups' }) },
-      { kind: 'link', label: 'BIOS files', note: 'Get BIOS files from RomM', run: () => push({ name: 'bios' }) },
       ...(desktop
         ? [
+            { kind: 'toggle', label: 'Save state sync', note: 'Same emulator only', on: s.state_sync, set: (on) => patch({ state_sync: on }) } satisfies Row,
+            { kind: 'link', label: 'BIOS files', note: 'Get BIOS files from RomM', run: () => push({ name: 'bios' }) } satisfies Row,
             { kind: 'link', label: TITLES.switch, note: 'Install Eden into RetroDECK', run: sub('switch') } satisfies Row,
             protonRow(),
           ]

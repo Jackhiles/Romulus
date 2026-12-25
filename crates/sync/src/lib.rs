@@ -9,10 +9,12 @@
 //! - [`eden`]: where Eden keeps a Switch game's save.
 //! - [`disc`]: GameCube and Wii disc IDs, for Dolphin's save names.
 //! - [`states`]: save state files, synced one by one.
+//! - [`android`]: where Android's emulators keep a game's save.
 //! - [`cheevos`]: whether the emulators are signed in to RetroAchievements.
 //!
 //! Saves on the device are never overwritten or removed without a backup first.
 
+pub mod android;
 pub mod cheevos;
 pub mod disc;
 pub mod duckstation;
