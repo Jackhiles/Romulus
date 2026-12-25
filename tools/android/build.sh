@@ -8,12 +8,18 @@
 # Signing: set ANDROID_KEYSTORE (base64 of a .jks), ANDROID_KEYSTORE_PASS and
 # ANDROID_KEY_ALIAS to sign with the release key. Android only installs an update over an
 # existing install when both are signed with the same key, so releases must always use
-# it. Without them a throwaway key is made (fine for testing, not for releases).
+# it. Without them a throwaway key is made (fine for testing, not for releases), or, with
+# RELEASE=1, the build fails. tools/android/make-key.sh makes the key and sets the secrets.
 #
 # src-tauri/gen/android is generated here every time (`tauri android init`); everything
 # Romulus adds to the Android app lives in src-tauri/plugins/android-host.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+
+if [ -n "${RELEASE:-}" ] && [ -z "${ANDROID_KEYSTORE:-}" ]; then
+  echo "::error::No ANDROID_KEYSTORE secret, so this APK could not update an installed Romulus. Run tools/android/make-key.sh once."
+  exit 1
+fi
 
 # Gradle builds the Rust library by running `node tauri android android-studio-script`
 # in src-tauri (what `android init` records), so a `tauri` script there loads the CLI

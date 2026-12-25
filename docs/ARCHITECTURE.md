@@ -277,8 +277,9 @@ generated on every build and not committed; what Romulus adds to Android is in
   `.sha256`) into the cache folder and the plugin hands it to the package installer
   (`REQUEST_INSTALL_PACKAGES`). Android only installs it over the old version when both
   are signed with the same key: the `ANDROID_KEYSTORE` (base64 .jks),
-  `ANDROID_KEYSTORE_PASS` and `ANDROID_KEY_ALIAS` repository secrets. Without them CI
-  signs with a throwaway key.
+  `ANDROID_KEYSTORE_PASS` and `ANDROID_KEY_ALIAS` repository secrets, made
+  once with `tools/android/make-key.sh`. Without them CI signs with a throwaway key and
+  the release workflow's APK job fails.
 - **Input**: the web view's Gamepad API (no gilrs on Android) and the keyboard; the
   plugin turns Android's back into the UI's B. The plugin keeps the activity landscape
   and hides the system bars.

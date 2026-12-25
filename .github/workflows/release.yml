@@ -103,6 +103,8 @@ jobs:
         working-directory: ui
       - name: Build APK
         env:
+          # Never publish an APK signed with a throwaway key: it can't be updated.
+          RELEASE: 1
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}

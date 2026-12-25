@@ -72,7 +72,8 @@ The AppImage and the Flatpak both work; RetroDECK must be installed as a Flatpak
 Not on Android (yet): save and state sync (they know RetroDECK's emulators, not
 Android's), BIOS downloads, game music, and play time tracking. The app is landscape and
 controller-first; the Android back gesture works like B. Updates install from Settings
-through Android's installer.
+through Android's installer. Versions up to 0.10.8 can't be updated ("App not installed"):
+uninstall Romulus once and install the new APK. Downloaded games stay; sign in again.
 
 ## Controls
 
