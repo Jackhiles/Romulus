@@ -105,7 +105,28 @@ CREATE TABLE play_log (
     PRIMARY KEY (rom_id, started)
 );
 "#,
+    r#"
+-- The home and systems screens read these on every visit. Without the indexes each one
+-- parses the JSON of every game (0.4 s each for 8,600 games on a Deck). A query uses one
+-- only if it has the same expression, character for character.
+CREATE INDEX roms_now_playing ON roms (sort_key, id) WHERE json_extract(json, '$.rom_user.now_playing') = 1;
+CREATE INDEX roms_backlogged ON roms (sort_key, id) WHERE json_extract(json, '$.rom_user.backlogged') = 1;
+CREATE INDEX roms_last_played ON roms (id) WHERE json_extract(json, '$.rom_user.last_played') IS NOT NULL;
+CREATE INDEX roms_covers ON roms (platform_id, updated_at DESC, id DESC, cover_small) WHERE cover_small IS NOT NULL;
+CREATE INDEX roms_groups ON roms (platform_id, id, fs_name, json_extract(json, '$.sibling_roms'), json_extract(json, '$.rom_user.is_main_sibling'));
+"#,
 ];
+
+/// What [`crate::group`] needs of a platform's games.
+const GROUPS_SQL: &str = "SELECT id, fs_name, json_extract(json, '$.sibling_roms'), json_extract(json, '$.rom_user.is_main_sibling')
+     FROM roms WHERE platform_id = ?1";
+
+/// The first few covers of every platform, most recently updated games first.
+const COVERS_SQL: &str = "SELECT platform_id, cover_small FROM (
+       SELECT platform_id, cover_small,
+              ROW_NUMBER() OVER (PARTITION BY platform_id ORDER BY updated_at DESC, id DESC) AS rn
+       FROM roms WHERE cover_small IS NOT NULL)
+     WHERE rn <= ?1";
 
 /// A RomM collection as cached.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -539,10 +560,7 @@ impl Cache {
     }
 
     fn compute_groups(&self, platform_id: i64) -> Result<Vec<crate::group::Group>> {
-        let mut st = self.conn.prepare_cached(
-            "SELECT id, fs_name, json_extract(json, '$.sibling_roms'), json_extract(json, '$.rom_user.is_main_sibling')
-             FROM roms WHERE platform_id = ?1",
-        )?;
+        let mut st = self.conn.prepare_cached(GROUPS_SQL)?;
         let members = st
             .query_map([platform_id], |r| {
                 let sib: Option<String> = r.get(2)?;
@@ -678,13 +696,7 @@ impl Cache {
 
     /// Up to `n` small cover paths per platform (most recently updated games first).
     pub fn platform_covers(&self, n: usize) -> Result<HashMap<i64, Vec<String>>> {
-        let mut st = self.conn.prepare_cached(
-            "SELECT platform_id, cover_small FROM (
-               SELECT platform_id, cover_small,
-                      ROW_NUMBER() OVER (PARTITION BY platform_id ORDER BY updated_at DESC, id DESC) AS rn
-               FROM roms WHERE cover_small IS NOT NULL)
-             WHERE rn <= ?1",
-        )?;
+        let mut st = self.conn.prepare_cached(COVERS_SQL)?;
         let mut out: HashMap<i64, Vec<String>> = HashMap::new();
         let rows = st.query_map([n as i64], |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
@@ -952,7 +964,8 @@ impl Cache {
         let sql = format!(
             "{ROM_SELECT}
              LEFT JOIN played ON played.rom_id = roms.id
-             WHERE played.last_played IS NOT NULL OR json_extract(roms.json, '$.rom_user.last_played') IS NOT NULL
+             WHERE roms.id IN (SELECT rom_id FROM played
+                UNION SELECT id FROM roms WHERE json_extract(json, '$.rom_user.last_played') IS NOT NULL)
              ORDER BY MAX(COALESCE(played.last_played, 0),
                           COALESCE(unixepoch(json_extract(roms.json, '$.rom_user.last_played')), 0)) DESC
              LIMIT ?1"
@@ -1277,6 +1290,72 @@ pub(crate) mod tests {
             json!({"id": id, "slug": name, "fs_slug": name, "name": name, "rom_count": 0}),
         )
         .unwrap()
+    }
+
+    /// Timing of what the home and systems screens read, with a library like a real one
+    /// (8,600 games of about 20 kB each):
+    /// `cargo test -p library-cache --release -- --ignored home_timing --nocapture`.
+    #[test]
+    #[ignore]
+    fn home_timing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = Cache::open(&dir.path().join("library.db")).unwrap();
+        let systems: Vec<Platform> = (1..=30).map(|i| platform(i, &format!("s{i}"))).collect();
+        c.upsert_platforms(&systems).unwrap();
+        // Many small values, like RomM's metadata.
+        let filler: Vec<_> = (0..260)
+            .map(|i| json!({"id": i, "name": format!("Value number {i}"), "url": "/assets/some/path/file.png"}))
+            .collect();
+        let roms: Vec<Rom> = (1..=8600)
+            .map(|i| {
+                let mut r = rom(
+                    i,
+                    if i <= 2800 { 1 } else { 2 + i % 29 },
+                    &format!("Game {i}"),
+                );
+                r.path_cover_small = Some(format!("/covers/{i}.webp"));
+                r.extra.insert("filler".into(), json!(filler));
+                r.extra.insert("sibling_roms".into(), json!([]));
+                r.extra.insert(
+                    "rom_user".into(),
+                    json!({"now_playing": i % 2000 == 0, "backlogged": i % 1000 == 0,
+                           "last_played": (i % 400 == 0).then_some("2026-11-20T10:00:00+00:00")}),
+                );
+                r
+            })
+            .collect();
+        let t = std::time::Instant::now();
+        c.upsert_roms(&roms).unwrap();
+        eprintln!("upsert: {:?}", t.elapsed());
+        let time = |name: &str, f: &dyn Fn() -> usize| {
+            let t = std::time::Instant::now();
+            let n = f();
+            eprintln!("{name}: {n} rows in {:?}", t.elapsed());
+        };
+        time("platforms", &|| c.platforms().unwrap().len());
+        time("platform_covers", &|| c.platform_covers(4).unwrap().len());
+        time("recently_played", &|| c.recently_played(60).unwrap().len());
+        time("playing", &|| c.user_list(UserList::Playing).unwrap().len());
+        time("backlog", &|| c.user_list(UserList::Backlog).unwrap().len());
+        time("roms, first time", &|| {
+            c.roms(1, SortOrder::Title).unwrap().len()
+        });
+        time("roms, again", &|| {
+            c.roms(1, SortOrder::Title).unwrap().len()
+        });
+        // The upgrade of a library from before the indexes.
+        c.conn
+            .execute_batch("DROP INDEX roms_now_playing; DROP INDEX roms_backlogged; DROP INDEX roms_last_played; DROP INDEX roms_covers; DROP INDEX roms_groups;")
+            .unwrap();
+        c.conn
+            .pragma_update(None, "user_version", MIGRATIONS.len() - 1)
+            .unwrap();
+        drop(c);
+        let t = std::time::Instant::now();
+        let c = Cache::open(&dir.path().join("library.db")).unwrap();
+        eprintln!("upgrade: {:?}", t.elapsed());
+        assert_eq!(c.rom_count().unwrap(), 8600);
+        assert_eq!(c.user_list(UserList::Backlog).unwrap().len(), 8);
     }
 
     /// Timing for big libraries: `cargo test -p library-cache --release -- --ignored big_platform --nocapture`.
@@ -1744,6 +1823,40 @@ pub(crate) mod tests {
         let r = c.state_records(7).unwrap();
         assert_eq!((r.len(), r["Game.state"].as_str()), (2, "c"));
         assert!(c.state_records(8).unwrap().is_empty());
+    }
+
+    /// Every query of the home and systems screens must stay on its index.
+    #[test]
+    fn home_queries_do_not_scan_every_game() {
+        let c = Cache::open_in_memory().unwrap();
+        for (sql, index) in [
+            (
+                "SELECT id FROM roms WHERE json_extract(roms.json, '$.rom_user.now_playing') = 1 ORDER BY roms.sort_key, roms.id",
+                "roms_now_playing",
+            ),
+            (
+                "SELECT id FROM roms WHERE json_extract(roms.json, '$.rom_user.backlogged') = 1 ORDER BY roms.sort_key, roms.id",
+                "roms_backlogged",
+            ),
+            (
+                "SELECT id FROM roms WHERE json_extract(json, '$.rom_user.last_played') IS NOT NULL",
+                "roms_last_played",
+            ),
+            (GROUPS_SQL, "COVERING INDEX roms_groups"),
+            (COVERS_SQL, "COVERING INDEX roms_covers"),
+        ] {
+            let mut st = c
+                .conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap();
+            let args = vec![1i64; st.parameter_count()];
+            let plan: Vec<String> = st
+                .query_map(rusqlite::params_from_iter(args), |r| r.get(3))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            assert!(plan.iter().any(|l| l.contains(index)), "{sql}: {plan:?}");
+        }
     }
 
     #[test]
