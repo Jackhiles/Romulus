@@ -657,6 +657,9 @@ struct PrefixState {
     /// A disc game: the program the installer put there.
     #[serde(skip_serializing_if = "Option::is_none")]
     exe: Option<PathBuf>,
+    /// When that was: files changed later can be saves (see [`crate::winsaves`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    installed: Option<std::time::SystemTime>,
     /// The screen size to give the game (see [`scaled`]); the display's own when unset.
     #[serde(skip_serializing_if = "Option::is_none")]
     screen: Option<String>,
@@ -709,9 +712,15 @@ pub fn installed_exe(prefix: &Path) -> Option<PathBuf> {
     (!tool && exe.is_file()).then_some(exe)
 }
 
+/// When a disc game's installer ended.
+pub fn installed_time(prefix: &Path) -> Option<std::time::SystemTime> {
+    read_state(prefix).installed
+}
+
 pub fn remember_exe(prefix: &Path, exe: &Path) -> Result<()> {
     let mut s = read_state(prefix);
     s.exe = Some(exe.to_path_buf());
+    s.installed = Some(std::time::SystemTime::now());
     write_state(prefix, &s)
 }
 

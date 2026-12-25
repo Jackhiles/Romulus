@@ -95,7 +95,7 @@
   )
 </script>
 
-<Header title="Save backups" subtitle="Saves Romulus replaced, and Windows games' saves. Nothing here is ever deleted." />
+<Header title="Save backups" subtitle="Nothing here is ever deleted" />
 <main>
   {#if games && games.length === 0}
     <p class="empty">No backups yet. Romulus makes one whenever it replaces a save, and after you play a Windows game.</p>

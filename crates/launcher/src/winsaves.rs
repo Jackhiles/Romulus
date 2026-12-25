@@ -101,6 +101,7 @@ fn junk_dir(name: &str) -> bool {
                 "crashes",
                 "crashdumps",
                 "crashpad",
+                "wine_gecko",
                 "microsoft",
             ],
         )
@@ -155,6 +156,24 @@ fn walk(
     }
 }
 
+/// When the game was ready to play; what changed later can be a save. None if the file
+/// system doesn't keep creation times.
+fn installed_at(g: &WinGame) -> Option<SystemTime> {
+    let meta = |p: &Path| std::fs::metadata(p).ok();
+    let exe = meta(&g.exe)?.created().ok()?;
+    let ready = if g.exe.starts_with(crate::proton::drive_c(&g.prefix)) {
+        // Romulus notes the program right after its installer ends. Before 0.10.13 the
+        // note had no time, but it was seldom written again.
+        crate::proton::installed_time(&g.prefix)
+            .or_else(|| meta(&g.prefix.join("romulus.json"))?.modified().ok())
+    } else {
+        // Any other game's prefix is made when it is first played.
+        meta(&g.prefix.join("pfx")).and_then(|m| m.created().ok())
+    };
+    // The program is newer when the game was downloaded again since.
+    Some(ready.filter(|t| *t >= exe).unwrap_or(exe + INSTALL_TIME))
+}
+
 /// The game's save files now. `started` is when play began, if it just ended.
 fn collect(g: &WinGame, known: &Known, started: Option<SystemTime>) -> BTreeMap<String, PathBuf> {
     let mut out = BTreeMap::new();
@@ -175,18 +194,17 @@ fn collect(g: &WinGame, known: &Known, started: Option<SystemTime>) -> BTreeMap<
     );
 
     // Elsewhere: what changed since the game was installed.
-    let installed = std::fs::metadata(&g.exe)
-        .and_then(|m| m.created())
-        .ok()
-        .map(|t| t + INSTALL_TIME);
-    let since = match (installed, started) {
+    let since = match (installed_at(g), started) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
     };
     let wanted =
         |rel: &str, t: SystemTime| known.tracked.contains(rel) || since.is_some_and(|s| t >= s);
     let skip = |rel: &str, name: &str| match rel {
-        C => is(name, &["users", "ProgramData", "windows"]),
+        C => is(
+            name,
+            &["users", "ProgramData", "windows", "openxr", "vrclient"],
+        ),
         _ => {
             rel.starts_with("drive_c/Program Files")
                 && rel.matches('/').count() == 1
@@ -429,6 +447,49 @@ mod tests {
                 "user.reg",
             ]
         );
+    }
+
+    /// Lists what a real game's backup would hold, changing nothing:
+    /// `PREFIX=... EXE=... [FOLDER=...] cargo test -p launcher list_real -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn list_real() {
+        let var = |k| std::env::var_os(k).map(PathBuf::from);
+        let g = WinGame {
+            prefix: var("PREFIX").unwrap(),
+            folder: var("FOLDER"),
+            exe: var("EXE").unwrap(),
+        };
+        for (rel, p) in collect(&g, &g.known(), None) {
+            println!("{:>10}  {rel}", std::fs::metadata(p).unwrap().len());
+        }
+    }
+
+    #[test]
+    fn counts_saves_made_right_after_the_install() {
+        let d = tempfile::tempdir().unwrap();
+        let prefix = d.path().join("proton/7");
+        let dir = crate::proton::drive_c(&prefix).join("KA/2G");
+        let g = WinGame {
+            exe: dir.join("2G.EXE"),
+            folder: None,
+            prefix,
+        };
+        put(&g.exe, "x");
+        put(&dir.join("INSTALLED.LOG2"), "by the installer");
+        let gap = || std::thread::sleep(Duration::from_millis(30));
+        gap();
+        crate::proton::remember_exe(&g.prefix, &g.exe).unwrap();
+        gap();
+        put(&dir.join("plyr9811.ini"), "progress");
+        if installed_at(&g).is_none() {
+            return; // no creation times here
+        }
+        let names: Vec<_> = collect(&g, &Known::default(), None).into_keys().collect();
+        assert_eq!(names, ["drive_c/KA/2G/plyr9811.ini"]);
+        // A later change of the game's settings keeps the time.
+        crate::proton::set_screen_size(&g.prefix, Some("640x480")).unwrap();
+        assert_eq!(collect(&g, &Known::default(), None).len(), 1);
     }
 
     #[cfg(unix)]
