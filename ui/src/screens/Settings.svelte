@@ -12,7 +12,7 @@
   import { ago, size } from '../lib/format'
   import { onAction, setWebGamepad, type Action } from '../lib/input'
   import { library, refresh } from '../lib/library.svelte'
-  import { ACCENTS, CLOCKS, THEMES, UI_MODES, UI_SCALES, applyLook, cycle } from '../lib/look.svelte'
+  import { ACCENTS, CLOCKS, THEMES, UI_MODES, UI_SCALES, applyLook, cycle, look } from '../lib/look.svelte'
   import { applySounds } from '../lib/sounds'
   import { back, push, type Screen, type SettingsPage } from '../lib/nav.svelte'
   import { downloadCount } from '../lib/play.svelte'
@@ -345,10 +345,20 @@
 
   function appearanceRows(s: Settings): Row[] {
     const label = <T,>(list: { id: T; label: string }[], id: T) => list.find((x) => x.id === id)?.label ?? String(id)
-    const rows: Row[] = [
+    const rows: Row[] = []
+    if (look.can_desktop) {
+      rows.push({
+        kind: 'toggle',
+        label: 'Desktop mode',
+        note: 'A window with a launcher layout for mouse and keyboard; off is Big Picture. Gaming Mode always uses Big Picture',
+        on: s.desktop_mode,
+        set: (on) => patch({ desktop_mode: on }),
+      })
+    }
+    rows.push(
       {
         kind: 'select',
-        label: 'Interface',
+        label: look.can_desktop ? 'Big Picture interface' : 'Interface',
         note: UI_MODE_NOTES[s.ui_mode],
         value: label(UI_MODES, s.ui_mode),
         cycle: (d) => patch({ ui_mode: cycle(UI_MODES, s.ui_mode, d) }),
@@ -366,7 +376,7 @@
         value: label(ACCENTS, s.accent),
         cycle: (d) => patch({ accent: cycle(ACCENTS, s.accent, d) }),
       },
-    ]
+    )
     if (desktop) {
       rows.push({
         kind: 'select',
@@ -404,7 +414,8 @@
       on: s.reduce_motion,
       set: (on) => patch({ reduce_motion: on }),
     })
-    if (desktop) {
+    // Desktop mode is always a window.
+    if (desktop && !look.desktop) {
       rows.push({ kind: 'toggle', label: 'Fullscreen', on: s.fullscreen, set: (on) => patch({ fullscreen: on }) })
     }
     return rows

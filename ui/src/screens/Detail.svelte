@@ -3,6 +3,7 @@
   import Backdrop from '../components/Backdrop.svelte'
   import Confirm from '../components/Confirm.svelte'
   import Badge from '../components/Badge.svelte'
+  import GamePage from '../components/desktop/GamePage.svelte'
   import SaveConflict from '../components/SaveConflict.svelte'
   import Cover from '../components/Cover.svelte'
   import Footer from '../components/Footer.svelte'
@@ -24,13 +25,17 @@
     type SaveChoice,
     type SaveSyncStatus,
     type SaveConflict as Conflict,
+    type WindowsScreen,
   } from '../lib/api'
   import { DEVICE } from '../lib/app'
   import { device, progressText, removed, saveMessage, startDownload } from '../lib/play.svelte'
   import { screenshots } from '../lib/details.svelte'
   import { ago, fileTags, hueOf, size } from '../lib/format'
   import { onAction, type Action } from '../lib/input'
+  import { here, look } from '../lib/look.svelte'
   import { push } from '../lib/nav.svelte'
+  import { pad } from '../lib/pad.svelte'
+  import { nextScreen, screenLabel } from '../lib/screenSize'
   import { toast } from '../lib/toast.svelte'
 
   let { romId, siblings = [], surprise = false }: { romId: number; siblings?: number[]; surprise?: boolean } =
@@ -52,6 +57,7 @@
   let favBusy = $state(false)
   let user = $state<RomUser>({ ...NO_USER })
   let menuOpen = $state(false)
+  let winScreen = $state<WindowsScreen | null>(null)
   let similar = $state<Rom[]>([])
   /** Focused game in the "More like this" row; null while the page itself has focus. */
   let simIndex = $state<number | null>(null)
@@ -84,6 +90,7 @@
       { label: 'Status', value: statusLabel(user.status), cycle: (d) => setUser({ status: nextStatus(user.status, d) }) },
       { label: 'Your rating', value: stars(user.rating), cycle: (d) => setUser({ rating: nextRating(user.rating, d) }) },
     ]
+    if (winScreen) rows.push({ label: 'Screen size', value: screenLabel(winScreen), cycle: cycleScreen })
     if (manualPath && rom) {
       const title = rom.title
       const path = manualPath
@@ -101,6 +108,37 @@
       })
       .catch(() => {})
   })
+
+  $effect(() => {
+    const want = id
+    winScreen = null
+    if (status?.state !== 'installed' || status.setup) return
+    games
+      .windowsScreen(want)
+      .then((s) => {
+        if (want === id) winScreen = s
+      })
+      .catch(() => {})
+  })
+
+  /** A small old game gets the screen it was made for, enlarged to fill this one. */
+  async function cycleScreen(d: 1 | -1) {
+    if (!winScreen) return
+    if (!winScreen.available) {
+      toast('Install gamescope to enlarge old games to the full screen.', 'error', 6000)
+      return
+    }
+    const want = id
+    const before = winScreen
+    const size = nextScreen(before, d)
+    winScreen = { ...before, size }
+    try {
+      await games.setWindowsScreen(want, size)
+    } catch (e) {
+      if (want === id) winScreen = before
+      toast(String(e), 'error', 8000)
+    }
+  }
 
   async function toggleFavourite() {
     if (favBusy) return
@@ -214,7 +252,7 @@
   function syncText(s: SaveSyncStatus): string {
     if (!s.syncs) return s.note ?? ''
     if (s.note) return s.note
-    if (s.pending) return 'Saves sync with RomM · newer save on this Deck, uploading soon'
+    if (s.pending) return `Saves sync with RomM · newer save on this ${here()}, uploading soon`
     return s.synced_at ? `Saves sync with RomM · synced ${ago(Date.parse(s.synced_at) / 1000)}` : 'Saves sync with RomM'
   }
 
@@ -262,7 +300,7 @@
     try {
       await games.remove(id)
       removed(id)
-      toast(`Removed from this ${DEVICE}. Your saves were not touched.`)
+      toast(`Removed from this ${here()}. Your saves were not touched.`)
     } catch (e) {
       toast(String(e), 'error', 6000)
     }
@@ -358,6 +396,40 @@
   })
 </script>
 
+{#if look.desktop}
+  {#if rom}
+    {@const r = rom}
+    <GamePage
+      {rom}
+      {platform}
+      {shots}
+      bind:shot
+      {status}
+      {busy}
+      {progress}
+      playLabel={primaryLabel}
+      {fav}
+      {user}
+      syncLine={sync ? syncText(sync) : ''}
+      syncWarn={!!sync?.note && sync.syncs}
+      statesLine={sync?.states ?? ''}
+      {ra}
+      {versions}
+      version={vIndex}
+      {similar}
+      manual={!!manualPath}
+      onplay={primary}
+      oncancel={() => games.cancel(id)}
+      onremove={() => (confirmRemove = true)}
+      onfavourite={toggleFavourite}
+      onmenu={() => (menuOpen = true)}
+      onmanual={() => manualPath && push({ name: 'manual', title: r.title, path: manualPath })}
+      onachievements={() => push({ name: 'achievements', romId: id, title: r.title })}
+      onversion={switchVersion}
+      onsimilar={openSimilar}
+    />
+  {/if}
+{:else}
 <div class="detail">
   <Backdrop src={shots[shot] ?? null} hue={hueOf(String(rom?.data?.platform_slug ?? ''))} strength={0.3} />
   {#if rom}
@@ -447,7 +519,8 @@
     </div>
   {/if}
 </div>
-<Footer {hints} />
+{/if}
+{#if !look.desktop || pad.active}<Footer {hints} />{/if}
 {#if conflict && rom}
   <SaveConflict title={rom.title} info={conflict} onchoose={(c) => play(c)} oncancel={() => (conflict = null)} />
 {/if}
@@ -456,8 +529,8 @@
 {/if}
 {#if confirmRemove && rom}
   <Confirm
-    title="Remove from this {DEVICE}?"
-    message={`${rom.title} will be deleted from the SD card. Your saves and save states stay, and you can download it again any time.`}
+    title="Remove from this {here()}?"
+    message={`${rom.title} will be deleted from ${look.desktop ? 'your games folder' : 'the SD card'}. Your saves and save states stay, and you can download it again any time.`}
     confirm="Remove"
     onconfirm={remove}
     oncancel={() => (confirmRemove = false)}

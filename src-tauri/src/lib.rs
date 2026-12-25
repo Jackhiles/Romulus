@@ -68,7 +68,7 @@ pub fn run() {
             let (fullscreen, web_gamepad, server, scale) = {
                 let c = lock(&st.config);
                 (
-                    c.fullscreen,
+                    c.wants_fullscreen(steam::in_gaming_mode()),
                     c.web_gamepad,
                     c.server_url.clone(),
                     c.ui_scale,

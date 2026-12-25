@@ -24,7 +24,12 @@ else the newest Proton; pick one in Settings → Saves, BIOS & emulators). Insta
 "Proton Experimental" from Steam's library if you have none. Installer discs (`.iso`, or
 `.bin`/`.cue`) are unpacked too; the game page then has an Install button that runs the
 disc's installer once (the discs are CD drives D:, E:, ... for it), and Play starts what
-it installed. See
+it installed. An old game that shows as a small picture in a black screen can be enlarged:
+on its page press Start and set **Screen size** to what it was made for, usually 640 × 480
+(needs `gamescope`, which the Deck has). On a desktop (outside
+Gaming Mode) Romulus opens in a window with a launcher layout for mouse and keyboard; the
+**Big Picture** button at the top switches to the controller interface, and Settings →
+Appearance → **Desktop mode** switches back. See
 [docs/SPEC.md](docs/SPEC.md) for the plan and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 for how it works.
 

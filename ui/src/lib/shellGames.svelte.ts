@@ -38,7 +38,7 @@ export class GameList {
   #letterTimer: ReturnType<typeof setTimeout> | undefined
   #musicTimer: ReturnType<typeof setTimeout> | undefined
 
-  constructor(entry: () => GamesEntry) {
+  constructor(entry: () => GamesEntry, { music: withMusic = true } = {}) {
     this.#entry = entry
     const g = entry()
     this.index = g.index ?? 0
@@ -81,7 +81,7 @@ export class GameList {
       // set() reads and writes the focus id: untracked, or this would loop.
       untrack(() => this.focus.set(id))
       clearTimeout(this.#musicTimer)
-      if (id !== undefined) this.#musicTimer = setTimeout(() => music.preview(id).catch(() => {}), 1200)
+      if (id !== undefined && withMusic) this.#musicTimer = setTimeout(() => music.preview(id).catch(() => {}), 1200)
     })
 
     onDestroy(() => {

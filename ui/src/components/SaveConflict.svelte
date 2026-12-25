@@ -4,6 +4,7 @@
   import { onDestroy } from 'svelte'
   import type { SaveChoice, SaveConflict } from '../lib/api'
   import { onAction } from '../lib/input'
+  import { here } from '../lib/look.svelte'
 
   let {
     title,
@@ -31,7 +32,7 @@
 <div class="scrim">
   <div class="box" role="alertdialog" aria-labelledby="sc-title">
     <h2 id="sc-title">Which save should {title} use?</h2>
-    <p>Both this Deck and RomM have saved since they last matched.</p>
+    <p>Both this {here()} and RomM have saved since they last matched.</p>
     <div class="sides">
       <div class="side">
         <div class="k">RomM</div>
@@ -39,7 +40,7 @@
         <div class="d">{info.server_device ? 'from another device' : 'uploaded save'}</div>
       </div>
       <div class="side">
-        <div class="k">This Deck</div>
+        <div class="k">This {here()}</div>
         <div class="v">{when(info.local_modified)}</div>
         <div class="d">last changed here</div>
       </div>
@@ -47,7 +48,7 @@
     <p class="small">The save you don't pick is backed up, not deleted.</p>
     <div class="buttons">
       <button tabindex="-1" class="primary-choice" onclick={() => onchoose('use_server')}><span class="btn a">A</span>Use RomM's</button>
-      <button tabindex="-1" onclick={() => onchoose('keep_local')}><span class="btn x">X</span>Keep this Deck's</button>
+      <button tabindex="-1" onclick={() => onchoose('keep_local')}><span class="btn x">X</span>Keep this {here()}'s</button>
       <button tabindex="-1" onclick={oncancel}><span class="btn b">B</span>Cancel</button>
     </div>
   </div>

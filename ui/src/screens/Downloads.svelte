@@ -52,7 +52,7 @@
 <Header title="Downloads" subtitle={items.length ? `${items.length} in the queue` : ''} />
 <main>
   {#if items.length === 0}
-    <p class="empty">Nothing downloading. Press A on a game's page to download it.</p>
+    <p class="empty">Nothing downloading. Open a game's page to download it.</p>
   {:else}
     {#each items as it, i (it.rom_id)}
       <div class="row" class:focused={i === index}>

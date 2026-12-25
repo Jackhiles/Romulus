@@ -52,6 +52,14 @@ tiles, not the grid.
 - Grid: a custom virtualized grid. Only visible rows plus one row of overscan are in the
   DOM. Covers are requested for the visible index range, which the grid already knows, so
   no `IntersectionObserver` is needed.
+- Desktop mode (`desktop_mode` in the config, on by default; `look.desktop` in the UI):
+  outside Gaming Mode the window is never fullscreen (`Config::wants_fullscreen`) and
+  `App.svelte` wraps the screens in `components/desktop/Shell.svelte` (tabs, a searchable
+  sidebar of systems and games, a download bar). Home and the game lists have their own
+  screens (`DesktopHome`, `DesktopGames`); the game page is `Detail.svelte` with
+  `components/desktop/GamePage.svelte` as its layout; the other screens are shared with Big
+  Picture. Button hints on the desktop pages show only while a controller is used
+  (`lib/pad.svelte.ts`). Gaming Mode and Android always use Big Picture.
 - Styling: plain CSS with custom properties. Animations limited to `transform` and
   `opacity`. No `backdrop-filter` or large blurs, which are expensive on WebKitGTK.
 

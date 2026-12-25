@@ -88,7 +88,7 @@ the RomM server. It replaces decky-romm-sync, which is slow to sync and a bit cl
 
 ## Non-goals (for now)
 
-Per-game Steam shortcuts, a desktop-only UI, Windows/macOS builds, hosting or distributing ROMs.
+Per-game Steam shortcuts, Windows/macOS builds, hosting or distributing ROMs.
 
 ## Engineering requirements
 

@@ -74,6 +74,11 @@ export function startInput() {
     if (isTextField(ev.target)) {
       if (!['ArrowUp', 'ArrowDown', 'Enter', 'Escape', 'Tab'].includes(ev.key)) return
     }
+    // Desktop mode is used with a keyboard too: Tab moves the focus, Enter presses it.
+    if (document.documentElement.hasAttribute('data-desktop')) {
+      if (ev.key === 'Tab') return
+      if (ev.key === 'Enter' && document.activeElement?.matches('button:focus-visible')) return
+    }
     const action = KEYS[ev.key]
     if (!action) return
     ev.preventDefault()

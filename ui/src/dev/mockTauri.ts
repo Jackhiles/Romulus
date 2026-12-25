@@ -46,6 +46,7 @@ const settings = {
   status_bar: true,
   reduce_motion: false,
   ui_mode: 'classic',
+  desktop_mode: true,
   proton: null as string | null,
 }
 const sortKey = (t: string) => t.toLowerCase().replace(/^(the|a|an)\s+/, '')
@@ -103,6 +104,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   remove_rom: ({ romId }) => installed.delete(romId),
   eden_status: () => ({ ...eden }),
   proton_status: () => ({ builds: ['GE-Proton10-4', 'Proton 9.0 (Beta)', 'Proton - Experimental'], chosen: settings.proton ?? 'GE-Proton10-4' }),
+  windows_screen: () => null,
   eden_latest: () => '0.2.1',
   install_eden: () =>
     new Promise((resolve) => {

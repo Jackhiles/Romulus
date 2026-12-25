@@ -4,7 +4,8 @@
   import Toasts from './components/Toasts.svelte'
   import { api } from './lib/api'
   import { onAction, setWebGamepad } from './lib/input'
-  import { applyLook, look } from './lib/look.svelte'
+  import Shell from './components/desktop/Shell.svelte'
+  import { applyLook, look, setPlace } from './lib/look.svelte'
   import { applySounds } from './lib/sounds'
   import { initLibrary, library, refresh } from './lib/library.svelte'
   import { back, current, nav, reset } from './lib/nav.svelte'
@@ -27,6 +28,8 @@
   import ShelvesHome from './screens/ShelvesHome.svelte'
   import ShowcaseGames from './screens/ShowcaseGames.svelte'
   import ShowcaseHome from './screens/ShowcaseHome.svelte'
+  import DesktopGames from './screens/DesktopGames.svelte'
+  import DesktopHome from './screens/DesktopHome.svelte'
   import Setup from './screens/Setup.svelte'
 
   let ready = $state(false)
@@ -58,6 +61,7 @@
       library.refreshing = s.refreshing
       const settings = await api.settings()
       setWebGamepad(settings.web_gamepad)
+      setPlace(s)
       applyLook(settings)
       applySounds(settings)
       if (s.server_url && s.signed_in) {
@@ -96,15 +100,17 @@
   const top = $derived(current())
 </script>
 
-<div class="app">
-  {#if ready && top}
+{#snippet screens()}
+  {#if top}
     <!-- The console shells (Settings → Appearance → Interface) replace the systems and
          games screens; everything else is shared. -->
-    {#key nav.stack.length + ':' + top.name + ':' + look.ui_mode}
+    {#key nav.stack.length + ':' + top.name + (top.name === 'detail' ? top.romId : look.desktop && top.name === 'games' ? top.platformId : '') + ':' + look.ui_mode + ':' + look.desktop}
       {#if top.name === 'setup'}
         <Setup initialServer={library.needsSignIn ? server : ''} ondone={signedIn} />
       {:else if top.name === 'platforms'}
-        {#if look.ui_mode === 'shelves'}
+        {#if look.desktop}
+          <DesktopHome bind:entry={nav.stack[nav.stack.length - 1]} />
+        {:else if look.ui_mode === 'shelves'}
           <ShelvesHome bind:entry={nav.stack[nav.stack.length - 1]} />
         {:else if look.ui_mode === 'showcase'}
           <ShowcaseHome bind:entry={nav.stack[nav.stack.length - 1]} />
@@ -112,7 +118,9 @@
           <Platforms bind:entry={nav.stack[nav.stack.length - 1]} />
         {/if}
       {:else if top.name === 'games'}
-        {#if look.ui_mode === 'shelves'}
+        {#if look.desktop}
+          <DesktopGames bind:entry={nav.stack[nav.stack.length - 1]} />
+        {:else if look.ui_mode === 'shelves'}
           <ShelvesGames bind:entry={nav.stack[nav.stack.length - 1]} />
         {:else if look.ui_mode === 'showcase'}
           <ShowcaseGames bind:entry={nav.stack[nav.stack.length - 1]} />
@@ -143,6 +151,16 @@
         <Settings bind:entry={nav.stack[nav.stack.length - 1]} onsignout={toSetup} />
       {/if}
     {/key}
+  {/if}
+{/snippet}
+
+<div class="app">
+  {#if ready && top}
+    {#if look.desktop && top.name !== 'setup'}
+      <Shell>{@render screens()}</Shell>
+    {:else}
+      {@render screens()}
+    {/if}
   {/if}
 </div>
 {#if device.playing !== null}<Playing title={device.playingTitle} syncing={device.syncing} />{/if}

@@ -1,7 +1,8 @@
 // Appearance settings that apply everywhere: interface (classic or console shell), theme,
 // highlight colour, clock, status bar and reduced effects. Applied as attributes on
 // <html>; app.css does the rest.
-import type { Accent, ClockFormat, Settings, Theme, UiMode } from './api'
+import { DEVICE } from './app'
+import { api, type Accent, type ClockFormat, type Settings, type Status, type Theme, type UiMode } from './api'
 
 export const THEMES: { id: Theme; label: string }[] = [
   { id: 'default', label: 'Dark' },
@@ -36,7 +37,28 @@ export const look = $state({
   status_bar: true,
   reduce_motion: false,
   ui_mode: 'classic' as UiMode,
+  /** Desktop mode can be used here: not in Gaming Mode or on Android. */
+  can_desktop: false,
+  desktop_mode: true,
+  /** Desktop mode is on (a window with a launcher layout); otherwise Big Picture. */
+  desktop: false,
 })
+
+/** Where Romulus runs, known before the first [`applyLook`]. */
+export function setPlace(s: Pick<Status, 'gaming_mode' | 'platform'>) {
+  look.can_desktop = !s.gaming_mode && s.platform !== 'android'
+}
+
+/** What messages call this device: "Deck", "device" (Android) or, in desktop mode, "computer". */
+export function here(): string {
+  return look.desktop ? 'computer' : DEVICE
+}
+
+/** Switch to Big Picture, the full-screen interface for controllers. */
+export async function leaveDesktop() {
+  await api.updateSettings({ desktop_mode: false })
+  applyLook({ desktop_mode: false })
+}
 
 /** One of the console shells (not the classic screens). */
 export function isShell(mode: UiMode): boolean {
@@ -50,11 +72,14 @@ export function applyLook(s: Partial<Settings>) {
   if (s.status_bar !== undefined) look.status_bar = s.status_bar
   if (s.reduce_motion !== undefined) look.reduce_motion = s.reduce_motion
   if (s.ui_mode) look.ui_mode = s.ui_mode
+  if (s.desktop_mode !== undefined) look.desktop_mode = s.desktop_mode
+  look.desktop = look.can_desktop && look.desktop_mode
   const root = document.documentElement
   root.dataset.theme = look.theme
   root.dataset.accent = look.accent
   root.dataset.ui = look.ui_mode
-  root.toggleAttribute('data-shell', isShell(look.ui_mode))
+  root.toggleAttribute('data-shell', !look.desktop && isShell(look.ui_mode))
+  root.toggleAttribute('data-desktop', look.desktop)
   root.toggleAttribute('data-reduce-motion', look.reduce_motion)
 }
 

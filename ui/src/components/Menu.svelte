@@ -49,7 +49,9 @@
   onDestroy(off)
 </script>
 
-<div class="scrim">
+<!-- With a mouse: a click beside the menu closes it (B or Escape otherwise). -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="scrim" onclick={(e) => e.target === e.currentTarget && onclose()}>
   <div class="box" role="menu" aria-label={title}>
     <h2>{title}</h2>
     {#each rows as r, i (r.label)}

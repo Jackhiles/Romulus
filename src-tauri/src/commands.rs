@@ -719,6 +719,7 @@ pub struct SettingsPatch {
     status_bar: Option<bool>,
     reduce_motion: Option<bool>,
     ui_mode: Option<String>,
+    desktop_mode: Option<bool>,
     /// A Proton build's name; empty for the preferred one.
     proton: Option<String>,
 }
@@ -756,10 +757,15 @@ pub fn update_settings(
         }
         if let Some(v) = patch.fullscreen {
             cfg.fullscreen = v;
-            #[cfg(not(target_os = "android"))]
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.set_fullscreen(v);
-            }
+        }
+        if let Some(v) = patch.desktop_mode {
+            cfg.desktop_mode = v;
+        }
+        #[cfg(not(target_os = "android"))]
+        if (patch.fullscreen.is_some() || patch.desktop_mode.is_some())
+            && let Some(w) = app.get_webview_window("main")
+        {
+            let _ = w.set_fullscreen(cfg.wants_fullscreen(crate::steam::in_gaming_mode()));
         }
         if let Some(v) = patch.log_level {
             if !["error", "warn", "info", "debug", "trace"].contains(&v.as_str()) {

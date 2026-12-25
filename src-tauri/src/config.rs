@@ -58,6 +58,9 @@ pub struct Config {
     /// Interface: "classic" (header, lists and carousels), or a console-style shell:
     /// "shelves" (rows of big tiles) or "showcase" (game art on top, a grid of covers below).
     pub ui_mode: String,
+    /// Outside Gaming Mode: a window with a launcher layout for mouse and keyboard
+    /// (otherwise Big Picture, the interface for controllers).
+    pub desktop_mode: bool,
     /// Games screen layout per platform slug: list, grid, covers or carousel (list when
     /// missing).
     pub games_view: std::collections::BTreeMap<String, String>,
@@ -93,6 +96,7 @@ impl Default for Config {
             status_bar: true,
             reduce_motion: false,
             ui_mode: "classic".into(),
+            desktop_mode: true,
             games_view: Default::default(),
             proton: None,
         }
@@ -100,6 +104,11 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Fill the screen? Desktop mode is always a window; Gaming Mode has no desktop mode.
+    pub fn wants_fullscreen(&self, gaming_mode: bool) -> bool {
+        self.fullscreen && (gaming_mode || !self.desktop_mode)
+    }
+
     /// Load the config, or defaults if the file is missing or unreadable. A broken file is
     /// kept as `config.toml.broken` instead of being overwritten silently.
     pub fn load(path: &Path) -> Self {
@@ -138,6 +147,32 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_big_picture_fills_the_screen() {
+        // (fullscreen setting, desktop mode, Gaming Mode) -> fullscreen window
+        for (fullscreen, desktop_mode, gaming_mode, want) in [
+            (true, true, false, false),
+            (true, false, false, true),
+            (true, true, true, true),
+            (true, false, true, true),
+            (false, true, false, false),
+            (false, false, false, false),
+            (false, true, true, false),
+            (false, false, true, false),
+        ] {
+            let c = Config {
+                fullscreen,
+                desktop_mode,
+                ..Default::default()
+            };
+            assert_eq!(
+                c.wants_fullscreen(gaming_mode),
+                want,
+                "fullscreen {fullscreen}, desktop {desktop_mode}, gaming {gaming_mode}"
+            );
+        }
+    }
 
     #[test]
     fn round_trip_and_defaults() {

@@ -101,6 +101,8 @@ export interface Settings {
   status_bar: boolean
   reduce_motion: boolean
   ui_mode: UiMode
+  /** Outside Gaming Mode: a window with a launcher layout instead of Big Picture. */
+  desktop_mode: boolean
   /** Proton build for Windows games; null for the preferred one. */
   proton: string | null
 }

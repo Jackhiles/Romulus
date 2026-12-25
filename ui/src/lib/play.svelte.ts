@@ -3,6 +3,7 @@
 import { listen } from '@tauri-apps/api/event'
 import { games, onDownload, onGame } from './api'
 import { size } from './format'
+import { here, look } from './look.svelte'
 import { toast } from './toast.svelte'
 import { play as playSound } from './sounds'
 
@@ -45,7 +46,7 @@ export function initDevice() {
         delete device.downloads[e.rom_id]
         device.installed = new Set([...device.installed, e.rom_id])
         device.revision++
-        toast('Download finished. Press A to play.')
+        toast(look.desktop ? 'Download finished.' : 'Download finished. Press A to play.')
         break
       case 'cancelled':
         delete device.downloads[e.rom_id]
@@ -73,7 +74,7 @@ export function initDevice() {
     if (uploaded) toast(`${uploaded} save${uploaded === 1 ? '' : 's'} uploaded to RomM.`)
     if (conflicts)
       toast(
-        `${conflicts} game${conflicts === 1 ? ' has' : 's have'} newer saves on both this Deck and RomM; you'll be asked when you play.`,
+        `${conflicts} game${conflicts === 1 ? ' has' : 's have'} newer saves on both this ${here()} and RomM; you'll be asked when you play.`,
         'error',
         7000,
       )
