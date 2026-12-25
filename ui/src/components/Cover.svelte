@@ -13,6 +13,11 @@
     focused = false,
   }: { path: string | null; fallback?: string | null; title: string; focused?: boolean } = $props()
 
+  // Derived: a list that reloads hands over the same paths again. The effects below must
+  // not run then, or they would hide an image that never fires `load` a second time.
+  const main = $derived(path)
+  const small = $derived(fallback && fallback !== path ? fallback : null)
+
   let src = $state<string | null>(null)
   let loaded = $state(false)
   // Its file is known (seen before): no fade, so going back to a screen looks finished.
@@ -24,7 +29,7 @@
   const attemptFor = (p: string | null) => (retry.path === p ? retry.n : 0)
 
   $effect(() => {
-    const p = path
+    const p = main
     const n = attemptFor(p)
     let alive = true
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -59,7 +64,7 @@
   let low = $state<string | null>(null)
   let lowLoaded = $state(false)
   $effect(() => {
-    const f = fallback && fallback !== path ? fallback : null
+    const f = small
     let alive = true
     // Never read `low` here: this effect writes it.
     const cached = assetUrlCached(f)
