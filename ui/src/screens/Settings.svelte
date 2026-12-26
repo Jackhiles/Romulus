@@ -7,7 +7,7 @@
   import Backdrop from '../components/Backdrop.svelte'
   import Footer from '../components/Footer.svelte'
   import Header from '../components/Header.svelte'
-  import { api, onEdenProgress, onUpdateProgress, type EdenStatus, type ProtonStatus, type Release, type FolderAccess, type Settings, type Status, type StorageInfo } from '../lib/api'
+  import { api, onEdenProgress, onLichiiProgress, onUpdateProgress, type EdenStatus, type LichiiStatus, type ProtonStatus, type Release, type FolderAccess, type Settings, type Status, type StorageInfo } from '../lib/api'
   import { ANDROID } from '../lib/app'
   import { ago, size } from '../lib/format'
   import { onAction, setWebGamepad, type Action } from '../lib/input'
@@ -34,6 +34,10 @@
   let eden = $state<EdenStatus | null>(null)
   let edenLatest = $state<string | null>(null)
   let edenInstalling = $state<string | null>(null)
+  let lichii = $state<LichiiStatus | null>(null)
+  let lichiiLatest = $state<string | null>(null)
+  let lichiiInstalling = $state<string | null>(null)
+  let lichiiGetting = $state(false)
   // svelte-ignore state_referenced_locally
   let index = $state(entry.index ?? 0)
   let listEl: HTMLElement | undefined = $state()
@@ -50,6 +54,7 @@
     sound: 'Sound',
     saves: 'Saves, BIOS & emulators',
     switch: 'Switch emulator',
+    switch2: 'Switch 2 emulator',
     system: 'System',
   }
   const UI_MODE_NOTES: Record<Settings['ui_mode'], string> = {
@@ -127,6 +132,51 @@
       toast(String(e), 'error')
     }
     await loadEden()
+  }
+
+  async function loadLichii() {
+    lichii = await api.lichiiStatus().catch(() => null)
+  }
+  if (page === 'switch2') {
+    loadLichii()
+    api
+      .lichiiLatest()
+      .then((v) => (lichiiLatest = v))
+      .catch(() => {})
+  }
+
+  async function installLichii() {
+    if (lichiiInstalling || lichii?.installing) return
+    lichiiInstalling = 'Starting…'
+    const off = await onLichiiProgress((p) => {
+      lichiiInstalling = p.stage === 'unpacking' ? 'Unpacking…' : `${Math.floor((p.done / p.total) * 100)}%`
+    })
+    try {
+      const v = await api.installLichii()
+      toast(`Lichii ${v} is installed. Romulus starts Switch 2 games with it.`)
+    } catch (e) {
+      toast(`Could not install Lichii: ${e}`, 'error', 7000)
+    } finally {
+      off()
+      lichiiInstalling = null
+      await loadLichii()
+    }
+  }
+
+  async function getLichiiFiles() {
+    if (lichiiGetting) return
+    lichiiGetting = true
+    try {
+      const n = await api.lichiiFiles()
+      await loadLichii()
+      if (lichii?.keys && lichii.firmware) toast('Lichii has its keys and firmware.')
+      else if (n) toast('Got some of the files; the rest aren’t in RomM’s Switch BIOS files.', 'error', 7000)
+      else toast('No keys or firmware found in RomM’s Switch BIOS files.', 'error', 7000)
+    } catch (e) {
+      toast(`Could not get keys and firmware: ${e}`, 'error', 7000)
+    } finally {
+      lichiiGetting = false
+    }
   }
 
   // Android: back from the system settings page (storage access, installing apps).
@@ -459,6 +509,7 @@
             { kind: 'toggle', label: 'Save state sync', note: 'Same emulator only', on: s.state_sync, set: (on) => patch({ state_sync: on }) } satisfies Row,
             { kind: 'link', label: 'BIOS files', note: 'Get BIOS files from RomM', run: () => push({ name: 'bios' }) } satisfies Row,
             { kind: 'link', label: TITLES.switch, note: 'Install Eden into RetroDECK', run: sub('switch') } satisfies Row,
+            { kind: 'link', label: TITLES.switch2, note: 'Install Lichii (experimental)', run: sub('switch2') } satisfies Row,
             protonRow(),
           ]
         : []),
@@ -520,6 +571,42 @@
       { kind: 'link', label: 'Get keys and firmware', note: 'From RomM\'s Switch BIOS files', run: () => push({ name: 'bios' }) },
     )
     return rows
+  }
+
+  function switch2Rows(l: LichiiStatus | null): Row[] {
+    if (!l) return [{ kind: 'action', label: 'Lichii', value: 'Checking…' }]
+    if (!l.supported) return [{ kind: 'action', label: 'Lichii', note: 'Needs RetroDECK on a Steam Deck or Linux PC', value: 'Unavailable' }]
+    const busy = lichiiInstalling ?? (l.installing ? 'Installing…' : null)
+    const update = l.version && lichiiLatest && lichiiLatest !== l.version
+    const install: Row = busy
+      ? { kind: 'action', label: 'Lichii', note: 'Downloading from GitHub', value: busy }
+      : l.version
+        ? {
+            kind: 'action',
+            label: 'Lichii',
+            note: update ? `Version ${l.version} installed` : 'Installed by Romulus; A reinstalls',
+            value: update ? `Update to ${lichiiLatest}` : `Version ${l.version}`,
+            run: installLichii,
+          }
+        : {
+            kind: 'action',
+            label: 'Lichii',
+            note: 'Experimental Switch 2 emulator, downloaded from GitHub',
+            value: lichiiLatest ? `Install ${lichiiLatest}` : 'Install',
+            run: installLichii,
+          }
+    return [
+      install,
+      { kind: 'action', label: 'Keys', value: l.keys ? 'Present' : 'Missing' },
+      { kind: 'action', label: 'Firmware', value: l.firmware ? 'Present' : 'Missing' },
+      {
+        kind: 'action',
+        label: 'Get keys and firmware',
+        note: 'The same files as the Switch, from Eden or RomM',
+        value: lichiiGetting ? 'Getting…' : l.keys && l.firmware ? 'Done' : 'Get',
+        run: l.keys && l.firmware ? undefined : getLichiiFiles,
+      },
+    ]
   }
 
   function systemRows(st: Status, s: Settings): Row[] {
@@ -593,6 +680,9 @@
         break
       case 'switch':
         rows = switchRows(eden)
+        break
+      case 'switch2':
+        rows = switch2Rows(lichii)
         break
       case 'system':
         rows = systemRows(status, settings)

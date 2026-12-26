@@ -1,4 +1,4 @@
-//! Switch games, run by Eden (see docs/DECK_FINDINGS.md, Switch).
+//! Switch and Switch 2 games, run by Eden and Lichii (see docs/DECK_FINDINGS.md, Switch).
 //!
 //! RetroDECK no longer ships a Switch emulator. ES-DE still lists Ryubing first and Eden
 //! second for `switch`, and RetroDECK runs either from its own components or from
@@ -8,7 +8,9 @@
 //! `<nand>/system/Contents/registered`.
 //!
 //! RomM's Switch "BIOS" is keys (`prod.keys`, `title.keys`) and firmware (a `.zip` of
-//! `.nca` files, or loose `.nca` files). Nothing already there is replaced.
+//! `.nca` files, or loose `.nca` files). Nothing already there is replaced. Lichii (Switch
+//! 2, see [`crate::lichii`]) comes from Eden: the same files in the same layout, in folders
+//! of its own.
 
 use crate::bios::BiosState;
 use crate::retrodeck::FLATPAK_ID;
@@ -20,10 +22,19 @@ use std::path::{Path, PathBuf};
 
 /// RetroDECK's (ES-DE's) folder and RomM's slug for the Switch.
 pub const SYSTEM: &str = "switch";
+/// RomM's slug for the Switch 2, and the folder its games go in (RetroDECK has none).
+pub const SYSTEM_2: &str = "switch-2";
 
-/// Eden's folders as RetroDECK runs it.
+/// Is a RomM platform the Switch 2?
+pub fn is_switch_2(fs_slug: &str, slug: &str) -> bool {
+    [fs_slug, slug].contains(&SYSTEM_2)
+}
+
+/// Where Eden, or an emulator made from it, keeps keys and firmware.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Eden {
+    /// The emulator's name, for messages.
+    pub name: &'static str,
     pub keys: PathBuf,
     /// Installed firmware (`nand/system/Contents/registered`).
     pub firmware: PathBuf,
@@ -58,6 +69,7 @@ impl Eden {
             .map(PathBuf::from)
             .unwrap_or_else(|| data.join("nand"));
         Self {
+            name: "Eden",
             keys: data.join("keys"),
             firmware: nand.join("system/Contents/registered"),
         }
@@ -71,12 +83,74 @@ impl Eden {
         Self::read(&ini, &app.join("data/eden"))
     }
 
+    /// Lichii for the user with home `home`.
+    pub fn lichii(home: &Path) -> Self {
+        let ini = std::fs::read_to_string(crate::lichii::config(home)).unwrap_or_default();
+        Self {
+            name: "Lichii",
+            ..Self::read(&ini, &crate::lichii::data(home))
+        }
+    }
+
+    /// Copy the keys and firmware this one lacks from `other`: both use the same files.
+    /// Returns how many files were copied.
+    pub fn fill_from(&self, other: &Eden) -> Result<u32> {
+        let mut n = 0;
+        if !has_keys(self) && has_keys(other) {
+            for f in files_in(&other.keys, |f| f == "prod.keys" || f == "title.keys")? {
+                n += u32::from(put(
+                    &self.keys.join(&f),
+                    &std::fs::read(other.keys.join(&f))?,
+                )?);
+            }
+        }
+        if !self.has_firmware() && other.has_firmware() {
+            // Copied beside its place first, so an interrupted copy never looks installed.
+            let mut part = self.firmware.as_os_str().to_os_string();
+            part.push(".romulus-part");
+            let part = PathBuf::from(part);
+            if part.exists() {
+                // Only ever Romulus' own unfinished copy.
+                std::fs::remove_dir_all(&part)?;
+            }
+            std::fs::create_dir_all(&part)?;
+            let names = files_in(&other.firmware, is_nca)?;
+            for f in &names {
+                std::fs::copy(other.firmware.join(f), part.join(f))?;
+            }
+            std::fs::create_dir_all(&self.firmware)?;
+            for f in &names {
+                std::fs::rename(part.join(f), self.firmware.join(f))?;
+                n += 1;
+            }
+            std::fs::remove_dir_all(&part)?;
+        }
+        if n > 0 {
+            tracing::info!(
+                "copied {n} key and firmware files from {} to {}",
+                other.name,
+                self.name
+            );
+        }
+        Ok(n)
+    }
+
     pub fn has_firmware(&self) -> bool {
         std::fs::read_dir(&self.firmware).is_ok_and(|r| {
             r.flatten()
                 .any(|e| is_nca(&e.file_name().to_string_lossy()))
         })
     }
+}
+
+/// Names of the files in `dir` that `wanted` accepts.
+fn files_in(dir: &Path, wanted: impl Fn(&str) -> bool) -> Result<Vec<String>> {
+    Ok(std::fs::read_dir(dir)?
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| wanted(n))
+        .collect())
 }
 
 fn is_nca(name: &str) -> bool {
@@ -281,14 +355,20 @@ fn unzip(eden: &Eden, name: &str, bytes: &[u8]) -> Result<PathBuf> {
                 ncas += 1;
             }
         } else if ext(&file) == "keys" {
-            tracing::info!("{file} is already in Eden's keys; kept it");
+            tracing::info!("{file} is already in {}'s keys; kept it", eden.name);
         }
     }
     if keys + ncas == 0 {
         return Err(bad(&if skipped > 0 {
-            "Eden already has firmware; not mixing in another version"
+            format!(
+                "{} already has firmware; not mixing in another version",
+                eden.name
+            )
         } else {
-            "nothing new for Eden in it (no keys or firmware it doesn't have)"
+            format!(
+                "nothing new for {} in it (no keys or firmware it doesn't have)",
+                eden.name
+            )
         }));
     }
     tracing::info!("installed {keys} Switch keys and {ncas} firmware files from {name}");
@@ -317,7 +397,8 @@ pub fn title_id(romm: Option<&str>, launch: &Path, files: &[PathBuf]) -> Option<
     let in_name = |p: &Path| {
         let name = p.file_name()?.to_string_lossy().into_owned();
         name.split(['[', ']', '(', ')', ' ', '_', '.'])
-            .find(|p| valid(p) && p.starts_with("01"))
+            // Switch 2 games' IDs start with 04.
+            .find(|p| valid(p) && (p.starts_with("01") || p.starts_with("04")))
             .map(str::to_string)
     };
     let id = romm
@@ -348,14 +429,15 @@ pub fn eden_launcher(home: &Path) -> Option<String> {
         .then(|| "/var/data/retrodeck/external_components/eden/component_launcher.sh".into())
 }
 
-/// Why Eden can't run Switch games yet (no `prod.keys`), or None.
+/// Why the emulator can't run games yet (no `prod.keys`), or None.
 pub fn keys_problem(eden: &Eden) -> Option<String> {
     if has_keys(eden) {
         return None;
     }
     Some(format!(
-        "Eden needs your Switch's prod.keys, and RomM has none for Switch. Add it to RomM's \
+        "{} needs your Switch's prod.keys, and RomM has none for Switch. Add it to RomM's \
          Switch BIOS files, or copy it to {}, then try again.",
+        eden.name,
         eden.keys.display()
     ))
 }
@@ -557,6 +639,58 @@ mod tests {
     }
 
     #[test]
+    fn switch_2_games_have_ids_starting_with_04() {
+        let game = Path::new("/roms/switch-2/Game [040041E0212AE000][v0].nsp");
+        assert_eq!(
+            title_id(None, game, &[]).as_deref(),
+            Some("040041E0212AE000")
+        );
+        assert_eq!(
+            title_id(Some("040041E0212AE800"), game, &[]).as_deref(),
+            Some("040041E0212AE000")
+        );
+        assert!(is_switch_2("switch-2", "switch-2"));
+        assert!(is_switch_2("ns2", "switch-2"));
+        assert!(!is_switch_2("switch", "switch"));
+    }
+
+    #[test]
+    fn lichii_takes_keys_and_firmware_from_eden() {
+        let home = tempfile::tempdir().unwrap();
+        let eden = Eden::read("", &home.path().join("eden"));
+        let lichii = Eden::lichii(home.path());
+        assert_eq!(lichii.keys, home.path().join(".local/share/lichii/keys"));
+        // Eden has nothing either.
+        assert_eq!(lichii.fill_from(&eden).unwrap(), 0);
+        assert!(keys_problem(&lichii).unwrap().starts_with("Lichii needs"));
+        std::fs::create_dir_all(&eden.keys).unwrap();
+        std::fs::create_dir_all(&eden.firmware).unwrap();
+        for f in ["prod.keys", "title.keys", "prod.keys_autogenerated"] {
+            std::fs::write(eden.keys.join(f), f).unwrap();
+        }
+        std::fs::write(eden.firmware.join("0a.nca"), "fw").unwrap();
+        // A title.keys of Lichii's own is kept.
+        std::fs::create_dir_all(&lichii.keys).unwrap();
+        std::fs::write(lichii.keys.join("title.keys"), "mine").unwrap();
+        assert_eq!(lichii.fill_from(&eden).unwrap(), 2);
+        assert!(has_keys(&lichii) && lichii.has_firmware());
+        let title = std::fs::read_to_string(lichii.keys.join("title.keys")).unwrap();
+        assert_eq!(title, "mine");
+        assert!(!lichii.keys.join("prod.keys_autogenerated").exists());
+        // Eden keeps its files, and a second firmware version never mixes in.
+        assert!(has_keys(&eden) && eden.has_firmware());
+        std::fs::write(eden.firmware.join("0b.nca"), "newer").unwrap();
+        assert_eq!(lichii.fill_from(&eden).unwrap(), 0);
+        assert!(!lichii.firmware.join("0b.nca").exists());
+        assert!(
+            !lichii
+                .firmware
+                .with_file_name("registered.romulus-part")
+                .exists()
+        );
+    }
+
+    #[test]
     fn title_ids_from_updates_and_dlc_beside_the_game() {
         // As RomM sent 13 Sentinels to the Deck: the game has no ID, its update does.
         let dir = PathBuf::from("/sd/roms/switch/13 Sentinels Aegis Rim");
@@ -587,6 +721,7 @@ mod tests {
             Some("/var/data/retrodeck/external_components/eden/component_launcher.sh")
         );
         let eden = Eden {
+            name: "Eden",
             keys: home.path().join("keys"),
             firmware: home.path().join("fw"),
         };

@@ -5,11 +5,12 @@
 //! - [`plan`]: which files of a ROM to download, where to, and which one to launch.
 //! - [`eden`]: downloading Eden and installing it into RetroDECK.
 //! - [`install`]: downloading (resumable, checked) and removing installs.
+//! - [`lichii`]: downloading Lichii, which runs Switch 2 games.
 //! - [`play`]: starting a game and timing the session.
 //! - [`ps3`]: PS3 disc dumps and ISOs, which RPCS3 boots directly.
 //! - [`proton`]: Windows games, run with Steam's Proton.
 //! - [`sfo`]: reading `param.sfo` (PS3 and Vita title IDs).
-//! - [`switch`]: Switch keys, firmware and emulator checks for Eden.
+//! - [`switch`]: Switch keys, firmware and emulator checks for Eden and Lichii.
 //! - [`vita`]: PS Vita games, which Vita3K installs before RetroDECK can start them.
 //!
 //! Nothing here touches save data: installs only ever create and remove the ROM files
@@ -22,6 +23,8 @@ pub mod eden;
 #[cfg(feature = "desktop")]
 pub mod env;
 pub mod install;
+#[cfg(feature = "desktop")]
+pub mod lichii;
 pub mod plan;
 #[cfg(feature = "desktop")]
 pub mod play;
@@ -42,7 +45,8 @@ pub use install::{Installed, install, remove};
 pub use plan::{Plan, PlannedFile, plan};
 #[cfg(feature = "desktop")]
 pub use play::{
-    Session, has_gamescope, install_from_discs, play, play_eden, play_proton, play_rpcs3, play_vita,
+    Session, has_gamescope, install_from_discs, play, play_eden, play_lichii, play_proton,
+    play_rpcs3, play_vita,
 };
 pub use retrodeck::RetroDeck;
 

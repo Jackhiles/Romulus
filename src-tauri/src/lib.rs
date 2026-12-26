@@ -7,6 +7,7 @@ mod eden;
 mod games;
 #[cfg(not(target_os = "android"))]
 mod input;
+mod lichii;
 mod logging;
 mod mobile;
 mod music;
@@ -168,6 +169,10 @@ pub fn run() {
             eden::eden_latest,
             eden::install_eden,
             eden::use_eden,
+            lichii::lichii_status,
+            lichii::lichii_latest,
+            lichii::install_lichii,
+            lichii::lichii_files,
             games::retrodeck_status,
             games::folder_access,
             games::install_status,

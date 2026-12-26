@@ -23,6 +23,7 @@ use crate::{Error, Result};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
+use sha2::Sha256;
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
 
@@ -152,6 +153,82 @@ pub fn parse_zsync(bytes: &[u8]) -> Option<ZsyncInfo> {
     })
 }
 
+/// The published checksum of a download (hex, lower case).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) enum Checksum {
+    Sha1(String),
+    Sha256(String),
+}
+
+enum Hasher {
+    Sha1(Sha1),
+    Sha256(Sha256),
+}
+
+impl Checksum {
+    fn hasher(&self) -> Hasher {
+        match self {
+            Checksum::Sha1(_) => Hasher::Sha1(Sha1::new()),
+            Checksum::Sha256(_) => Hasher::Sha256(Sha256::new()),
+        }
+    }
+
+    fn matches(&self, h: Hasher) -> bool {
+        match (self, h) {
+            (Checksum::Sha1(want), Hasher::Sha1(h)) => hex::encode(h.finalize()) == *want,
+            (Checksum::Sha256(want), Hasher::Sha256(h)) => hex::encode(h.finalize()) == *want,
+            _ => false,
+        }
+    }
+}
+
+impl Hasher {
+    fn update(&mut self, bytes: &[u8]) {
+        match self {
+            Hasher::Sha1(h) => h.update(bytes),
+            Hasher::Sha256(h) => h.update(bytes),
+        }
+    }
+}
+
+/// An emulator's AppImage to download, and what it must turn out to be.
+pub(crate) struct AppImage<'a> {
+    /// The emulator's name, for messages.
+    pub emulator: &'a str,
+    pub file_name: &'a str,
+    pub url: &'a str,
+    pub length: u64,
+    pub checksum: Checksum,
+}
+
+/// Download `app` and unpack it to `part/app` (a fresh folder `part`, removed again on
+/// failure).
+pub(crate) async fn fetch(
+    http: &reqwest::Client,
+    app: &AppImage<'_>,
+    part: &Path,
+    progress: &impl Fn(Progress),
+) -> Result<()> {
+    if part.exists() {
+        // Only ever Romulus' own unfinished install.
+        std::fs::remove_dir_all(part)?;
+    }
+    std::fs::create_dir_all(part)?;
+    let result = async {
+        let appimage = part.join(app.file_name);
+        download(http, app, &appimage, progress).await?;
+        progress(Progress::Unpacking);
+        unpack(app.emulator, &appimage, part).await?;
+        std::fs::remove_file(&appimage)?;
+        Ok::<(), Error>(())
+    }
+    .await;
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(part);
+    }
+    result
+}
+
 /// What Romulus records about its install.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Installed {
@@ -162,7 +239,7 @@ pub struct Installed {
 /// Eden as installed in RetroDECK's external components.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Status {
-    /// `component_launcher.sh` is there (by Romulus or not).
+    /// The emulator (Eden: `component_launcher.sh`) is there (by Romulus or not).
     pub present: bool,
     /// Romulus' install, when it is one.
     pub installed: Option<Installed>,
@@ -172,10 +249,19 @@ pub fn status(home: &Path) -> Status {
     let dir = components_dir(home).join("eden");
     Status {
         present: dir.join("component_launcher.sh").is_file(),
-        installed: std::fs::read_to_string(dir.join(MARKER))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok()),
+        installed: read_marker(&dir),
     }
+}
+
+/// What Romulus recorded in an emulator folder it installed.
+pub(crate) fn read_marker(dir: &Path) -> Option<Installed> {
+    serde_json::from_str(&std::fs::read_to_string(dir.join(MARKER)).ok()?).ok()
+}
+
+pub(crate) fn write_marker(dir: &Path, installed: &Installed) -> Result<()> {
+    let json = serde_json::to_string_pretty(installed).map_err(|e| Error::Setup(e.to_string()))?;
+    std::fs::write(dir.join(MARKER), json)?;
+    Ok(())
 }
 
 /// Stage of [`install`], for progress.
@@ -215,50 +301,39 @@ pub async fn install(
     let components = components_dir(home);
     std::fs::create_dir_all(&components)?;
     let part = components.join("eden.romulus-part");
-    if part.exists() {
-        // Only ever Romulus' own unfinished install.
-        std::fs::remove_dir_all(&part)?;
-    }
-    std::fs::create_dir_all(&part)?;
-    let result = async {
-        let appimage = part.join(&release.file_name);
-        download(http, release, &info, &appimage, &progress).await?;
-        progress(Progress::Unpacking);
-        unpack(&appimage, &part).await?;
-        std::fs::remove_file(&appimage)?;
-        Ok::<(), Error>(())
-    }
-    .await;
-    if let Err(e) = result {
-        let _ = std::fs::remove_dir_all(&part);
-        return Err(e);
-    }
+    let app = AppImage {
+        emulator: "Eden",
+        file_name: &release.file_name,
+        url: &release.url,
+        length: info.length,
+        checksum: Checksum::Sha1(info.sha1),
+    };
+    fetch(http, &app, &part, &progress).await?;
     let installed = Installed {
         version: release.version.clone(),
         file_name: release.file_name.clone(),
     };
     write_launcher(&part, &installed)?;
-    replace(&components, &part)?;
+    replace(&components, "eden", &part)?;
     tracing::info!("installed Eden {} into RetroDECK", release.version);
     Ok(installed)
 }
 
 async fn download(
     http: &reqwest::Client,
-    release: &EdenRelease,
-    info: &ZsyncInfo,
+    app: &AppImage<'_>,
     dest: &Path,
     progress: &impl Fn(Progress),
 ) -> Result<()> {
-    let net = |e: reqwest::Error| Error::Setup(format!("downloading Eden: {e}"));
+    let net = |e: reqwest::Error| Error::Setup(format!("downloading {}: {e}", app.emulator));
     let resp = http
-        .get(&release.url)
+        .get(app.url)
         .send()
         .await
         .and_then(|r| r.error_for_status())
         .map_err(net)?;
     let mut file = tokio::fs::File::create(dest).await?;
-    let mut hasher = Sha1::new();
+    let mut hasher = app.checksum.hasher();
     let mut done = 0u64;
     let mut stream = resp.bytes_stream();
     let mut last = 0u64;
@@ -267,27 +342,27 @@ async fn download(
         hasher.update(&chunk);
         file.write_all(&chunk).await?;
         done += chunk.len() as u64;
-        if done > info.length {
-            return Err(Error::Corrupt(release.file_name.clone()));
+        if done > app.length {
+            return Err(Error::Corrupt(app.file_name.to_string()));
         }
-        if done - last >= 512 * 1024 || done == info.length {
+        if done - last >= 512 * 1024 || done == app.length {
             last = done;
             progress(Progress::Downloading {
                 done,
-                total: info.length,
+                total: app.length,
             });
         }
     }
     file.flush().await?;
     file.sync_all().await?;
-    if done != info.length || hex::encode(hasher.finalize()) != info.sha1 {
-        return Err(Error::Corrupt(release.file_name.clone()));
+    if done != app.length || !app.checksum.matches(hasher) {
+        return Err(Error::Corrupt(app.file_name.to_string()));
     }
     Ok(())
 }
 
 /// `<appimage> --appimage-extract` in `dir`, then `squashfs-root` becomes `dir/app`.
-async fn unpack(appimage: &Path, dir: &Path) -> Result<()> {
+async fn unpack(emulator: &str, appimage: &Path, dir: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -306,13 +381,13 @@ async fn unpack(appimage: &Path, dir: &Path) -> Result<()> {
         tokio::process::Command::from(cmd).output(),
     )
     .await
-    .map_err(|_| Error::Setup("unpacking Eden took too long".into()))?
-    .map_err(|e| Error::Setup(format!("could not unpack Eden: {e}")))?;
+    .map_err(|_| Error::Setup(format!("unpacking {emulator} took too long")))?
+    .map_err(|e| Error::Setup(format!("could not unpack {emulator}: {e}")))?;
     let root = dir.join("squashfs-root");
     if !out.status.success() || !root.join("AppRun").exists() {
         let why = String::from_utf8_lossy(&out.stderr);
         return Err(Error::Setup(format!(
-            "could not unpack Eden ({}): {}",
+            "could not unpack {emulator} ({}): {}",
             out.status,
             why.lines().last().unwrap_or("no details")
         )));
@@ -336,15 +411,13 @@ fn write_launcher(dir: &Path, installed: &Installed) -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
     }
-    let json = serde_json::to_string_pretty(installed).map_err(|e| Error::Setup(e.to_string()))?;
-    std::fs::write(dir.join(MARKER), json)?;
-    Ok(())
+    write_marker(dir, installed)
 }
 
-/// Put the finished `part` folder in place as `components/eden`. Romulus' previous
-/// install is removed; anything else there is kept as `eden.backup-<unix time>`.
-fn replace(components: &Path, part: &Path) -> Result<()> {
-    let target = components.join("eden");
+/// Put the finished `part` folder in place as `parent/<name>`. Romulus' previous install
+/// is removed; anything else there is kept as `<name>.backup-<unix time>`.
+pub(crate) fn replace(parent: &Path, name: &str, part: &Path) -> Result<()> {
+    let target = parent.join(name);
     let mut old_ours = None;
     if target.exists() || target.is_symlink() {
         let ours = target.join(MARKER).is_file() && !target.is_symlink();
@@ -353,9 +426,9 @@ fn replace(components: &Path, part: &Path) -> Result<()> {
             .map(|d| d.as_secs())
             .unwrap_or_default();
         let aside = if ours {
-            components.join("eden.romulus-old")
+            parent.join(format!("{name}.romulus-old"))
         } else {
-            components.join(format!("eden.backup-{secs}"))
+            parent.join(format!("{name}.backup-{secs}"))
         };
         if ours && aside.exists() {
             std::fs::remove_dir_all(&aside)?;
@@ -364,7 +437,7 @@ fn replace(components: &Path, part: &Path) -> Result<()> {
         if ours {
             old_ours = Some(aside);
         } else {
-            tracing::info!("kept the previous Eden folder as {}", aside.display());
+            tracing::info!("kept the previous {name} folder as {}", aside.display());
         }
     }
     std::fs::rename(part, &target)?;
@@ -543,7 +616,17 @@ pub fn set_deck_controls(home: &Path, backups: &Path) -> Result<bool> {
         .join(".var/app")
         .join(FLATPAK_ID)
         .join("config/eden/qt-config.ini");
-    let old = std::fs::read_to_string(&path).ok();
+    set_controls(&path, backups)
+}
+
+/// [`set_deck_controls`] for the settings file `path` of Eden or an emulator made from it.
+pub(crate) fn set_controls(path: &Path, backups: &Path) -> Result<bool> {
+    let old = match std::fs::read_to_string(path) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        // Never replace settings that can't be read (and so not backed up).
+        Err(e) => return Err(e.into()),
+    };
     let Some(new) = with_deck_controls(old.as_deref().unwrap_or_default()) else {
         return Ok(false);
     };
@@ -555,11 +638,16 @@ pub fn set_deck_controls(home: &Path, backups: &Path) -> Result<bool> {
             .unwrap_or_default();
         std::fs::write(backups.join(format!("qt-config-{secs}.ini")), old)?;
     }
-    std::fs::create_dir_all(path.parent().unwrap_or(home))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let tmp = path.with_extension("ini.romulus-part");
     std::fs::write(&tmp, new)?;
-    std::fs::rename(&tmp, &path)?;
-    tracing::info!("set Eden's player 1 to the Steam Deck controller");
+    std::fs::rename(&tmp, path)?;
+    tracing::info!(
+        "set player 1 to the Steam Deck controller in {}",
+        path.display()
+    );
     Ok(true)
 }
 
@@ -681,7 +769,7 @@ mod tests {
         // Someone else's Eden: kept aside.
         make("eden", false);
         let part = make("eden.romulus-part", true);
-        replace(comps, &part).unwrap();
+        replace(comps, "eden", &part).unwrap();
         assert_eq!(
             std::fs::read_to_string(comps.join("eden/app/AppRun")).unwrap(),
             "eden.romulus-part"
@@ -696,7 +784,7 @@ mod tests {
         // Romulus' own: replaced, nothing left over.
         let part = make("eden.romulus-part", true);
         std::fs::write(part.join("app/AppRun"), "second").unwrap();
-        replace(comps, &part).unwrap();
+        replace(comps, "eden", &part).unwrap();
         assert_eq!(
             std::fs::read_to_string(comps.join("eden/app/AppRun")).unwrap(),
             "second"
@@ -748,7 +836,7 @@ mod tests {
             "#!/bin/sh\n[ \"$1\" = --appimage-extract ] || exit 2\nmkdir -p squashfs-root\nprintf '#!/bin/sh\\n' > squashfs-root/AppRun\n",
         )
         .unwrap();
-        unpack(&fake, d.path()).await.unwrap();
+        unpack("Eden", &fake, d.path()).await.unwrap();
         assert!(d.path().join("app/AppRun").is_file());
         // Newer runtimes: AppDir, with squashfs-root linking to it.
         let d2 = tempfile::tempdir().unwrap();
@@ -758,13 +846,16 @@ mod tests {
             "#!/bin/sh\nmkdir -p AppDir\nprintf '#!/bin/sh\\n' > AppDir/AppRun\nln -s ./AppDir squashfs-root\n",
         )
         .unwrap();
-        unpack(&linked, d2.path()).await.unwrap();
+        unpack("Eden", &linked, d2.path()).await.unwrap();
         assert!(d2.path().join("app/AppRun").is_file());
         assert!(!d2.path().join("app").is_symlink());
         assert!(!d2.path().join("squashfs-root").exists());
         let broken = d.path().join("Broken.AppImage");
         std::fs::write(&broken, "#!/bin/sh\necho 'not an AppImage' >&2\nexit 1\n").unwrap();
-        let e = unpack(&broken, d.path()).await.unwrap_err().to_string();
+        let e = unpack("Eden", &broken, d.path())
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("not an AppImage"), "{e}");
     }
 

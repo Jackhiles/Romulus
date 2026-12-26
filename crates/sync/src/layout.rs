@@ -29,6 +29,9 @@ pub struct Dirs {
     /// Eden's `qt-config.ini` and data folder (keys, NAND) as RetroDECK runs it.
     pub eden_config: PathBuf,
     pub eden_data: PathBuf,
+    /// Lichii's (Switch 2), on the host and laid out like Eden's.
+    pub lichii_config: PathBuf,
+    pub lichii_data: PathBuf,
     /// RetroDECK's flatpak data folder, which its emulators see as `/var/data`.
     pub flatpak_data: PathBuf,
 }
@@ -55,6 +58,8 @@ impl Dirs {
             rpcs3_vfs: cfg.join("rpcs3/vfs.yml"),
             eden_config: cfg.join("eden/qt-config.ini"),
             eden_data: data.join("eden"),
+            lichii_config: home.join(".config/lichii/qt-config.ini"),
+            lichii_data: home.join(".local/share/lichii"),
             flatpak_data: data,
         }
     }
@@ -525,6 +530,27 @@ pub fn locate(
             let dir = crate::eden::save_dir(&eden, title)?;
             Ok(zipped(SaveSpec::Folder { dir }, emu))
         }
+        Emulator::Lichii => {
+            let title = save_target
+                .filter(|t| crate::eden::valid_title_id(t))
+                .ok_or("Romulus couldn't find this Switch 2 game's title ID")?;
+            let ini = std::fs::read_to_string(&dirs.lichii_config).unwrap_or_default();
+            let lichii = crate::eden::EdenDirs::read(&ini, &dirs.lichii_data);
+            let find = |t: &str| {
+                crate::eden::save_dir(&lichii, t).map_err(|e| e.replace("Eden", "Lichii"))
+            };
+            let mut dir = find(title)?;
+            // A Switch 2 Edition (`04...`) may keep its save under the Switch game's ID
+            // (`01...`).
+            if !dir.is_dir()
+                && let Some(rest) = title.strip_prefix("04")
+                && let Ok(switch) = find(&format!("01{rest}"))
+                && switch.is_dir()
+            {
+                dir = switch;
+            }
+            Ok(zipped(SaveSpec::Folder { dir }, emu))
+        }
         Emulator::Other { label } => Err(format!("save sync for {label} isn't supported yet")),
     }
 }
@@ -550,6 +576,8 @@ mod tests {
             rpcs3_vfs: d.join("vfs.yml"),
             eden_config: d.join("qt-config.ini"),
             eden_data: d.join("data/eden"),
+            lichii_config: d.join("lichii.ini"),
+            lichii_data: d.join("data/lichii"),
             flatpak_data: d.join("data"),
         }
     }
@@ -855,6 +883,35 @@ mod tests {
         );
         assert_eq!(located.emulator, "eden");
         assert_eq!(located.upload_name, "autosave.zip");
+    }
+
+    #[test]
+    fn lichii_uses_its_own_folders_and_switch_2_editions_saves() {
+        let d = tempfile::tempdir().unwrap();
+        let ds = dirs(d.path(), "", "");
+        let game = Path::new("/roms/switch-2/Game.nsp");
+        let l = |t: Option<&str>| locate(&Emulator::Lichii, game, &ds, t, None);
+        assert!(l(None).unwrap_err().contains("Switch 2"));
+        assert!(l(Some("040041E0212AE000")).unwrap_err().contains("Lichii"));
+        let user = ds
+            .lichii_data
+            .join("nand/user/save/0000000000000000/0123456789ABCDEF0123456789ABCDEF");
+        std::fs::create_dir_all(&user).unwrap();
+        let at = |t: &str| SaveSpec::Folder { dir: user.join(t) };
+        let located = l(Some("040041E0212AE000")).unwrap();
+        assert_eq!(located.spec, at("040041E0212AE000"));
+        assert_eq!(located.emulator, "lichii");
+        // Only the Switch game's save exists: that one. Its own wins once it exists.
+        std::fs::create_dir_all(user.join("010041E0212AE000")).unwrap();
+        assert_eq!(
+            l(Some("040041E0212AE000")).unwrap().spec,
+            at("010041E0212AE000")
+        );
+        std::fs::create_dir_all(user.join("040041E0212AE000")).unwrap();
+        assert_eq!(
+            l(Some("040041E0212AE000")).unwrap().spec,
+            at("040041E0212AE000")
+        );
     }
 
     #[test]

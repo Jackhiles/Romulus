@@ -219,6 +219,12 @@ export const api = {
   edenLatest: () => invoke<string>('eden_latest'),
   installEden: () => invoke<string>('install_eden'),
   useEden: () => invoke<void>('use_eden'),
+  lichiiStatus: () => invoke<LichiiStatus>('lichii_status'),
+  /** Lichii's newest stable version (asks GitHub). */
+  lichiiLatest: () => invoke<string>('lichii_latest'),
+  installLichii: () => invoke<string>('install_lichii'),
+  /** Get the keys and firmware Lichii lacks, from Eden or RomM; how many files were placed. */
+  lichiiFiles: () => invoke<number>('lichii_files'),
   restartApp: () => invoke<void>('restart_app'),
   whatsNew: () => invoke<string | null>('whats_new'),
   settings: () => invoke<Settings>('settings'),
@@ -256,10 +262,24 @@ export interface EdenStatus {
   installing: boolean
 }
 
+/** Lichii (the Switch 2 emulator) as Romulus installs it. */
+export interface LichiiStatus {
+  supported: boolean
+  present: boolean
+  version: string | null
+  keys: boolean
+  firmware: boolean
+  installing: boolean
+}
+
 export type EdenProgress = { stage: 'downloading'; done: number; total: number } | { stage: 'unpacking' }
 
 export function onEdenProgress(f: (p: EdenProgress) => void): Promise<UnlistenFn> {
   return listen<EdenProgress>('eden-progress', (e) => f(e.payload))
+}
+
+export function onLichiiProgress(f: (p: EdenProgress) => void): Promise<UnlistenFn> {
+  return listen<EdenProgress>('lichii-progress', (e) => f(e.payload))
 }
 
 export function onUpdateProgress(f: (done: number, total: number | null) => void): Promise<UnlistenFn> {

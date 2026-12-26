@@ -185,6 +185,7 @@ pub fn locate(
         Emulator::Vita3k => Err("Vita3K has no save states".into()),
         Emulator::Rpcs3 => Err("state sync for RPCS3 isn't supported yet".into()),
         Emulator::Eden => Err("Eden has no save states".into()),
+        Emulator::Lichii => Err("state sync for Lichii isn't supported yet".into()),
         Emulator::Other { label } => Err(format!("state sync for {label} isn't supported yet")),
     }
 }
@@ -784,6 +785,8 @@ mod tests {
             rpcs3_vfs: PathBuf::from("/x"),
             eden_config: PathBuf::from("/x"),
             eden_data: PathBuf::from("/x"),
+            lichii_config: PathBuf::from("/x"),
+            lichii_data: PathBuf::from("/x"),
             flatpak_data: PathBuf::from("/data"),
         };
         let swan = Emulator::RetroArch {

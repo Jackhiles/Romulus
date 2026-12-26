@@ -17,7 +17,9 @@ download by themselves (sign in with a pairing code for this; Romulus checks eve
 lists more games like it. Game lists filter by genre, players, region, rating and what is
 on the Deck or not played yet (X). Activity (in Settings, or Tools in the console
 layouts) has your play stats from every device, who is playing right now and RomM's
-notifications; while you play, RomM shows the game as being played. Windows games (RomM's
+notifications; while you play, RomM shows the game as being played. Switch 2 games run in
+Lichii, an experimental emulator that Settings → Saves, BIOS & emulators → **Switch 2
+emulator** installs; it uses the same keys and firmware as the Switch. Windows games (RomM's
 "PC (Microsoft Windows)" platform) download into a `windows` folder beside RetroDECK's
 systems, zips are unpacked, and they run with Steam's Proton (GE-Proton if you have it,
 else the newest Proton; pick one in Settings → Saves, BIOS & emulators). Install
@@ -122,6 +124,7 @@ effects** (no screenshot backdrops or animations, for older hardware).
 | Logs | `~/.local/state/romulus/logs/` |
 | Save backups | `~/.local/share/romulus/backups/<game id>/` (every save Romulus replaces, and Windows games' saves each time you play; restore from Settings → Saves & BIOS → Save backups); replaced save states in `backups/states/<game id>/` |
 | Your own game music | `~/.local/share/romulus/music/` (a file named like the game, e.g. `Katamari Damacy.mp3`) |
+| Lichii, when installed from Settings | `~/.local/share/romulus/emulators/lichii/`; its keys, firmware and saves are in its own folder, `~/.local/share/lichii/` |
 | Windows games' Wine prefixes (their saves) | `~/.local/share/romulus/proton/<game id>/` (kept when a game is removed) |
 | Credentials | `~/.config/romulus/credentials.json` (readable only by you) |
 

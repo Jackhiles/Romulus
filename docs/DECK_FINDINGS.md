@@ -288,3 +288,22 @@ backup.
 - Eden won't run games without `prod.keys` in `data/eden/keys/`; RomM's Switch firmware
   on the developer's server has the firmware zip but no keys. Romulus says so before
   starting a Switch game.
+
+## Switch 2 (Lichii, checked 2026-12-26 from Lichii's and RomM's sources, not run yet)
+
+- RomM's slug is `switch-2` (`utils/platform_slugs.py`). ES-DE and RetroDECK have no Switch 2
+  system, so Romulus makes `roms/switch-2/` and starts the games itself.
+- The emulators are forks of Eglantine, which came from Eden. Lichii
+  (`github.com/zortos293/Lichii`) is the one with stable releases (`build-N`; nightlies are
+  pre-releases) and GitHub SHA-256 digests; Eglantine only has daily builds. Its README warns
+  that sites like lichii.org are fakes: only use the GitHub releases.
+- Romulus installs `lichii-linux-x86_64-pgo.AppImage`, unpacked, to
+  `~/.local/share/romulus/emulators/lichii/app/` and runs `AppRun -f -g <rom>` on the host.
+- Eden's layout under its own name: `~/.config/lichii/qt-config.ini`, `~/.local/share/lichii/`
+  (`keys/`, `nand/system/Contents/registered`, `nand/user/save/...`, `profiles.dat`).
+- It uses the Switch's `prod.keys` and firmware. Romulus takes RomM's `switch-2` firmware
+  files, else copies Eden's, else takes RomM's `switch` ones.
+- Title IDs start with `04` (Switch: `01`). A Switch 2 Edition's save may be under the
+  Switch ID, which is used when only that folder exists.
+- On its first start Lichii asks whether to import data when the host has a
+  `~/.local/share/{eden,citron,sudachi,suyu,yuzu}` folder (RetroDECK's Eden isn't there).

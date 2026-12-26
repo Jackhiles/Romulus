@@ -1,6 +1,6 @@
 //! BIOS commands: what RomM has per system, what is on the device, and downloading the
 //! missing files. Placement and checks are in `launcher::bios` (Switch keys and firmware,
-//! which go to Eden, in `launcher::switch`).
+//! which go to Eden and Lichii, in `launcher::switch`).
 
 use crate::games::retrodeck;
 use crate::state::{AppState, lock};
@@ -40,15 +40,23 @@ async fn parts(
     Ok((s.client.clone(), s.cache.clone()))
 }
 
-/// Switch keys and firmware go to Eden, not RetroDECK's `bios` folder.
-fn is_switch(slug: &str) -> bool {
+/// Switch keys and firmware go to Eden (Switch 2: Lichii), not RetroDECK's `bios` folder.
+fn switch_emulator(slug: &str) -> Option<launcher::switch::Eden> {
+    use launcher::switch::{Eden, SYSTEM, SYSTEM_2};
     // Android: the player's own emulator app keeps its keys; Romulus doesn't place them.
-    slug == launcher::switch::SYSTEM && !cfg!(target_os = "android")
+    if cfg!(target_os = "android") {
+        return None;
+    }
+    let home = crate::games::home();
+    match slug {
+        SYSTEM => Some(Eden::retrodeck(&home)),
+        SYSTEM_2 => Some(Eden::lichii(&home)),
+        _ => None,
+    }
 }
 
 fn check(root: &std::path::Path, slug: &str, fw: &romm_api::Firmware) -> BiosState {
-    if is_switch(slug) {
-        let eden = launcher::switch::Eden::retrodeck(&crate::games::home());
+    if let Some(eden) = switch_emulator(slug) {
         return launcher::switch::check(&eden, fw);
     }
     bios::check(root, slug, fw)
@@ -60,8 +68,7 @@ fn install(
     fw: &romm_api::Firmware,
     bytes: &[u8],
 ) -> launcher::Result<std::path::PathBuf> {
-    if is_switch(slug) {
-        let eden = launcher::switch::Eden::retrodeck(&crate::games::home());
+    if let Some(eden) = switch_emulator(slug) {
         return launcher::switch::install(&eden, fw, bytes);
     }
     bios::install(root, slug, fw, bytes)
@@ -90,7 +97,8 @@ pub async fn bios_status(state: State<'_, AppState>) -> Res<Vec<BiosSystem>> {
             platform_id: p.id,
             name: p.name.clone(),
             slug: p.slug.clone(),
-            supported: is_switch(&p.slug) || bios::target_dir(&root, &p.slug).is_some(),
+            supported: switch_emulator(&p.slug).is_some()
+                || bios::target_dir(&root, &p.slug).is_some(),
             files: Vec::new(),
         });
         let st = check(&root, &p.slug, &fw);
@@ -130,6 +138,7 @@ pub async fn download_bios(state: State<'_, AppState>, platform_id: i64) -> Res<
     download_missing(&client, &root, platform_id, &slug).await
 }
 
+/// Place `platform_id`'s missing files as BIOS of the system `slug`.
 async fn download_missing(
     client: &romm_api::Client,
     root: &std::path::Path,
@@ -199,5 +208,62 @@ pub async fn ensure_switch(state: &AppState) -> Res<u32> {
             r.installed
         );
     }
+    Ok(r.installed)
+}
+
+/// Give Lichii (Switch 2) its keys and firmware when it lacks either (desktop). It uses
+/// the Switch's: RomM's Switch 2 files first, then what Eden has here, then RomM's Switch
+/// files. Returns how many files were placed.
+pub async fn ensure_switch_2(state: &AppState) -> Res<u32> {
+    use launcher::switch::{Eden, SYSTEM, SYSTEM_2, has_keys};
+    if cfg!(target_os = "android") {
+        return Ok(0);
+    }
+    let home = crate::games::home();
+    let lichii = Eden::lichii(&home);
+    let ready = || has_keys(&lichii) && lichii.has_firmware();
+    let mut placed = 0;
+    let mut problem = None;
+    for slug in [SYSTEM_2, SYSTEM] {
+        if ready() {
+            break;
+        }
+        if slug == SYSTEM {
+            let (to, from) = (lichii.clone(), Eden::retrodeck(&home));
+            let copied = tokio::task::spawn_blocking(move || to.fill_from(&from))
+                .await
+                .map_err(|e| e.to_string())?;
+            match copied {
+                Ok(n) => placed += n,
+                Err(e) => tracing::warn!("could not copy Eden's keys and firmware: {e}"),
+            }
+            if ready() {
+                break;
+            }
+        }
+        match switch_files_from_romm(state, slug).await {
+            Ok(n) => placed += n,
+            Err(e) => problem = Some(e),
+        }
+    }
+    match problem {
+        Some(e) if !ready() => Err(e),
+        _ => Ok(placed),
+    }
+}
+
+/// Place the missing files of RomM's system `slug` for Lichii.
+async fn switch_files_from_romm(state: &AppState, slug: &str) -> Res<u32> {
+    let (client, cache) = parts(state).await?;
+    let platform = lock(&cache)
+        .platforms_all()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|p| p.slug == slug);
+    let Some(platform) = platform else {
+        return Ok(0);
+    };
+    let root = bios_root(state)?;
+    let r = download_missing(&client, &root, platform.id, launcher::switch::SYSTEM_2).await?;
     Ok(r.installed)
 }

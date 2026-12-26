@@ -221,6 +221,17 @@ Built in `crates/launcher` (see its module docs); still to be checked on a real 
   file counted it always does (`<prefix>/romulus-saves.json`). Unchanged files are hard
   links to the last backup. Restoring leaves files that the backup doesn't have alone.
 
+## Switch 2 (Lichii)
+
+RetroDECK has no Switch 2 system, so like Windows games these run outside it.
+`crates/launcher/src/lichii.rs` installs Lichii (stable GitHub release, SHA-256 checked) in
+`<data>/emulators/lichii`, and Romulus starts it directly. Games go in `roms/switch-2/`,
+which Romulus makes. Lichii comes from Eden, so `launcher::switch` (keys, firmware),
+`eden::set_controls` (Deck controls) and `sync::eden` (saves) serve both. The keys and
+firmware are the Switch's: `bios::ensure_switch_2` takes RomM's `switch-2` files, else copies
+Eden's, else takes RomM's `switch` files, and never replaces any. Saves sync under the
+emulator name `lichii`. On Android the player's own emulator app runs the games.
+
 ## Sync (Phase 3)
 
 Built in `crates/sync` for RetroArch battery saves and PCSX2 folder memory cards (see the

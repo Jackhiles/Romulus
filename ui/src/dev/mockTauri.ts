@@ -56,6 +56,7 @@ const row = (r: FixtureRom) => {
 }
 
 const eden = { supported: true, present: false, version: null as string | null, chosen: false, keys: true, firmware: false, installing: false }
+const lichii = { supported: true, present: false, version: null as string | null, keys: false, firmware: false, installing: false }
 
 // Events: listeners registered through `plugin:event|listen`, fired by emit().
 const callbacks = new Map<number, (e: unknown) => void>()
@@ -123,6 +124,26 @@ const handlers: Record<string, (a: any) => unknown> = {
         }
       }, 200)
     }),
+  lichii_status: () => ({ ...lichii }),
+  lichii_latest: () => '2026.12.5',
+  install_lichii: () =>
+    new Promise((resolve) => {
+      const total = 171543032
+      let done = 0
+      const t = setInterval(() => {
+        done = Math.min(total, done + total / 8)
+        emit('lichii-progress', done < total ? { stage: 'downloading', done, total } : { stage: 'unpacking' })
+        if (done >= total) {
+          clearInterval(t)
+          Object.assign(lichii, { present: true, version: '2026.12.5', keys: true })
+          resolve('2026.12.5')
+        }
+      }, 200)
+    }),
+  lichii_files: () => {
+    lichii.firmware = true
+    return 1
+  },
   use_eden: () => {
     eden.chosen = true
   },

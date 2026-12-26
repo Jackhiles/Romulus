@@ -85,6 +85,7 @@ const OWN_EMULATOR: &[&str] = &[
     "wii",
     "wiiu",
     "switch",
+    "switch-2",
     "psvita",
     "n3ds",
     "3ds",

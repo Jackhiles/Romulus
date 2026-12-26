@@ -131,6 +131,12 @@ pub async fn play_eden(launcher: &str, game: &Path) -> Result<Session> {
     .await
 }
 
+/// Start a Switch 2 game with Romulus' Lichii (see [`crate::lichii`]), on the host.
+pub async fn play_lichii(launch: &crate::lichii::Launch) -> Result<Session> {
+    let args: Vec<&str> = launch.args.iter().map(String::as_str).collect();
+    run_in(&launch.program, &args, &launch.env, None).await
+}
+
 /// Is gamescope installed (on the host, for the Flatpak)?
 pub fn has_gamescope() -> bool {
     crate::env::host_command_with("sh", &[], None)

@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 
 /// Platforms whose emulators keep firmware somewhere Romulus doesn't manage yet.
 const UNSUPPORTED: &[&str] = &[
-    "switch", "xbox", "xbox360", "ps3", "ps4", "psvita", "wiiu", "wii", "3ds", "n3ds", "win",
+    "switch", "switch-2", "xbox", "xbox360", "ps3", "ps4", "psvita", "wiiu", "wii", "3ds", "n3ds",
+    "win",
 ];
 
 /// Where a platform's BIOS files go, or None if Romulus doesn't place them.

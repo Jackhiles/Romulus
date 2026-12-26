@@ -24,6 +24,8 @@ pub enum Emulator {
     Rpcs3,
     /// Switch.
     Eden,
+    /// Switch 2 (Romulus' own install; RetroDECK has no such system).
+    Lichii,
     /// Anything else, by its ES-DE label (e.g. "Vita3K (Standalone)").
     Other {
         label: String,
@@ -43,6 +45,7 @@ impl Emulator {
             Emulator::Vita3k => "vita3k".into(),
             Emulator::Rpcs3 => "rpcs3".into(),
             Emulator::Eden => "eden".into(),
+            Emulator::Lichii => "lichii".into(),
             Emulator::Other { label } => label
                 .to_lowercase()
                 .split(|c: char| !c.is_ascii_alphanumeric())
@@ -63,6 +66,7 @@ impl Emulator {
             Emulator::Vita3k => "Vita3K".into(),
             Emulator::Rpcs3 => "RPCS3".into(),
             Emulator::Eden => "Eden".into(),
+            Emulator::Lichii => "Lichii".into(),
             Emulator::Other { label } => label.clone(),
         }
     }

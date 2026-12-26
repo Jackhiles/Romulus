@@ -232,6 +232,15 @@ pub async fn install_status(state: State<'_, AppState>, rom_id: i64) -> Res<Inst
             None => InstallStatus::NotInstalled,
         });
     }
+    if !cfg!(target_os = "android") && launcher::switch::is_switch_2(fs, slug) {
+        return Ok(if launcher::lichii::supported() {
+            InstallStatus::NotInstalled
+        } else {
+            InstallStatus::Unavailable {
+                reason: "Switch 2 games need Lichii, on a Steam Deck or Linux PC".into(),
+            }
+        });
+    }
     // On Android the system's folder is made on the first download.
     let supported = if cfg!(target_os = "android") {
         launcher::systems::folder_name(fs, slug).is_some()
@@ -547,6 +556,13 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
             _ if windows => {
                 std::fs::create_dir_all(rd.roms.join(launcher::proton::SYSTEM))?;
                 launcher::proton::SYSTEM.to_string()
+            }
+            // Nor these: Romulus runs them with Lichii.
+            _ if !cfg!(target_os = "android")
+                && launcher::switch::is_switch_2(&files.platform_fs_slug, &slug) =>
+            {
+                std::fs::create_dir_all(rd.roms.join(launcher::switch::SYSTEM_2))?;
+                launcher::switch::SYSTEM_2.to_string()
             }
             Some(f) => f,
             // RetroDECK makes a folder for every system it runs; on Android the ROMs
@@ -956,9 +972,13 @@ fn game_env(state: &AppState, cache: &Mutex<Cache>, inst: &Installed) -> Result<
         .map_err(|_| "unexpected game path")?
         .to_string_lossy()
         .replace('\\', "/");
-    let es = sync::emulator::EsDe::retrodeck(&home(), &rd_home);
-    let emu = sync::emulator::resolve(&es, &system, &game_rel)
-        .ok_or("RetroDECK has no emulator for this system")?;
+    let emu = if system == launcher::switch::SYSTEM_2 {
+        sync::emulator::Emulator::Lichii
+    } else {
+        let es = sync::emulator::EsDe::retrodeck(&home(), &rd_home);
+        sync::emulator::resolve(&es, &system, &game_rel)
+            .ok_or("RetroDECK has no emulator for this system")?
+    };
     let dirs = sync::layout::Dirs::retrodeck(
         &home(),
         rd.saves.clone().unwrap_or_else(|| rd_home.join("saves")),
@@ -1005,8 +1025,8 @@ fn save_location(
         }
         // A disc dump's serial, from its PARAM.SFO (else RomM's save target).
         sync::emulator::Emulator::Rpcs3 => launcher::ps3::serial(&inst.system_dir, &inst.launch),
-        // Eden names save folders by title ID: RomM's, else one in the install's file names.
-        sync::emulator::Emulator::Eden => {
+        // Eden and Lichii name save folders by title ID: RomM's, else one in the install's file names.
+        sync::emulator::Emulator::Eden | sync::emulator::Emulator::Lichii => {
             launcher::switch::title_id(json["title_id"].as_str(), &inst.launch, &inst.files)
         }
         _ => None,
@@ -1180,6 +1200,35 @@ pub async fn play_rom(
             }
         }
     }
+    // Switch 2: Lichii, installed by Romulus, with the Switch's keys and firmware.
+    let mut lichii = None;
+    if !android
+        && inst
+            .system_dir
+            .file_name()
+            .is_some_and(|n| n == launcher::switch::SYSTEM_2)
+    {
+        let launch = launcher::lichii::launch(
+            &crate::lichii::emulators(&state),
+            &home(),
+            &inst.launch,
+        )
+        .ok_or(
+            "Switch 2 games need Lichii. Install it in Settings → Saves, BIOS & emulators → \
+             Switch 2 emulator, then try again.",
+        )?;
+        if let Err(e) = crate::bios::ensure_switch_2(&state).await {
+            tracing::warn!("could not get keys and firmware for Lichii: {e}");
+        }
+        if let Some(why) = launcher::switch::keys_problem(&launcher::switch::Eden::lichii(&home()))
+        {
+            return Err(why);
+        }
+        if launcher::eden::is_steam_deck() {
+            crate::lichii::deck_controls(&state);
+        }
+        lichii = Some(launch);
+    }
     let (proton, disc_install) = if !android && launcher::proton::is_install(&inst.system_dir) {
         windows_run(&state, &cache, &inst)?
     } else {
@@ -1315,6 +1364,8 @@ pub async fn play_rom(
         }
         let result = if let Some(p) = &proton {
             launcher::play_proton(p).await
+        } else if let Some(l) = &lichii {
+            launcher::play_lichii(l).await
         } else if launcher::vita::is_archive(&inst.system_dir, &inst.launch) {
             let ux0 = launcher::vita::ux0(&home());
             launcher::play_vita(&inst.launch, ux0.as_deref()).await
