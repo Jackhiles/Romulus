@@ -369,17 +369,29 @@ async fn unpack(emulator: &str, appimage: &Path, dir: &Path) -> Result<()> {
         std::fs::set_permissions(appimage, std::fs::Permissions::from_mode(0o755))?;
     }
     // Runs here, not on the host: the AppImage runtime unpacks without FUSE.
-    let mut cmd = std::process::Command::new(appimage);
-    crate::env::clean(&mut cmd);
-    cmd.arg("--appimage-extract")
-        .current_dir(dir)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped());
-    let out = tokio::time::timeout(
-        std::time::Duration::from_secs(300),
-        tokio::process::Command::from(cmd).output(),
-    )
+    let run = || {
+        let mut cmd = std::process::Command::new(appimage);
+        crate::env::clean(&mut cmd);
+        cmd.arg("--appimage-extract")
+            .current_dir(dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped());
+        tokio::process::Command::from(cmd).output()
+    };
+    let out = tokio::time::timeout(std::time::Duration::from_secs(300), async {
+        // A program started elsewhere in the app while the file was being written holds it
+        // open for a moment, and until then it can't be run ("text file busy").
+        for _ in 0..50 {
+            match run().await {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+                r => return r,
+            }
+        }
+        run().await
+    })
     .await
     .map_err(|_| Error::Setup(format!("unpacking {emulator} took too long")))?
     .map_err(|e| Error::Setup(format!("could not unpack {emulator}: {e}")))?;
@@ -850,6 +862,20 @@ mod tests {
         assert!(d2.path().join("app/AppRun").is_file());
         assert!(!d2.path().join("app").is_symlink());
         assert!(!d2.path().join("squashfs-root").exists());
+        // Still open for writing for a moment: waited for.
+        let d3 = tempfile::tempdir().unwrap();
+        let busy = d3.path().join("Eden.AppImage");
+        std::fs::copy(&fake, &busy).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&busy)
+            .unwrap();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            drop(held);
+        });
+        unpack("Eden", &busy, d3.path()).await.unwrap();
+        assert!(d3.path().join("app/AppRun").is_file());
         let broken = d.path().join("Broken.AppImage");
         std::fs::write(&broken, "#!/bin/sh\necho 'not an AppImage' >&2\nexit 1\n").unwrap();
         let e = unpack("Eden", &broken, d.path())
