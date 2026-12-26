@@ -163,6 +163,7 @@ pub fn run() {
             achievements::achievements_setup,
             music::preview_music,
             music::stop_music,
+            music::play_sound,
             bios::bios_status,
             bios::download_bios,
             eden::eden_status,

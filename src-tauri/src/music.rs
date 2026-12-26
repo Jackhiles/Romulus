@@ -123,6 +123,36 @@ pub fn stop_music(state: State<'_, AppState>) {
     stop(&state);
 }
 
+/// A note of a menu sound, as `ui/src/lib/sounds.ts` describes it.
+#[derive(serde::Deserialize)]
+pub struct Note {
+    at: f32,
+    len: f32,
+    freq: f32,
+    to: Option<f32>,
+    wave: String,
+    peak: f32,
+}
+
+/// Play a menu sound. False when there is no audio device here (or on Android), where the
+/// web view may still have one. The AppImage's web view can't play sound: it has no
+/// GStreamer plugins.
+#[tauri::command]
+pub fn play_sound(state: State<'_, AppState>, notes: Vec<Note>, gain: f32) -> bool {
+    let notes: Vec<_> = notes
+        .into_iter()
+        .map(|n| music::Note {
+            at: n.at,
+            len: n.len,
+            freq: n.freq,
+            to: n.to,
+            triangle: n.wave == "triangle",
+            peak: n.peak,
+        })
+        .collect();
+    state.music.sound(&notes, gain)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

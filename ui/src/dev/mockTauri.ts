@@ -206,6 +206,7 @@ const handlers: Record<string, (a: any) => unknown> = {
       .sort(() => Math.random() - 0.5),
   preview_music: () => false,
   stop_music: () => null,
+  play_sound: () => false,
   achievements: () => ({ total: 3, earned: 1, earned_hardcore: 0, points_total: 30, points_earned: 10, list: [
     { title: 'Piece Be With You', description: 'Clear the first area', points: 10, badge: null, earned: true, earned_at: '2026-10-09 02:54:14' },
     { title: 'Wise Guy', description: 'Talk to everyone', points: 10, badge: null, earned: false, earned_at: null },

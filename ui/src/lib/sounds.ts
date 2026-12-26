@@ -1,12 +1,15 @@
-// Menu sounds, synthesized with the Web Audio API (no audio files): a tick when the
+// Menu sounds, synthesized (no audio files): a tick when the
 // cursor moves, a rising blip to choose, a falling one to go back, a swish for tabs, a
 // low buzz for errors and a chime when a game starts. Played from input.ts's dispatch,
 // so every controller and keyboard action sounds the same on every screen.
+// Rust plays them: the AppImage's web view has no sound. The Web Audio API is used where
+// Rust has no audio device (Android, plain browser).
+import { invoke } from '@tauri-apps/api/core'
 import type { Action } from './input'
 
 export type Cue = 'move' | 'select' | 'back' | 'tab' | 'error' | 'launch'
 
-interface Note {
+export interface Note {
   /** Start, seconds after the cue begins. */
   at: number
   /** Length in seconds. */
@@ -124,10 +127,26 @@ export function play(cue: Cue, repeat = false) {
   if (!settings.on || settings.volume === 0) return
   const level = gate.level(cue, repeat, performance.now())
   if (level === 0) return
+  const gain = volumeGain(settings.volume) * level
+  if (!native) {
+    playWeb(cue, gain)
+    return
+  }
+  const failed = () => {
+    native = false
+    playWeb(cue, gain)
+  }
+  invoke<boolean>('play_sound', { notes: CUES[cue], gain }).then((ok) => ok || failed(), failed)
+}
+
+/** Rust plays the sounds, until it says it can't. */
+let native = true
+
+function playWeb(cue: Cue, gain: number) {
   const a = audio()
   if (!a) return
   const { ctx, out } = a
-  out.gain.value = volumeGain(settings.volume)
+  out.gain.value = gain
   const t0 = ctx.currentTime + 0.005
   for (const n of CUES[cue]) {
     const osc = ctx.createOscillator()
@@ -139,7 +158,7 @@ export function play(cue: Cue, repeat = false) {
     if (n.to) osc.frequency.exponentialRampToValueAtTime(n.to, end)
     // Quick attack, exponential fade: no clicks at either end.
     env.gain.setValueAtTime(0.0001, start)
-    env.gain.exponentialRampToValueAtTime(n.peak * level, start + 0.004)
+    env.gain.exponentialRampToValueAtTime(n.peak, start + 0.004)
     env.gain.exponentialRampToValueAtTime(0.0001, end)
     osc.connect(env).connect(out)
     osc.start(start)
