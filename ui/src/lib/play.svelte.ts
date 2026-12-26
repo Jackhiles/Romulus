@@ -15,6 +15,8 @@ export const device = $state({
   playingTitle: '',
   /** The game has closed and its save is syncing with RomM. */
   syncing: false,
+  /** What is being set up before the game starts (e.g. a Vita3K install). */
+  preparing: null as string | null,
   /** Bumped when an install changes, so screens can re-check a game. */
   revision: 0,
 })
@@ -85,7 +87,11 @@ export function initDevice() {
       case 'started':
         device.playing = e.rom_id
         device.syncing = false
+        device.preparing = null
         playSound('launch')
+        break
+      case 'preparing':
+        if (device.playing === e.rom_id) device.preparing = e.message
         break
       case 'exited':
         if (device.playing === e.rom_id) device.syncing = true
@@ -93,6 +99,7 @@ export function initDevice() {
       case 'ended': {
         device.playing = null
         device.syncing = false
+        device.preparing = null
         const min = Math.round(e.duration_ms / 60000)
         const played = e.duration_ms >= 30000 ? `Played for ${min < 1 ? 'under a minute' : `${min} min`}. ` : ''
         const save = saveMessage(e.save, 'after')
@@ -104,12 +111,14 @@ export function initDevice() {
       case 'failed':
         device.playing = null
         device.syncing = false
+        device.preparing = null
         toast(`Could not start the game: ${e.message}`, 'error', 7000)
         device.revision++
         break
       case 'installed':
         device.playing = null
         device.syncing = false
+        device.preparing = null
         toast('The game is installed. Press Play to start it.', 'info', 6000)
         device.revision++
         break

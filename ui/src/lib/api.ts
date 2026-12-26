@@ -395,6 +395,8 @@ export type DownloadEvent =
 
 export type GameEvent =
   | { stage: 'started'; rom_id: number }
+  /** Set-up before the first start, e.g. installing into Vita3K; can take minutes (null: done). */
+  | { stage: 'preparing'; rom_id: number; message: string | null }
   /** The emulator closed; the save is syncing before `ended`. */
   | { stage: 'exited'; rom_id: number }
   | { stage: 'ended'; rom_id: number; duration_ms: number; save: string | null; states?: number }

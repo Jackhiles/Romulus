@@ -4,9 +4,9 @@
 //! title ID, as `Vita3K -r <TITLE_ID>`: the game itself has to be installed in Vita3K
 //! (`<pref-path>/ux0/app/<TITLE_ID>/`). RomM keeps Vita games as `.vpk` or `.zip`
 //! archives of that folder. The first time such a game is played Romulus hands the
-//! archive to Vita3K, which installs it (decrypting NoNpDrm dumps with their licence) and
-//! runs it; Romulus then writes the `.psvita` file next to the archive, so later plays go
-//! through RetroDECK like every other game. See docs/DECK_FINDINGS.md, PS Vita.
+//! archive to Vita3K, which installs it (decrypting NoNpDrm dumps with their licence).
+//! Romulus then writes the `.psvita` file next to the archive, and plays go through
+//! RetroDECK like every other game. See docs/DECK_FINDINGS.md, PS Vita.
 
 use crate::{Error, Result};
 use std::io::Read;
@@ -39,6 +39,12 @@ pub fn ticket_path(archive: &Path) -> PathBuf {
     archive.with_extension(TICKET_EXT)
 }
 
+/// A hidden file next to the archive while Vita3K installs it. One that is still there
+/// marks an install that was cut short.
+pub fn unfinished_path(archive: &Path, title_id: &str) -> PathBuf {
+    archive.with_file_name(format!(".{title_id}.installing"))
+}
+
 /// Write the `.psvita` file RetroDECK starts `title_id` from (only when it differs, so
 /// a file the player wrote with the same ID is left as it is).
 pub fn write_ticket(archive: &Path, title_id: &str) -> Result<PathBuf> {
@@ -54,6 +60,7 @@ pub fn write_ticket(archive: &Path, title_id: &str) -> Result<PathBuf> {
 /// game); one naming anything else was written by someone else and stays. The game stays
 /// installed in Vita3K, and its saves are never touched.
 pub fn remove_ticket(archive: &Path, title_id: &str) -> Result<()> {
+    let _ = std::fs::remove_file(unfinished_path(archive, title_id));
     let ticket = ticket_path(archive);
     if ticket == archive {
         return Ok(());

@@ -175,5 +175,5 @@
     {/if}
   {/if}
 </div>
-{#if device.playing !== null}<Playing title={device.playingTitle} syncing={device.syncing} />{/if}
+{#if device.playing !== null}<Playing title={device.playingTitle} syncing={device.syncing} preparing={device.preparing} />{/if}
 <Toasts />

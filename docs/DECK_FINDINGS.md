@@ -183,13 +183,17 @@ backup.
   is read as an unknown `/run...` option and dropped. Vita3K then opens its game list and
   installs nothing (its log, `~/.var/app/net.retrodeck.retrodeck/cache/Vita3K/vita3k.log`,
   has no `input-content-path` line). `flatpak run` passes the `--` through.
-- That build installs the archive but stays on its home screen: `main.cpp` sets the
-  title to boot on its own `cfg`, which `app::init` has already moved into `emuenv.cfg`,
-  the copy the Qt window reads. Romulus passes `-r <TITLE_ID> -- <archive>`: `-r` is in
-  `emuenv.cfg` from the start, and the window boots it after the install.
+- That build installs the archive before its window opens, logs `Content installed, will
+  auto-boot: <TITLE_ID>`, then stays on its home screen: `main.cpp` sets the title to boot
+  on its own `cfg`, which `app::init` has already moved into `emuenv.cfg`. Adding
+  `-r <TITLE_ID>` only works for games that are installed already; for new ones Vita3K
+  refuses to start (`--installed-path: PCSA00147 not in {}`, exit code 4; seen on the Deck
+  2026-12-26 for every game but Downwell). An archive may hold several items, each with
+  its own `installed successfully!` line before the final one. Installing again over an
+  existing or half-copied game replaces its files.
 - Romulus: a `.vpk`/`.zip` in `roms/psvita` is installed into Vita3K on its first play
-  (Vita3K started with the archive), then `<game>.psvita` is written next to it and later
-  plays go through RetroDECK. Removing the game removes the archive and the `.psvita`
+  (Vita3K started with the archive under `--die-with-parent`, closed at that log line), then
+  `<game>.psvita` is written next to it and plays go through RetroDECK. Removing the game removes the archive and the `.psvita`
   file; the game stays installed in Vita3K. `.pkg` + zRIF is not handled.
 - Saves: Vita3K has no save states. Its `ux0/user/00/savedata` is RetroDECK's link to
   `saves/psvita/vita3k`; Romulus follows `pref-path` and falls back to that folder.
@@ -307,3 +311,10 @@ backup.
   Switch ID, which is used when only that folder exists.
 - On its first start Lichii asks whether to import data when the host has a
   `~/.local/share/{eden,citron,sudachi,suyu,yuzu}` folder (RetroDECK's Eden isn't there).
+
+## Sound in the AppImage (checked 2026-12-26 on the Deck, Romulus 0.10.13)
+
+- The AppImage bundles WebKitGTK and the GStreamer libraries it links, but no GStreamer
+  plugins (`bundleMediaFramework: false`), so nothing in the web view can make a sound:
+  the Web Audio API runs silently, without an error. Menu sounds and music are played
+  from Rust (`crates/music`), through ALSA to PipeWire.

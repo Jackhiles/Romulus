@@ -42,55 +42,156 @@ pub async fn play(game: &Path) -> Result<Session> {
 /// Vita3K with the arguments it is given).
 const VITA3K_LAUNCHER: &str = "/app/retrodeck/components/vita3k/component_launcher.sh";
 
-/// Play a PS Vita `.vpk`/`.zip` (see [`crate::vita`]). Once Vita3K has the game (checked
-/// in `ux0` when known, else by the `.psvita` file Romulus wrote after installing it),
-/// RetroDECK starts it from the `.psvita` file. Otherwise the archive goes to Vita3K,
-/// which installs and runs it, and the `.psvita` file is written when it is installed.
-pub async fn play_vita(archive: &Path, ux0: Option<&Path>) -> Result<Session> {
+/// Play a PS Vita `.vpk`/`.zip` (see [`crate::vita`]). The first time, Vita3K installs the
+/// archive (big games take minutes; `installing` is told when that starts and is done) and
+/// is closed again. Then, and from then on, RetroDECK starts the game from its `.psvita` file.
+pub async fn play_vita(
+    archive: &Path,
+    ux0: Option<&Path>,
+    installing: impl Fn(bool),
+) -> Result<Session> {
     let title_id = {
         let a = archive.to_path_buf();
         tokio::task::spawn_blocking(move || crate::vita::archive_title_id(&a))
             .await
             .map_err(|e| Error::Launch(e.to_string()))??
     };
-    let installed = || match ux0 {
+    let unfinished = crate::vita::unfinished_path(archive, &title_id);
+    let installed = match ux0 {
         Some(u) => crate::vita::is_installed(u, &title_id),
         None => crate::vita::ticket_path(archive).is_file(),
     };
-    if installed() {
-        let ticket = crate::vita::write_ticket(archive, &title_id)?;
-        return play(&ticket).await;
+    if !installed || unfinished.exists() {
+        tracing::info!("installing {title_id} into Vita3K");
+        installing(true);
+        // Left behind if this is cut short, so a half-copied game is installed again
+        // rather than started.
+        std::fs::write(&unfinished, "")?;
+        install_vita(
+            "flatpak",
+            &[
+                "run",
+                // Closing `flatpak run` closes Vita3K with it.
+                "--die-with-parent",
+                &format!("--command={VITA3K_LAUNCHER}"),
+                FLATPAK_ID,
+                // No `-r <title>` here: Vita3K refuses titles that aren't installed yet
+                // ("--installed-path: ... not in {}") and exits with 4.
+                //
+                // Its parser takes Windows-style `/option`s and drops unknown ones, so an
+                // absolute path is lost unless `--` marks it as the content path.
+                "--",
+                &archive.to_string_lossy(),
+            ],
+        )
+        .await?;
+        if ux0.is_some_and(|u| !crate::vita::is_installed(u, &title_id)) {
+            return Err(Error::Launch(format!("Vita3K didn't install {title_id}")));
+        }
+        std::fs::remove_file(&unfinished)?;
+        installing(false);
     }
-    tracing::info!("installing {title_id} into Vita3K");
-    let a = archive.to_string_lossy().into_owned();
-    let session = run(
-        "flatpak",
-        &[
-            "run",
-            &format!("--command={VITA3K_LAUNCHER}"),
-            FLATPAK_ID,
-            // Vita3K 0.2.1 installs the archive but its own auto-boot is lost (set on a
-            // copy of its config the window never reads); `-r` reaches the window, which
-            // boots the game once the install is done.
-            "-r",
-            &title_id,
-            // Vita3K's parser takes Windows-style `/option`s and drops unknown ones, so
-            // an absolute path is lost unless `--` marks it as the content path.
-            "--",
-            &a,
-        ],
-    )
-    .await?;
-    let now_installed = match ux0 {
-        Some(u) => crate::vita::is_installed(u, &title_id),
-        None => !session.failed_to_start(),
-    };
-    if now_installed {
-        crate::vita::write_ticket(archive, &title_id)?;
+    let ticket = crate::vita::write_ticket(archive, &title_id)?;
+    play(&ticket).await
+}
+
+/// What a line of Vita3K's log says about the install it was started for.
+#[derive(Debug, PartialEq)]
+enum VitaLog {
+    Installed,
+    /// An error; the install may still go on.
+    Error(String),
+    /// Its window is opening: the install is over.
+    Window,
+    Other,
+}
+
+fn vita_log(line: &str) -> VitaLog {
+    if line.contains("Content installed") {
+        VitaLog::Installed
+    } else if line.contains("[apply_theme_entry]") {
+        VitaLog::Window
+    } else if let Some((_, rest)) = line.split_once("|C| ").or_else(|| line.split_once("|E| ")) {
+        // "[function]: message"
+        let msg = rest.split_once("]: ").map_or(rest, |(_, m)| m);
+        VitaLog::Error(msg.trim().to_string())
+    } else if let Some((_, msg)) = line.split_once("CLI parsing error: ") {
+        VitaLog::Error(msg.trim().to_string())
     } else {
-        tracing::warn!("{title_id} is not installed in Vita3K after running it");
+        VitaLog::Other
     }
-    Ok(session)
+}
+
+/// Run Vita3K (`program args`) until it has installed the archive it was given, then
+/// close it: Vita3K 0.2.1 installs before its window opens, then stays on its game list.
+async fn install_vita(program: &str, args: &[&str]) -> Result<()> {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    tracing::info!("starting {program} {args:?}");
+    let mut cmd = crate::env::host_command(program);
+    cmd.args(args);
+    let mut child = tokio::process::Command::from(cmd)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| Error::Launch(e.to_string()))?;
+    // One stream of lines from both outputs, read until Vita3K is gone.
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    fn forward(
+        out: Option<impl tokio::io::AsyncRead + Unpin + Send + 'static>,
+        tx: tokio::sync::mpsc::UnboundedSender<String>,
+    ) {
+        if let Some(o) = out {
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(o).split(b'\n');
+                while let Ok(Some(l)) = lines.next_segment().await {
+                    let _ = tx.send(String::from_utf8_lossy(&l).into_owned());
+                }
+            });
+        }
+    }
+    forward(child.stdout.take(), tx.clone());
+    forward(child.stderr.take(), tx);
+
+    let mut installed = false;
+    let mut error = None;
+    while let Some(line) = rx.recv().await {
+        match vita_log(&line) {
+            VitaLog::Installed => {
+                installed = true;
+                break;
+            }
+            VitaLog::Window => break,
+            VitaLog::Error(e) => {
+                tracing::warn!("Vita3K: {e}");
+                error = Some(e);
+            }
+            VitaLog::Other => {}
+        }
+    }
+    stop(&mut child).await;
+    if installed {
+        Ok(())
+    } else {
+        Err(Error::Launch(format!(
+            "Vita3K couldn't install the game ({})",
+            error.as_deref().unwrap_or("it gave no reason")
+        )))
+    }
+}
+
+/// Ask a program to close (`flatpak-spawn` passes that on to the host), then make it.
+async fn stop(child: &mut tokio::process::Child) {
+    if let Some(pid) = child.id() {
+        let _ = tokio::process::Command::new("kill")
+            .arg(pid.to_string())
+            .status()
+            .await;
+    }
+    let wait = std::time::Duration::from_secs(5);
+    if tokio::time::timeout(wait, child.wait()).await.is_err() {
+        let _ = child.kill().await;
+    }
 }
 
 /// RPCS3's start script in the RetroDECK Flatpak.
@@ -337,6 +438,52 @@ pub async fn run_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_vita3ks_install_log() {
+        // Lines of Vita3K 0.2.1 4103 (RetroDECK 0.10.10b).
+        assert_eq!(
+            vita_log("[17:21:55.290] |I| [main]: Content installed, will auto-boot: PCSA00147"),
+            VitaLog::Installed
+        );
+        // One of possibly several items in the archive: not the end yet.
+        assert_eq!(
+            vita_log(
+                "[17:21:55.290] |I| [install_archive_content]: X (App) [PCSA00147] installed successfully!"
+            ),
+            VitaLog::Other
+        );
+        assert_eq!(
+            vita_log(
+                "[17:22:42.612] |C| [install_archive]: miniz error reading archive: failed finding central directory"
+            ),
+            VitaLog::Error("miniz error reading archive: failed finding central directory".into())
+        );
+        assert_eq!(
+            vita_log("CLI parsing error: --installed-path: PCSA00147 not in {}"),
+            VitaLog::Error("--installed-path: PCSA00147 not in {}".into())
+        );
+        assert_eq!(
+            vita_log("[17:22:42.943] |I| [apply_theme_entry]: Loaded stylesheet 'dark'"),
+            VitaLog::Window
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn closes_vita3k_once_the_game_is_installed() {
+        let start = Instant::now();
+        let ok = "echo '|I| [main]: Content installed, will auto-boot: X'; exec sleep 30";
+        install_vita("sh", &["-c", ok]).await.unwrap();
+
+        // The window opens without an install, or Vita3K quits: the reason is passed on.
+        for end in ["echo '|I| [apply_theme_entry]: x'; exec sleep 30", "exit 4"] {
+            let bad = format!("echo '|C| [install_archive]: broken zip'; {end}");
+            let e = install_vita("sh", &["-c", &bad]).await.unwrap_err();
+            assert!(e.to_string().contains("broken zip"), "{e}");
+        }
+        assert!(start.elapsed().as_secs() < 20);
+    }
 
     #[cfg(unix)]
     #[tokio::test]

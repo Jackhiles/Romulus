@@ -847,6 +847,12 @@ enum GameEvent {
     Started {
         rom_id: i64,
     },
+    /// The game has to be set up before it starts, which can take minutes. `message`
+    /// says how; None when that is done.
+    Preparing {
+        rom_id: i64,
+        message: Option<String>,
+    },
     /// The emulator has closed; the save is being synced before `Ended`.
     Exited {
         rom_id: i64,
@@ -1368,7 +1374,14 @@ pub async fn play_rom(
             launcher::play_lichii(l).await
         } else if launcher::vita::is_archive(&inst.system_dir, &inst.launch) {
             let ux0 = launcher::vita::ux0(&home());
-            launcher::play_vita(&inst.launch, ux0.as_deref()).await
+            launcher::play_vita(&inst.launch, ux0.as_deref(), |installing| {
+                let message = installing.then(|| {
+                    "Installing into Vita3K. Big games take a few minutes, only the first time."
+                        .to_string()
+                });
+                let _ = app.emit("game", GameEvent::Preparing { rom_id, message });
+            })
+            .await
         } else if let Some(target) = launcher::ps3::boot_target(&inst.system_dir, &inst.launch) {
             launcher::play_rpcs3(&target).await
         } else if let Some(eden) = &eden_launcher {
