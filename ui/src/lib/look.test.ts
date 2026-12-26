@@ -21,11 +21,13 @@ describe('clockText', () => {
 })
 
 describe('interface', () => {
-  it('cycles through classic and the two shells', () => {
+  it('cycles through all of them', () => {
+    expect(cycle(UI_MODES, 'library', 1)).toBe('classic')
     expect(cycle(UI_MODES, 'classic', 1)).toBe('shelves')
-    expect(cycle(UI_MODES, 'showcase', 1)).toBe('classic')
+    expect(cycle(UI_MODES, 'showcase', 1)).toBe('library')
   })
   it('knows which are shells', () => {
+    expect(isShell('library')).toBe(false)
     expect(isShell('classic')).toBe(false)
     expect(isShell('shelves')).toBe(true)
     expect(isShell('showcase')).toBe(true)

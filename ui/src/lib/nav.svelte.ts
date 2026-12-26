@@ -12,11 +12,22 @@ interface Saved {
   query?: string
 }
 
+/** One system's (or collection's) games. */
+export type GamesScreen = Saved & {
+  name: 'games'
+  platformId: number
+  platformName: string
+  platformSlug: string
+  /** Library interface: the cursor is in the systems rail. */
+  rail?: boolean
+}
+
 export type Screen = Saved &
   (
     | { name: 'setup' }
-    | { name: 'platforms' }
-    | { name: 'games'; platformId: number; platformName: string; platformSlug: string }
+    /** `open`: the system shown in the Library interface, whose home has the games too. */
+    | { name: 'platforms'; open?: GamesScreen }
+    | GamesScreen
     | { name: 'detail'; romId: number; siblings?: number[]; surprise?: boolean }
     | { name: 'search' }
     | { name: 'discover'; pool?: DiscoverPool; ids?: number[] }

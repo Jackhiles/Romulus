@@ -2,13 +2,9 @@
   // Top bar of the console shells: two pills tucked into the top corners. Left: the
   // screen's title and sync state. Right: downloads, time, date and battery. Each pill can
   // carry a small tab naming the trigger that does something from here (LT/RT).
-  import { onDestroy } from 'svelte'
-  import { api, type SystemStatus } from '../../lib/api'
-  import { ANDROID } from '../../lib/app'
   import { ago } from '../../lib/format'
   import { library } from '../../lib/library.svelte'
-  import { clockText, look } from '../../lib/look.svelte'
-  import { device, downloadCount } from '../../lib/play.svelte'
+  import { TopStatus } from '../../lib/topStatus.svelte'
 
   let {
     title,
@@ -17,22 +13,8 @@
     rightTag = '',
   }: { title: string; subtitle?: string; leftTag?: string; rightTag?: string } = $props()
 
-  let now = $state(Date.now())
-  let sys = $state<SystemStatus | null>(null)
-  const loadSys = () => {
-    if (look.status_bar && !ANDROID) api.systemStatus().then((s) => (sys = s), () => {})
-  }
-  loadSys()
-  let ticks = 0
-  const t = setInterval(() => {
-    now = Date.now()
-    if (++ticks % 4 === 0) loadSys()
-  }, 15_000)
-  onDestroy(() => clearInterval(t))
-
-  const clock = $derived(clockText(now, look.clock))
-  const date = $derived(new Date(now).toLocaleDateString([], { month: '2-digit', day: '2-digit' }))
-  const active = $derived(Object.values(device.downloads).find((d) => !d.queued && d.total))
+  const status = new TopStatus()
+  const date = $derived(new Date(status.now).toLocaleDateString([], { month: '2-digit', day: '2-digit' }))
 </script>
 
 <div class="bar">
@@ -42,23 +24,23 @@
     <span class="sub">
       {#if library.refreshing}<span class="spinner"></span>{library.progress || 'Syncing…'}
       {:else if subtitle}{subtitle}
-      {:else}Synced {ago(library.lastSync, now)}{/if}
+      {:else}Synced {ago(library.lastSync, status.now)}{/if}
     </span>
   </div>
   <div class="pill right">
     {#if rightTag}<span class="tag">{rightTag}</span>{/if}
-    {#if downloadCount()}
-      <span class="dl">⬇ {downloadCount()}{active ? ` · ${Math.floor((active.done / active.total) * 100)}%` : ''}</span>
+    {#if status.downloads}
+      <span class="dl">⬇ {status.downloads}</span>
       <span class="sep"></span>
     {/if}
-    {#if clock}<span>{clock}</span><span class="sep"></span>{/if}
+    {#if status.clock}<span>{status.clock}</span><span class="sep"></span>{/if}
     <span class="muted">{date}</span>
-    {#if look.status_bar && sys && sys.battery !== null}
+    {#if status.battery !== null}
       <span class="sep"></span>
-      <span class="battery" class:low={sys.battery <= 15 && !sys.charging}>
-        {sys.battery}%
-        <span class="cell"><span class="level" style:transform="scaleX({sys.battery / 100})"></span></span>
-        {#if sys.charging}<span class="bolt">⚡</span>{/if}
+      <span class="battery" class:low={status.battery <= 15 && !status.sys?.charging}>
+        {status.battery}%
+        <span class="cell"><span class="level" style:transform="scaleX({status.battery / 100})"></span></span>
+        {#if status.sys?.charging}<span class="bolt">⚡</span>{/if}
       </span>
     {/if}
   </div>

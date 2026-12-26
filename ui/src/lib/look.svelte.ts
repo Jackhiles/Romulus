@@ -24,6 +24,7 @@ export const CLOCKS: { id: ClockFormat; label: string }[] = [
   { id: 'off', label: 'Hidden' },
 ]
 export const UI_MODES: { id: UiMode; label: string }[] = [
+  { id: 'library', label: 'Library' },
   { id: 'classic', label: 'Classic' },
   { id: 'shelves', label: 'Shelves' },
   { id: 'showcase', label: 'Showcase' },
@@ -36,7 +37,7 @@ export const look = $state({
   clock: 'auto' as ClockFormat,
   status_bar: true,
   reduce_motion: false,
-  ui_mode: 'classic' as UiMode,
+  ui_mode: 'library' as UiMode,
   /** Desktop mode can be used here: not in Gaming Mode or on Android. */
   can_desktop: false,
   desktop_mode: true,
@@ -60,9 +61,9 @@ export async function leaveDesktop() {
   applyLook({ desktop_mode: false })
 }
 
-/** One of the console shells (not the classic screens). */
+/** One of the console shells (with pills in the corners). */
 export function isShell(mode: UiMode): boolean {
-  return mode !== 'classic'
+  return mode === 'shelves' || mode === 'showcase'
 }
 
 export function applyLook(s: Partial<Settings>) {

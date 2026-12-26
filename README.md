@@ -31,7 +31,9 @@ on its page press Start and set **Screen size** to what it was made for, usually
 (needs `gamescope`, which the Deck has). On a desktop (outside
 Gaming Mode) Romulus opens in a window with a launcher layout for mouse and keyboard; the
 **Big Picture** button at the top switches to the controller interface, and Settings →
-Appearance → **Desktop mode** switches back. See
+Appearance → **Desktop mode** switches back. Big Picture shows your systems on the left and
+their games on the right, as covers or as a list with details (Select switches); other
+looks are in Settings → Appearance. See
 [docs/SPEC.md](docs/SPEC.md) for the plan and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 for how it works.
 

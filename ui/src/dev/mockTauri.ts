@@ -45,7 +45,7 @@ const settings = {
   clock: 'auto',
   status_bar: true,
   reduce_motion: false,
-  ui_mode: 'classic',
+  ui_mode: 'library',
   desktop_mode: true,
   proton: null as string | null,
 }

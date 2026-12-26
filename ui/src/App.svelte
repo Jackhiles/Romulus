@@ -27,6 +27,7 @@
   import Downloads from './screens/Downloads.svelte'
   import Activity from './screens/Activity.svelte'
   import Settings from './screens/Settings.svelte'
+  import Library from './screens/Library.svelte'
   import ShelvesGames from './screens/ShelvesGames.svelte'
   import ShelvesHome from './screens/ShelvesHome.svelte'
   import ShowcaseGames from './screens/ShowcaseGames.svelte'
@@ -120,6 +121,8 @@
       {:else if top.name === 'platforms'}
         {#if look.desktop}
           <DesktopHome bind:entry={nav.stack[nav.stack.length - 1]} />
+        {:else if look.ui_mode === 'library'}
+          <Library bind:entry={nav.stack[nav.stack.length - 1]} />
         {:else if look.ui_mode === 'shelves'}
           <ShelvesHome bind:entry={nav.stack[nav.stack.length - 1]} />
         {:else if look.ui_mode === 'showcase'}
@@ -130,6 +133,8 @@
       {:else if top.name === 'games'}
         {#if look.desktop}
           <DesktopGames bind:entry={nav.stack[nav.stack.length - 1]} />
+        {:else if look.ui_mode === 'library'}
+          <Library bind:entry={nav.stack[nav.stack.length - 1]} />
         {:else if look.ui_mode === 'shelves'}
           <ShelvesGames bind:entry={nav.stack[nav.stack.length - 1]} />
         {:else if look.ui_mode === 'showcase'}

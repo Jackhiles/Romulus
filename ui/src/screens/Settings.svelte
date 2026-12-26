@@ -58,6 +58,7 @@
     system: 'System',
   }
   const UI_MODE_NOTES: Record<Settings['ui_mode'], string> = {
+    library: 'Systems on the left; covers, or a list with details, on the right',
     classic: 'Lists and carousels with a top bar',
     shelves: 'Console style: rows of big tiles for games, systems and tools',
     showcase: 'Console style: game art on top, tabs and a grid of covers below',
@@ -441,7 +442,7 @@
         },
       })
     }
-    // The console shell has its own home instead of the systems screen.
+    // The others have their own home instead of the systems screen.
     if (s.ui_mode === 'classic') {
       rows.push({
         kind: 'select',

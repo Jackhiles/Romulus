@@ -730,7 +730,7 @@ pub const THEMES: &[&str] = &["default", "handheld"];
 pub const ACCENTS: &[&str] = &["auto", "orange", "blue", "green", "purple", "red", "pink"];
 pub const UI_SCALES: &[u16] = &[90, 100, 110, 125, 150];
 /// Interfaces the UI knows (ui/src/lib/look.svelte.ts).
-pub const UI_MODES: &[&str] = &["classic", "shelves", "showcase"];
+pub const UI_MODES: &[&str] = &["library", "classic", "shelves", "showcase"];
 
 /// Apply the text/UI size to the window.
 pub fn apply_scale(app: &AppHandle, percent: u16) {

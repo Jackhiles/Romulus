@@ -57,14 +57,15 @@ pub struct Config {
     pub status_bar: bool,
     /// Fewer effects: no screenshot backdrops, no slide and fade animations.
     pub reduce_motion: bool,
-    /// Interface: "classic" (header, lists and carousels), or a console-style shell:
+    /// Interface: "library" (systems on the left, their games on the right), "classic"
+    /// (header, lists and carousels), or a console-style shell:
     /// "shelves" (rows of big tiles) or "showcase" (game art on top, a grid of covers below).
     pub ui_mode: String,
     /// Outside Gaming Mode: a window with a launcher layout for mouse and keyboard
     /// (otherwise Big Picture, the interface for controllers).
     pub desktop_mode: bool,
     /// Games screen layout per platform slug: list, grid, covers or carousel (list when
-    /// missing).
+    /// missing). `*` is the Library interface's, the same for every system.
     pub games_view: std::collections::BTreeMap<String, String>,
     /// Proton build for Windows games (its folder name); the preferred one when unset.
     pub proton: Option<String>,
@@ -98,7 +99,7 @@ impl Default for Config {
             clock: "auto".into(),
             status_bar: true,
             reduce_motion: false,
-            ui_mode: "classic".into(),
+            ui_mode: "library".into(),
             desktop_mode: true,
             games_view: Default::default(),
             proton: None,

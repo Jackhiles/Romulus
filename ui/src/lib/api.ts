@@ -118,7 +118,7 @@ export type Accent = 'auto' | 'orange' | 'blue' | 'green' | 'purple' | 'red' | '
 export type ClockFormat = 'auto' | '12h' | '24h' | 'off'
 /** classic: header, lists and carousels. The console shells: shelves (rows of big
  *  tiles) and showcase (game art on top, a grid of covers below). */
-export type UiMode = 'classic' | 'shelves' | 'showcase'
+export type UiMode = 'library' | 'classic' | 'shelves' | 'showcase'
 
 /** Battery and network for the top bar (empty when unknown). */
 export interface SystemStatus {

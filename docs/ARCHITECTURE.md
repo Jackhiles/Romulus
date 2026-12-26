@@ -60,6 +60,12 @@ tiles, not the grid.
   `components/desktop/GamePage.svelte` as its layout; the other screens are shared with Big
   Picture. Button hints on the desktop pages show only while a controller is used
   (`lib/pad.svelte.ts`). Gaming Mode and Android always use Big Picture.
+- Big Picture's look is `ui_mode` (Settings → Appearance): "library" (default), "classic",
+  "shelves" or "showcase". Library is one screen for home and games: `Library.svelte` picks
+  the system, `LibraryView.svelte` draws the systems rail (`lib/rail.ts`) and the games as
+  covers or a list with details (Select; stored in `games_view` under `*`). The system
+  shown is kept on the home entry (`entry.open`). It draws no backdrops, so scrolling stays
+  cheap on the Deck. The others push a `games` screen from their home.
 - Styling: plain CSS with custom properties. Animations limited to `transform` and
   `opacity`. No `backdrop-filter` or large blurs, which are expensive on WebKitGTK.
 

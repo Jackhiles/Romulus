@@ -21,6 +21,8 @@ export class GameList {
   index = $state(0)
   sort = $state<Sort>('title')
   filter = $state<RomFilter>({})
+  /** Nothing to show yet for the system just switched to. */
+  loading = $state(false)
   /** Shown briefly after a letter jump. */
   letter = $state<string | null>(null)
   /** System abbreviations, for collections that mix systems. */
@@ -39,13 +41,14 @@ export class GameList {
   #letterTimer: ReturnType<typeof setTimeout> | undefined
   #musicTimer: ReturnType<typeof setTimeout> | undefined
 
-  constructor(entry: () => GamesEntry, { music: withMusic = true } = {}) {
+  /** `music`: whether the focused game's music plays (read reactively when a function). */
+  constructor(entry: () => GamesEntry, { music: withMusic = true }: { music?: boolean | (() => boolean) } = {}) {
     this.#entry = entry
     const g = entry()
     this.index = g.index ?? 0
     this.sort = g.sort ?? 'title'
     this.filter = g.filter ?? {}
-    this.roms = lastGamesOf(g.platformId, this.sort, this.filter) ?? []
+    this.#showLast(g.platformId)
     api.platforms().then((ps) => (this.slugOf = Object.fromEntries(ps.map((p) => [p.id, p.slug.toUpperCase()]))))
 
     $effect(() => {
@@ -69,6 +72,7 @@ export class GameList {
       gamesOf(pid, order, filter).then((r) => {
         if (stale) return
         this.roms = r
+        this.loading = false
         const i = keep ? r.findIndex((x) => x.id === keep) : -1
         this.index = i >= 0 ? i : Math.min(untrack(() => this.index), Math.max(r.length - 1, 0))
       })
@@ -82,7 +86,8 @@ export class GameList {
       // set() reads and writes the focus id: untracked, or this would loop.
       untrack(() => this.focus.set(id))
       clearTimeout(this.#musicTimer)
-      if (id !== undefined && withMusic) this.#musicTimer = setTimeout(() => music.preview(id).catch(() => {}), 1200)
+      const play = typeof withMusic === 'function' ? withMusic() : withMusic
+      if (id !== undefined && play) this.#musicTimer = setTimeout(() => music.preview(id).catch(() => {}), 1200)
     })
 
     // In an effect, so that it is asked for after the games: they matter more.
@@ -95,6 +100,13 @@ export class GameList {
       clearTimeout(this.#letterTimer)
       clearTimeout(this.#musicTimer)
     })
+  }
+
+  /** Draw what this system showed last at once, while it loads again. */
+  #showLast(id: number) {
+    const last = lastGamesOf(id, this.sort, this.filter)
+    this.roms = last ?? []
+    this.loading = !last
   }
 
   get rom(): Rom | undefined {
@@ -127,10 +139,16 @@ export class GameList {
     if (list.length < 2) return
     const g = this.#entry()
     const i = list.findIndex((p) => p.id === g.platformId)
-    const p = list[(i + delta + list.length) % list.length]
+    this.show(list[(i + delta + list.length) % list.length])
+  }
+
+  /** Go to this system (or collection). */
+  show(p: Platform) {
+    const g = this.#entry()
+    if (p.id === g.platformId) return
     this.index = 0
     this.filter = carryOver(this.filter)
-    this.roms = lastGamesOf(p.id, this.sort, this.filter) ?? []
+    this.#showLast(p.id)
     g.platformId = p.id
     g.platformName = p.name
     g.platformSlug = p.slug
