@@ -9,7 +9,7 @@
   import Backdrop from '../components/Backdrop.svelte'
   import Footer from '../components/Footer.svelte'
   import Header from '../components/Header.svelte'
-  import { api, onEdenProgress, onLichiiProgress, onUpdateProgress, type EdenStatus, type LichiiStatus, type ProtonStatus, type Release, type FolderAccess, type Settings, type Status, type PcEmulators, type RommCollection, type StorageInfo, collections } from '../lib/api'
+  import { api, onEdenProgress, onLichiiProgress, onUpdateProgress, type EdenStatus, type LichiiStatus, type ProtonStatus, type Release, type FolderAccess, type Settings, type Status, type PcEmulators, type SecondDisplay, type RommCollection, type StorageInfo, collections } from '../lib/api'
   import { ANDROID, WINDOWS } from '../lib/app'
   import { ago, size } from '../lib/format'
   import { onAction, setWebGamepad, type Action } from '../lib/input'
@@ -106,6 +106,13 @@
       { kind: 'link', label: 'Storage', note: 'Free space, and removing finished games', run: () => push({ name: 'storage' }) },
     ]
   }
+
+  let displays = $state.raw<{ supported: boolean; count: number } | null>(null)
+  if (page === 'appearance' && !ANDROID)
+    api
+      .displays()
+      .then((d) => (displays = d))
+      .catch(() => {})
 
   let emulators = $state.raw<PcEmulators | null>(null)
   if (page === 'saves' && WINDOWS)
@@ -493,6 +500,22 @@
         set: (on) => patch({ desktop_mode: on }),
       })
     }
+    if (displays?.supported)
+      rows.push({
+        kind: 'select',
+        label: 'Second display',
+        note:
+          displays.count < 2
+            ? 'Connect a TV or monitor in Desktop Mode to use it while playing'
+            : s.second_display === 'off'
+              ? 'Wii U GamePad, 3DS touch screen or Romulus next to the game'
+              : `The game on ${s.second_display === 'auto' ? 'the big display' : "the device's own screen"}; the Wii U GamePad, 3DS touch screen or Romulus on the other`,
+        value: { off: 'Off', auto: 'On', swapped: 'On, swapped' }[s.second_display],
+        cycle: (d) => {
+          const all: SecondDisplay[] = ['off', 'auto', 'swapped']
+          return patch({ second_display: all[(all.indexOf(s.second_display) + d + all.length) % all.length] })
+        },
+      })
     rows.push(
       {
         kind: 'select',

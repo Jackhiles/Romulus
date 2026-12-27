@@ -20,6 +20,8 @@
 pub mod bios;
 pub mod disc;
 #[cfg(feature = "desktop")]
+pub mod displays;
+#[cfg(feature = "desktop")]
 pub mod eden;
 #[cfg(feature = "desktop")]
 pub mod env;
@@ -48,7 +50,7 @@ pub use plan::{Plan, PlannedFile, plan};
 #[cfg(feature = "desktop")]
 pub use play::{
     Session, has_gamescope, install_from_discs, play, play_eden, play_lichii, play_proton,
-    play_rpcs3, play_vita, play_with,
+    play_rpcs3, play_vita, play_with, play_x11,
 };
 pub use retrodeck::RetroDeck;
 

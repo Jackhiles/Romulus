@@ -45,6 +45,24 @@ pub async fn play_with(command: &str, game: &Path) -> Result<Session> {
     run("flatpak", &["run", FLATPAK_ID, "-e", command, &game]).await
 }
 
+/// [`play`], or [`play_with`] when there is a `command`, as an X11 program. For
+/// emulators with two windows: Azahar crashes with those on Wayland ("The Wayland connection
+/// experienced a fatal error"), and there RetroDECK gives all its emulators one name.
+pub async fn play_x11(command: Option<&str>, game: &Path) -> Result<Session> {
+    let game = game.to_string_lossy().into_owned();
+    let mut args = vec![
+        "run",
+        "--env=QT_QPA_PLATFORM=xcb",
+        "--env=GDK_BACKEND=x11",
+        FLATPAK_ID,
+    ];
+    if let Some(c) = command {
+        args.extend(["-e", c]);
+    }
+    args.push(&game);
+    run("flatpak", &args).await
+}
+
 /// Vita3K's start script in the RetroDECK Flatpak (sets up its libraries, then runs
 /// Vita3K with the arguments it is given).
 const VITA3K_LAUNCHER: &str = "/app/retrodeck/components/vita3k/component_launcher.sh";

@@ -74,6 +74,9 @@ pub struct Config {
     /// Games screen layout per platform slug: list, grid, covers or carousel (list when
     /// missing). `*` is the Library interface's, the same for every system.
     pub games_view: std::collections::BTreeMap<String, String>,
+    /// With a second display on the KDE desktop: "off", "auto" (the game on the big display,
+    /// its second screen or Romulus on the Deck's own) or "swapped".
+    pub second_display: String,
     /// Proton build for Windows games (its folder name); the preferred one when unset.
     pub proton: Option<String>,
 }
@@ -112,6 +115,7 @@ impl Default for Config {
             ui_mode: "library".into(),
             desktop_mode: true,
             games_view: Default::default(),
+            second_display: "off".into(),
             proton: None,
         }
     }

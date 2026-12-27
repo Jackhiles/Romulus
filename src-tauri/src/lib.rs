@@ -3,6 +3,7 @@ pub mod app;
 mod bios;
 mod commands;
 pub mod config;
+mod displays;
 mod eden;
 mod games;
 #[cfg(not(target_os = "android"))]
@@ -194,6 +195,7 @@ pub fn run() {
             games::sync_saves,
             games::use_state,
             pc::pc_emulators,
+            displays::displays,
             games::resume_point,
             games::romm_saves,
             games::use_romm_save,

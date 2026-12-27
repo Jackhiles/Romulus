@@ -78,6 +78,29 @@ The AppImage and the Flatpak both work; RetroDECK must be installed as a Flatpak
   `flatpak override --user --filesystem="/data/retrodeck" io.github.jackhiles.romulus`.
   Run it, then restart Romulus.
 
+## Windows
+
+Download `Romulus-x86_64-setup.exe` from the releases and run it. It isn't signed, so Windows
+may show "Windows protected your PC": **More info → Run anyway**. Romulus updates itself from
+Settings.
+
+There is no RetroDECK on Windows; Romulus uses the emulators you have. It finds RetroArch,
+PCSX2, DuckStation, PPSSPP, Dolphin, Cemu, RPCS3 and Eden where their installers, Steam or
+EmuDeck put them; ones without an installer can go in an `Emulators` folder beside the games
+(`%USERPROFILE%\Romulus` unless you pick another drive). Settings → Saves, BIOS & emulators
+lists what was found, and Play says what to install when something is missing. Windows games
+run directly. Not on Windows yet: games on installer discs, PS Vita, Switch 2 and packed PS3
+games.
+
+## Two screens (Steam Deck with a TV or monitor)
+
+In the Deck's **Desktop Mode** with a display connected, turn on Settings → Appearance →
+**Second display**. Games open on the big display. Wii U games show the GamePad on the Deck's
+own screen and 3DS games the touch screen, so you can use them by touch; for every other
+game the Deck shows its art, how long you have played and the achievements still to earn.
+*On, swapped* turns it around. This needs KDE Plasma 6, and Cemu or Azahar as the
+emulator (RetroDECK's default for both); DS games have no second window yet.
+
 ## Android (handhelds like the Retroid Pocket, AYN Odin, Anbernic)
 
 1. Download `Romulus-android.apk` from the

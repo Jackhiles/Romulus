@@ -750,6 +750,7 @@ pub struct SettingsPatch {
     reduce_motion: Option<bool>,
     ui_mode: Option<String>,
     desktop_mode: Option<bool>,
+    second_display: Option<String>,
     /// A Proton build's name; empty for the preferred one.
     proton: Option<String>,
 }
@@ -761,6 +762,9 @@ pub const ACCENTS: &[&str] = &["auto", "orange", "blue", "green", "purple", "red
 pub const UI_SCALES: &[u16] = &[90, 100, 110, 125, 150];
 /// Interfaces the UI knows (ui/src/lib/look.svelte.ts).
 pub const UI_MODES: &[&str] = &["library", "classic", "shelves", "showcase"];
+
+/// What a second display is used for (see displays.rs).
+pub const SECOND_DISPLAY: &[&str] = &["off", "auto", "swapped"];
 
 /// Apply the text/UI size to the window.
 pub fn apply_scale(app: &AppHandle, percent: u16) {
@@ -790,6 +794,12 @@ pub fn update_settings(
         }
         if let Some(v) = patch.desktop_mode {
             cfg.desktop_mode = v;
+        }
+        if let Some(v) = patch
+            .second_display
+            .filter(|v| SECOND_DISPLAY.contains(&v.as_str()))
+        {
+            cfg.second_display = v;
         }
         #[cfg(not(target_os = "android"))]
         if (patch.fullscreen.is_some() || patch.desktop_mode.is_some())

@@ -974,9 +974,8 @@ pub async fn storage(state: State<'_, AppState>) -> Res<Storage> {
 #[derive(Serialize, Clone)]
 #[serde(tag = "stage", rename_all = "snake_case")]
 enum GameEvent {
-    Started {
-        rom_id: i64,
-    },
+    /// `companion`: Romulus stays visible on a second display (see displays.rs).
+    Started { rom_id: i64, companion: bool },
     /// The game has to be set up before it starts, which can take minutes. `message`
     /// says how; None when that is done.
     Preparing {
@@ -984,9 +983,7 @@ enum GameEvent {
         message: Option<String>,
     },
     /// The emulator has closed; the save is being synced before `Ended`.
-    Exited {
-        rom_id: i64,
-    },
+    Exited { rom_id: i64 },
     /// `save` says what happened to the save afterwards (see [`save_note`]), `states`
     /// how many save states were uploaded.
     Ended {
@@ -1008,9 +1005,7 @@ enum GameEvent {
     },
     /// A Windows game's installer finished and the game was found, or an archive was
     /// unpacked: Play runs it now.
-    Installed {
-        rom_id: i64,
-    },
+    Installed { rom_id: i64 },
 }
 
 /// Run a Windows game's installer from its discs and remember what it installed.
@@ -1453,7 +1448,13 @@ pub async fn play_rom(
     // when that failed). Play again starts the game: only then can its save sync.
     #[cfg(not(target_os = "android"))]
     if launcher::ps3::is_archive(&inst.system_dir, &inst.launch) {
-        let _ = app.emit("game", GameEvent::Started { rom_id });
+        let _ = app.emit(
+            "game",
+            GameEvent::Started {
+                rom_id,
+                companion: false,
+            },
+        );
         let message = "Unpacking the game. Big games can take 15 minutes or more, only this \
                        once. Keep Romulus open."
             .to_string();
@@ -1630,7 +1631,19 @@ pub async fn play_rom(
         tracing::warn!("could not record last played: {e}");
     }
     state.input_paused.store(true, Ordering::Relaxed);
-    let _ = app.emit("game", GameEvent::Started { rom_id });
+    let screens = if disc_install.is_none() {
+        let env = game_env(&state, &cache, &inst).ok();
+        crate::displays::begin(&app, &state, env.map(|e| (e.emu, e.dirs))).await
+    } else {
+        Default::default()
+    };
+    let _ = app.emit(
+        "game",
+        GameEvent::Started {
+            rom_id,
+            companion: screens.companion,
+        },
+    );
     if disc_install.is_none() {
         crate::social::heartbeat(app.clone(), client.clone(), device.clone(), rom_id);
     }
@@ -1672,11 +1685,15 @@ pub async fn play_rom(
             launcher::play_rpcs3(&target).await
         } else if let Some(eden) = &eden_launcher {
             launcher::play_eden(eden, &inst.launch).await
+        } else if screens.x11 {
+            let command = resume.as_ref().map(|r| r.command.as_str());
+            launcher::play_x11(command, &inst.launch).await
         } else if let Some(r) = &resume {
             launcher::play_with(&r.command, &inst.launch).await
         } else {
             launcher::play(&inst.launch).await
         };
+        crate::displays::end(&app.state::<AppState>()).await;
         // Romulus' own copy of the state.
         if let Some(copy) = resume.take().and_then(|r| r.temporary)
             && let Err(e) = std::fs::remove_file(&copy)

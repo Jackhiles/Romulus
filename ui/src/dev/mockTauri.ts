@@ -50,6 +50,7 @@ const settings = {
   reduce_motion: false,
   ui_mode: 'library',
   desktop_mode: true,
+  second_display: 'off',
   proton: null as string | null,
 }
 /** `?friends=2` in the address: that many friends are playing. */
@@ -251,6 +252,7 @@ const handlers: Record<string, (a: any) => unknown> = {
     /Windows NT/.test(navigator.userAgent)
       ? { android: false, granted: true, roms: 'C:\\Users\\me\\Romulus\\roms', choices: ['C:\\Users\\me\\Romulus\\roms', 'D:\\Romulus\\roms'] }
       : { android: false, granted: true, roms: null, choices: [] },
+  displays: () => ({ supported: true, count: 2 }),
   bios_status: () => [
     { platform_id: 1, name: 'PlayStation', slug: 'psx', supported: true, files: [
       { id: 1, name: 'scph1001.bin', size_bytes: 524288, verified: true, state: 'present' },

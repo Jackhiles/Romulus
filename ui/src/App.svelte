@@ -187,7 +187,7 @@
     {/if}
   {/if}
 </div>
-{#if device.playing !== null}<Playing title={device.playingTitle} syncing={device.syncing} preparing={device.preparing} />{/if}
+{#if device.playing !== null}<Playing title={device.playingTitle} syncing={device.syncing} preparing={device.preparing} romId={device.playing} companion={device.companion} />{/if}
 {#if device.trouble && device.playing === null}
   <Trouble
     title={device.trouble.title}

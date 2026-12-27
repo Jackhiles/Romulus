@@ -227,6 +227,35 @@ Built in `crates/launcher` (see its module docs); still to be checked on a real 
   file counted it always does (`<prefix>/romulus-saves.json`). Unchanged files are hard
   links to the last backup. Restoring leaves files that the backup doesn't have alone.
 
+## Two displays (`launcher::displays`, `src-tauri/src/displays.rs`)
+
+Off by default (`second_display`). Only on the KDE desktop, where a client can't place its own
+windows on Wayland: a script (`displays.kwin.js`) is loaded into KWin over D-Bus (`busctl`)
+for as long as the game runs. It puts the game's window on one display and the emulator's
+second window, or Romulus, on the other, and puts Romulus back when the game's windows close.
+The device's own panel (`eDP`, `LVDS`, `DSI`) is the second display, else the one that isn't
+the main one.
+
+Cemu (`open_pad`) and Azahar (`layout_option=4`) open the second window by a setting. It is
+switched on before the game; the old values are kept in `second-screen.json` and put back
+after it, or at the next start after a crash. Both run as X11 programs then: Azahar crashes
+with two windows on Wayland, and there every RetroDECK emulator has the same window class.
+Tested in a virtual KWin (`kwin_wayland --virtual --output-count 2`) with both emulators.
+
+`GameEvent::Started.companion` makes the UI show `Companion.svelte` instead of "Now playing".
+
+## Windows (`sync::windows`, `src-tauri/src/pc.rs`)
+
+Windows has no RetroDECK. `sync::windows` finds the installed emulators, picks one per system
+(the first of its table that is installed; a RetroArch core counts when its DLL is there) and
+fills the same `Dirs` as on the Deck, so save sync, states, BIOS and Continue are shared code.
+Its commands use ES-DE's form (`%EMULATOR_PCSX2% -batch %ROM%`); `argv` turns one into
+arguments without a shell. Games are in `Emulation\roms` when EmuDeck made it, else
+`%USERPROFILE%\Romulus\roms`, with ES-DE's folder names; system folders are made on the first
+download. Windows games run directly. The updater downloads the NSIS installer, checks its
+SHA-256 and runs it on restart (a running program can't be replaced). CI builds and tests it on
+`windows-latest`.
+
 ## Switch 2 (Lichii)
 
 RetroDECK has no Switch 2 system, so like Windows games these run outside it.

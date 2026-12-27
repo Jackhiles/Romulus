@@ -117,6 +117,8 @@ export interface Settings {
   ui_mode: UiMode
   /** Outside Gaming Mode: a window with a launcher layout instead of Big Picture. */
   desktop_mode: boolean
+  /** A second display in Desktop Mode: the game on the big one, its second screen or Romulus on the other. */
+  second_display: SecondDisplay
   /** Proton build for Windows games; null for the preferred one. */
   proton: string | null
 }
@@ -144,6 +146,8 @@ export interface SystemStatus {
 export type SystemsView = 'carousel' | 'list' | 'grid'
 export type { GamesView } from './views'
 export type DiscoverPool = 'all' | 'installed' | 'unplayed'
+
+export type SecondDisplay = 'off' | 'auto' | 'swapped'
 
 export type Sort = 'title' | 'newest'
 
@@ -272,6 +276,8 @@ export const api = {
   folderAccess: () => invoke<FolderAccess>('folder_access'),
   storageAccess: () => invoke<StorageInfo>('storage_access'),
   requestStorageAccess: () => invoke<void>('request_storage_access'),
+  /** Can a second display be used here, and how many displays are there? */
+  displays: () => invoke<{ supported: boolean; count: number }>('displays'),
   /** Null anywhere but on Windows. */
   pcEmulators: () => invoke<PcEmulators | null>('pc_emulators'),
   setRomsFolder: (path: string) => invoke<void>('set_roms_folder', { path }),
@@ -430,7 +436,8 @@ export type DownloadEvent =
   | { stage: 'failed'; rom_id: number; message: string }
 
 export type GameEvent =
-  | { stage: 'started'; rom_id: number }
+  /** `companion`: Romulus stays visible on a second display. */
+  | { stage: 'started'; rom_id: number; companion?: boolean }
   /** Set-up before the first start, e.g. installing into Vita3K; can take minutes (null: done). */
   | { stage: 'preparing'; rom_id: number; message: string | null }
   /** The emulator closed; the save is syncing before `ended`. */
