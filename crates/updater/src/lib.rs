@@ -474,10 +474,16 @@ mod tests {
     async fn check_finds_newer_release() {
         let (_s, src) = server(vec![], Some("x".into())).await;
         let http = reqwest::Client::builder().user_agent("t").build().unwrap();
-        let r = check(&http, &src, "0.1.0").await.unwrap().unwrap();
+        let r = check_for(&http, &src, "0.1.0", ASSET_NAME)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(r.version, "0.2.0");
         assert!(r.sha256_url.is_some());
-        assert_eq!(check(&http, &src, "0.2.0").await.unwrap(), None);
+        assert_eq!(
+            check_for(&http, &src, "0.2.0", ASSET_NAME).await.unwrap(),
+            None
+        );
     }
 
     #[tokio::test]
@@ -490,7 +496,10 @@ mod tests {
         let target = dir.path().join("Romulus.AppImage");
         std::fs::write(&target, b"old version").unwrap();
 
-        let r = check(&http, &src, "0.1.0").await.unwrap().unwrap();
+        let r = check_for(&http, &src, "0.1.0", ASSET_NAME)
+            .await
+            .unwrap()
+            .unwrap();
         install_to(&http, &r, &target, |_, _| {}).await.unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), body);
         assert_eq!(
@@ -507,7 +516,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("Romulus.AppImage");
         std::fs::write(&target, b"old version").unwrap();
-        let r = check(&http, &src, "0.1.0").await.unwrap().unwrap();
+        let r = check_for(&http, &src, "0.1.0", ASSET_NAME)
+            .await
+            .unwrap()
+            .unwrap();
         assert!(matches!(
             install_to(&http, &r, &target, |_, _| {}).await,
             Err(Error::Checksum)
@@ -523,7 +535,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("Romulus.AppImage");
         std::fs::write(&target, b"old").unwrap();
-        let r = check(&http, &src, "0.1.0").await.unwrap().unwrap();
+        let r = check_for(&http, &src, "0.1.0", ASSET_NAME)
+            .await
+            .unwrap()
+            .unwrap();
         assert!(matches!(
             install_to(&http, &r, &target, |_, _| {}).await,
             Err(Error::TooSmall(_))

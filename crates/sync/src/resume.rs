@@ -170,7 +170,8 @@ mod tests {
                 .unwrap()
                 .map(|r| (r.command, r.temporary))
         };
-        let p = r"'/s d/it'\''s.p2s'";
+        let sep = std::path::MAIN_SEPARATOR;
+        let p = format!(r"'/s d{sep}it'\''s.p2s'");
         assert_eq!(
             go(Emulator::Pcsx2, "%EMULATOR_PCSX2% -batch %ROM%"),
             Some((

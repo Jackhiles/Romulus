@@ -793,11 +793,13 @@ mod tests {
         )
         .unwrap();
         let ini = d.path().join("PCSX2.ini");
-        std::fs::write(
-            &ini,
-            "[Folders]\nSaveStates = /sd/retrodeck/states/ps2/pcsx2\n",
-        )
-        .unwrap();
+        // Absolute paths have a drive on Windows.
+        let ps2 = if cfg!(windows) {
+            "C:/sd/retrodeck/states/ps2/pcsx2"
+        } else {
+            "/sd/retrodeck/states/ps2/pcsx2"
+        };
+        std::fs::write(&ini, format!("[Folders]\nSaveStates = {ps2}\n")).unwrap();
         let dirs = Dirs {
             saves: PathBuf::from("/sd/retrodeck/saves"),
             retroarch_info: PathBuf::from("/x"),
@@ -836,7 +838,7 @@ mod tests {
         assert_eq!(s.dir, Path::new("/home/deck/retrodeck/states/MGS (USA)"));
         let kd = Path::new("/sd/retrodeck/roms/ps2/Katamari.chd");
         let s = locate(&Emulator::Pcsx2, kd, &dirs, Some("BASLUS-21008")).unwrap();
-        assert_eq!(s.dir, PathBuf::from("/sd/retrodeck/states/ps2/pcsx2"));
+        assert_eq!(s.dir, PathBuf::from(ps2));
         assert!(s.pattern.matches("SLUS-21008 (ABCD1234).01.p2s"));
         let s = locate(&Emulator::Ppsspp, kd, &dirs, Some("ULUS10567")).unwrap();
         assert_eq!(s.dir, PathBuf::from("/cfg/ppsspp/PSP/PPSSPP_STATE"));

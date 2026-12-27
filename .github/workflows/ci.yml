@@ -104,9 +104,29 @@ jobs:
           ui/node_modules/.bin/tauri build --bundles nsis
           cp target/release/bundle/nsis/*-setup.exe Romulus-x86_64-setup.exe
           sha256sum Romulus-x86_64-setup.exe > Romulus-x86_64-setup.exe.sha256
+      - name: Install it and start Romulus
+        shell: pwsh
+        run: |
+          Start-Process .\Romulus-x86_64-setup.exe -ArgumentList '/S' -Wait
+          $dir = "$env:LOCALAPPDATA\Romulus"
+          Get-ChildItem $dir | Format-Table Name, Length
+          $exe = Get-ChildItem $dir -Filter *.exe | Where-Object Name -ne 'uninstall.exe' | Select-Object -First 1
+          $p = Start-Process $exe.FullName -PassThru
+          Start-Sleep 20
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$pwd\romulus-windows.png")
+          Get-ChildItem "$env:LOCALAPPDATA\romulus-cache\logs" | Get-Content
+          if ($p.HasExited) { throw "Romulus closed with $($p.ExitCode)" }
+          if (-not (Test-Path "$env:USERPROFILE\Romulus\roms")) { Write-Host "no games folder yet" }
+          Stop-Process $p
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: Romulus-windows
           path: |
             Romulus-x86_64-setup.exe
             Romulus-x86_64-setup.exe.sha256
+            romulus-windows.png
