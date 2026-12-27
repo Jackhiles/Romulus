@@ -537,6 +537,8 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
         .unwrap_or_default();
     *lock(&st.active_download) = Some((rom_id, 0, 0));
     let last = Mutex::new(Instant::now() - Duration::from_secs(1));
+    #[cfg_attr(target_os = "android", allow(unused_mut))]
+    let mut archive: Option<std::path::PathBuf> = None;
     let result: launcher::Result<Installed> = async {
         let mut files = client.rom_files(rom_id).await?;
         // A playlist stored as a loose file: its disc images are separate entries in
@@ -601,6 +603,20 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
             }
         })
         .await?;
+        #[cfg(not(target_os = "android"))]
+        if launcher::ps3::is_archive(&inst.system_dir, &inst.launch) {
+            return match launcher::ps3::unpack(&inst).await {
+                Ok(new) => {
+                    archive = Some(inst.launch);
+                    Ok(new)
+                }
+                // The archive counts as installed; Play tries again and says why.
+                Err(e) => {
+                    tracing::warn!("could not unpack rom {rom_id}: {e}");
+                    Ok(inst)
+                }
+            };
+        }
         if !windows {
             return Ok(inst);
         }
@@ -631,11 +647,7 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
     }
     .await;
     match result {
-        Ok(inst) => match serde_json::to_string(&inst).map_err(err).and_then(|j| {
-            lock(&cache)
-                .set_install(rom_id, &j, inst.size_bytes)
-                .map_err(err)
-        }) {
+        Ok(inst) => match store_install(&cache, &inst, archive.as_deref()) {
             Ok(()) => DownloadEvent::Done { rom_id },
             Err(e) => DownloadEvent::Failed { rom_id, message: e },
         },
@@ -648,6 +660,25 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
             }
         }
     }
+}
+
+/// Remember what is on the device for a game, then remove the `archive` it was unpacked
+/// from.
+fn store_install(
+    cache: &Mutex<Cache>,
+    inst: &Installed,
+    archive: Option<&std::path::Path>,
+) -> Res<()> {
+    let j = serde_json::to_string(inst).map_err(err)?;
+    lock(cache)
+        .set_install(inst.rom_id, &j, inst.size_bytes)
+        .map_err(err)?;
+    if let Some(a) = archive
+        && let Err(e) = std::fs::remove_file(a)
+    {
+        tracing::warn!("could not remove {}: {e}", a.display());
+    }
+    Ok(())
 }
 
 /// Stop a download: a waiting one leaves the queue; a running one stops and keeps its
@@ -869,7 +900,8 @@ enum GameEvent {
         rom_id: i64,
         message: String,
     },
-    /// A Windows game's installer finished and the game was found: Play runs it now.
+    /// A Windows game's installer finished and the game was found, or an archive was
+    /// unpacked: Play runs it now.
     Installed {
         rom_id: i64,
     },
@@ -1242,6 +1274,44 @@ pub async fn play_rom(
     };
     if state.playing.swap(true, Ordering::SeqCst) {
         return Err("a game is already running".into());
+    }
+    // PS3 archives RetroDECK can't start (downloaded before Romulus unpacked them, or
+    // when that failed). Play again starts the game: only then can its save sync.
+    #[cfg(not(target_os = "android"))]
+    if launcher::ps3::is_archive(&inst.system_dir, &inst.launch) {
+        let _ = app.emit("game", GameEvent::Started { rom_id });
+        let message = "Unpacking the game. Big games can take 15 minutes or more, only this \
+                       once. Keep Romulus open."
+            .to_string();
+        let _ = app.emit(
+            "game",
+            GameEvent::Preparing {
+                rom_id,
+                message: Some(message),
+            },
+        );
+        tauri::async_runtime::spawn(async move {
+            let done = match launcher::ps3::unpack(&inst).await {
+                Ok(new) => store_install(&cache, &new, Some(&inst.launch)),
+                Err(e) => Err(err(e)),
+            };
+            app.state::<AppState>()
+                .playing
+                .store(false, Ordering::SeqCst);
+            let event = match done {
+                Ok(()) => GameEvent::Installed { rom_id },
+                Err(message) => {
+                    tracing::warn!("could not unpack rom {rom_id}: {message}");
+                    GameEvent::Failed { rom_id, message }
+                }
+            };
+            let _ = app.emit("game", event);
+        });
+        return Ok(PlayStart::Started {
+            save: None,
+            warning: None,
+            states: 0,
+        });
     }
 
     // Windows: saves changed outside Romulus (or by the last run, too late to be seen).

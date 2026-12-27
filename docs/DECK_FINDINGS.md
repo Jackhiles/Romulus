@@ -222,6 +222,10 @@ backup.
   the savedata folders starting with the serial from `PS3_GAME/PARAM.SFO` (else RomM's
   `save_target`), as a zip, emulator `rpcs3`. Not yet: `.pkg` + `.rap` PSN games, the
   serial of an ISO, firmware, save states.
+- Archives (Deck, 2026-12-26): RPCS3 can't read them, and RetroDECK runs a `.7z` in the
+  `ps3` folder as a shell script (its default command) and exits with 0 at once. Romulus
+  unpacks `.7z`/`.zip`/`.rar` with RetroDECK's `/app/bin/7z` (p7zip 17.04) after the
+  download, or on Play for ones already there, and removes the archive afterwards.
 
 ## Archive hashes (RomM 5.4.1, checked 2026-12-08)
 
