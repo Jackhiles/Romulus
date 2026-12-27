@@ -92,6 +92,10 @@ export interface Settings {
   music_volume: number
   menu_sounds: boolean
   menu_sounds_volume: number
+  /** Say when a friend starts a game. */
+  friend_alerts: boolean
+  /** Let others on the RomM server see what is being played. */
+  share_activity: boolean
   systems_view: SystemsView
   games_view: Record<string, GamesView>
   theme: Theme
@@ -170,8 +174,11 @@ export interface Activity {
   device_type: string
   started_at: string
   cover: string | null
+  in_library: boolean
   /** This device. */
   here: boolean
+  /** Someone else on the server. */
+  friend: boolean
 }
 
 export interface RommNotification {
@@ -188,6 +195,8 @@ export const social = {
   /** Days end at midnight here: the time zone goes along, in seconds east of UTC. */
   playStats: () => invoke<PlayStats>('play_stats', { offset: -new Date().getTimezoneOffset() * 60 }),
   activity: () => invoke<Activity[]>('activity'),
+  /** Friends playing, as last checked. */
+  friends: () => invoke<Activity[]>('friends'),
   notifications: () => invoke<RommNotification[]>('notifications'),
   markRead: (ids: number[]) => invoke<void>('mark_notifications_read', { ids }),
 }

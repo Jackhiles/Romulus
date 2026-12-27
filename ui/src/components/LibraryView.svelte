@@ -11,6 +11,8 @@
   import { DEVICE } from '../lib/app'
   import { isCollection } from '../lib/collections'
   import { size } from '../lib/format'
+  import { whoPlays } from '../lib/friendList'
+  import { friends, openPlayed, showFriends } from '../lib/friends.svelte'
   import { step } from '../lib/grid'
   import { onAction, type Action } from '../lib/input'
   import { library, refresh } from '../lib/library.svelte'
@@ -120,6 +122,7 @@
     { label: 'Discover', run: () => push({ name: 'discover' }) },
     { label: 'Surprise me', run: surprise },
     { label: 'Downloads', run: () => push({ name: 'downloads' }) },
+    { label: 'Friends', value: friends.playing.length ? `${whoPlays(friends.playing)} playing` : undefined, run: showFriends },
     { label: 'Activity', run: () => push({ name: 'activity' }) },
     { label: library.refreshing ? 'Syncing with RomM…' : 'Sync with RomM', run: () => refresh() },
   ])
@@ -229,6 +232,19 @@
         {/snippet}
       </VirtualList>
     </div>
+    {#if friends.playing.length}
+      <div class="friends">
+        <div class="friends-title">Friends playing</div>
+        {#each friends.playing.slice(0, 3) as a (`${a.user_id}:${a.rom_id}`)}
+          <button tabindex="-1" onclick={() => openPlayed(a)}>
+            <span class="who">{a.username}</span><span class="what">{a.rom_name}</span>
+          </button>
+        {/each}
+        {#if friends.playing.length > 3}
+          <button tabindex="-1" onclick={showFriends}><span class="what">{friends.playing.length - 3} more</span></button>
+        {/if}
+      </div>
+    {/if}
     <div class="work">
       {#if status.downloads}Downloading {status.downloads}{:else if library.refreshing}{library.progress || 'Syncing…'}{/if}
     </div>
@@ -330,6 +346,53 @@
   .rail {
     flex: 1;
     min-height: 0;
+  }
+  .friends {
+    flex: none;
+    margin: 0 12px;
+    padding: 12px 0 4px;
+    border-top: 1px solid rgb(var(--tint) / 0.1);
+  }
+  .friends-title {
+    padding: 0 14px 6px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .friends button {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 14px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .friends button:hover {
+    background: rgb(var(--tint) / 0.1);
+  }
+  .who {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 45%;
+    font-weight: 700;
+    color: var(--ok);
+  }
+  .what {
+    flex: 1;
+    min-width: 0;
+  }
+  .who,
+  .what {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .work {
     flex: none;

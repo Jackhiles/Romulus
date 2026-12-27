@@ -15,6 +15,8 @@ pub struct Session {
     pub cache: Arc<Mutex<Cache>>,
     pub covers: Arc<CoverCache>,
     pub signed_in: bool,
+    /// The signed-in user's id in RomM, once asked for.
+    pub user_id: Option<i64>,
     pub store: Option<Store>,
 }
 
@@ -40,6 +42,8 @@ pub struct AppState {
     pub active_download: Mutex<Option<(i64, u64, u64)>>,
     /// Downloads RomM asked for (games sent from its web interface): ROM id → request id.
     pub remote_requests: Mutex<std::collections::HashMap<i64, String>>,
+    /// Friends playing right now, as last checked (see social.rs).
+    pub friends: Mutex<Vec<crate::social::Activity>>,
     pub music: music::Player,
     /// The game whose music is playing.
     pub music_for: Mutex<Option<i64>>,
@@ -74,6 +78,7 @@ impl AppState {
             download_worker: AtomicBool::new(false),
             active_download: Mutex::new(None),
             remote_requests: Mutex::default(),
+            friends: Mutex::default(),
             music: music::Player::new(music_volume),
             music_for: Mutex::new(None),
             http,
@@ -119,6 +124,7 @@ impl AppState {
             cache: Arc::new(Mutex::new(cache)),
             covers: Arc::new(covers),
             signed_in,
+            user_id: None,
             store,
         });
         Ok(())
@@ -134,6 +140,7 @@ impl AppState {
             .map_err(|e| format!("could not store credentials: {e}"))?;
         s.client.set_credentials(Some(creds)).await;
         s.signed_in = true;
+        s.user_id = None;
         s.store = Some(store);
         Ok(store)
     }

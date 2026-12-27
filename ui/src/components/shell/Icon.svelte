@@ -9,6 +9,7 @@
     | 'discover'
     | 'surprise'
     | 'downloads'
+    | 'friends'
     | 'activity'
     | 'sync'
     | 'settings'
@@ -54,6 +55,9 @@
     <circle cx="15.5" cy="15.5" r="1.1" class="fill" />
   {:else if name === 'downloads'}
     <path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14" />
+  {:else if name === 'friends'}
+    <circle cx="9" cy="8.5" r="3.5" />
+    <path d="M2.5 19.5c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M15.5 5.3a3.5 3.5 0 0 1 0 6.4M18 14.2c2.1.9 3.5 2.8 3.5 5.3" />
   {:else if name === 'activity'}
     <path d="M5 19.5V13M10 19.5V8M15 19.5v-9M20 19.5V4.5" />
   {:else if name === 'sync'}

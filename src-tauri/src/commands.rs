@@ -186,6 +186,7 @@ pub async fn sign_out(state: State<'_, AppState>) -> Res<()> {
         state.secrets.clear(&s.server);
         s.client.set_credentials(None).await;
         s.signed_in = false;
+        s.user_id = None;
         s.store = None;
     }
     lock(&state.config).username = None;
@@ -712,6 +713,8 @@ pub struct SettingsPatch {
     music_volume: Option<u8>,
     menu_sounds: Option<bool>,
     menu_sounds_volume: Option<u8>,
+    friend_alerts: Option<bool>,
+    share_activity: Option<bool>,
     theme: Option<String>,
     accent: Option<String>,
     ui_scale: Option<u16>,
@@ -792,6 +795,12 @@ pub fn update_settings(
         }
         if let Some(v) = patch.menu_sounds_volume {
             cfg.menu_sounds_volume = v.min(100);
+        }
+        if let Some(v) = patch.friend_alerts {
+            cfg.friend_alerts = v;
+        }
+        if let Some(v) = patch.share_activity {
+            cfg.share_activity = v;
         }
         // Save states and music are desktop only (see mobile::adjust_config).
         let desktop = !cfg!(target_os = "android");

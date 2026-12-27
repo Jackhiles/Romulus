@@ -5,6 +5,8 @@
 //!   the game shows as being played in RomM and on the user's other devices.
 //! - The play log (for play stats) gets this device's sessions as they end, and RomM's
 //!   history from every device at each library sync.
+//! - Every minute, Romulus looks who else on the server is playing (friends), and says
+//!   when one starts a game.
 //! - Every two minutes, new RomM notifications show as a toast.
 
 use crate::state::{AppState, lock};
@@ -21,6 +23,7 @@ use time::format_description::well_known::Rfc3339;
 type Res<T> = Result<T, String>;
 
 const HEARTBEAT: Duration = Duration::from_secs(30);
+const FRIENDS: Duration = Duration::from_secs(60);
 const NOTIFICATIONS: Duration = Duration::from_secs(120);
 /// The newest notification already shown (or older than the first check).
 const META_SEEN: &str = "notifications_seen";
@@ -28,11 +31,15 @@ const META_NOTIFICATIONS: &str = "notifications";
 /// Start of the newest play session taken from RomM's history (RFC 3339).
 const META_PLAY_LOG: &str = "play_log_after";
 
-/// Tell RomM this device is playing `rom_id` until the game ends.
+/// Tell RomM this device is playing `rom_id` until the game ends, unless the user keeps
+/// that to themselves.
 pub fn heartbeat(app: AppHandle, client: Client, device: Option<String>, rom_id: i64) {
     let Some(device) = device else { return };
     tauri::async_runtime::spawn(async move {
         let st = app.state::<AppState>();
+        if !lock(&st.config).share_activity {
+            return;
+        }
         while st.playing.load(Ordering::SeqCst) {
             match client.activity_heartbeat(&device, rom_id).await {
                 Err(Error::NotFound) => return,
@@ -122,45 +129,158 @@ pub async fn play_stats(state: State<'_, AppState>, offset: i64) -> Res<library_
 }
 
 /// Someone playing right now.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Activity {
     #[serde(flatten)]
     entry: romm_api::ActivityEntry,
     /// The game's cover, when the game is in the cache.
     cover: Option<String>,
+    /// The game is in this user's library.
+    in_library: bool,
     /// This device.
     here: bool,
+    /// Someone else (false while RomM hasn't said who the signed-in user is).
+    friend: bool,
+}
+
+/// Who is playing what right now, from RomM.
+async fn playing_now(st: &AppState) -> Result<Vec<Activity>, Error> {
+    let Ok((client, cache)) = crate::games::session_parts(st).await else {
+        return Ok(Vec::new());
+    };
+    let device = client
+        .credentials()
+        .await
+        .and_then(|c| c.device_id().map(str::to_string));
+    let list = client.activity().await?;
+    let me = if list.is_empty() {
+        None
+    } else {
+        user_id(st, &client).await
+    };
+    let c = lock(&cache);
+    Ok(list
+        .into_iter()
+        .map(|entry| {
+            let rom = c.rom(entry.rom_id).ok().flatten();
+            Activity {
+                in_library: rom.is_some(),
+                cover: rom.and_then(|(r, _)| r.cover_small),
+                here: device.as_deref() == Some(entry.device_id.as_str()),
+                friend: me.is_some_and(|me| me != entry.user_id),
+                entry,
+            }
+        })
+        .collect())
+}
+
+/// The signed-in user's id, asked for once per sign-in.
+async fn user_id(st: &AppState, client: &Client) -> Option<i64> {
+    if let Some(id) = st.session.read().await.as_ref().and_then(|s| s.user_id) {
+        return Some(id);
+    }
+    match client.user_id().await {
+        Ok(id) => {
+            if let Some(s) = st.session.write().await.as_mut() {
+                s.user_id = Some(id);
+            }
+            Some(id)
+        }
+        Err(e) => {
+            tracing::debug!("could not ask RomM who is signed in: {e}");
+            None
+        }
+    }
 }
 
 /// Who is playing what right now (from RomM; this needs the server).
 #[tauri::command]
 pub async fn activity(state: State<'_, AppState>) -> Res<Vec<Activity>> {
-    let (client, cache) = crate::games::session_parts(&state).await?;
-    let device = client
-        .credentials()
-        .await
-        .and_then(|c| c.device_id().map(str::to_string));
-    let list = match tokio::time::timeout(Duration::from_secs(10), client.activity()).await {
-        Ok(Ok(l)) => l,
+    match tokio::time::timeout(Duration::from_secs(10), playing_now(&state)).await {
+        Ok(Ok(l)) => Ok(l),
         Ok(Err(Error::NotFound)) => {
-            return Err("This RomM doesn't share activity (5.4 or newer does).".into());
+            Err("This RomM doesn't share activity (5.4 or newer does).".into())
         }
-        Ok(Err(e)) => return Err(e.to_string()),
-        Err(_) => return Err("RomM did not answer in time.".into()),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("RomM did not answer in time.".into()),
+    }
+}
+
+/// Friends (everyone else on the RomM server) playing right now, as last checked.
+#[tauri::command]
+pub fn friends(state: State<'_, AppState>) -> Vec<Activity> {
+    lock(&state.friends).clone()
+}
+
+/// Keep the list of friends who are playing current, and say when one starts a game.
+async fn watch_friends(app: AppHandle) {
+    let st = app.state::<AppState>();
+    let mut watch = romm_api::FriendWatch::default();
+    // Whose friends `watch` knows: a server and an account on it.
+    let mut account = None;
+    loop {
+        // While a game runs nobody sees the list.
+        if !st.playing.load(Ordering::SeqCst) {
+            let list = check_friends(&app, &mut watch, &mut account).await;
+            *lock(&st.friends) = list.clone();
+            let _ = app.emit("friends", list);
+        }
+        tokio::time::sleep(FRIENDS).await;
+    }
+}
+
+async fn check_friends(
+    app: &AppHandle,
+    watch: &mut romm_api::FriendWatch,
+    account: &mut Option<(String, i64)>,
+) -> Vec<Activity> {
+    let st = app.state::<AppState>();
+    let signed_in = st
+        .session
+        .read()
+        .await
+        .as_ref()
+        .is_some_and(|s| s.signed_in);
+    if !signed_in {
+        return Vec::new();
+    }
+    let all = match tokio::time::timeout(Duration::from_secs(20), playing_now(&st)).await {
+        Ok(Ok(l)) => l,
+        Ok(Err(e)) => {
+            tracing::debug!("could not check who is playing: {e}");
+            return Vec::new();
+        }
+        Err(_) => return Vec::new(),
     };
-    let c = lock(&cache);
-    Ok(list
-        .into_iter()
-        .map(|entry| Activity {
-            cover: c
-                .rom(entry.rom_id)
-                .ok()
-                .flatten()
-                .and_then(|(r, _)| r.cover_small),
-            here: device.as_deref() == Some(entry.device_id.as_str()),
-            entry,
-        })
-        .collect())
+    let now_for = st
+        .session
+        .read()
+        .await
+        .as_ref()
+        .and_then(|s| Some((s.server.clone(), s.user_id?)));
+    // The id is only asked for when someone plays, so none is no other account.
+    if now_for.is_some() && *account != now_for {
+        if account.is_some() {
+            *watch = Default::default();
+        }
+        *account = now_for;
+    }
+    let friends: Vec<Activity> = all.into_iter().filter(|a| a.friend).collect();
+    let entries: Vec<_> = friends.iter().map(|a| a.entry.clone()).collect();
+    let started = watch.update(&entries, OffsetDateTime::now_utc().unix_timestamp());
+    if lock(&st.config).friend_alerts {
+        for f in started.into_iter().take(3) {
+            let _ = app.emit(
+                "romm-notification",
+                Toast {
+                    title: format!("{} is playing {}", f.username, f.rom_name),
+                    body: None,
+                    level: "info".into(),
+                },
+            );
+        }
+    }
+    friends
 }
 
 /// RomM's notifications, newest first: fresh when RomM answers, else as last fetched.
@@ -216,9 +336,14 @@ struct Toast {
     level: String,
 }
 
-/// Show new RomM notifications as toasts, every two minutes, until the app closes (or
+/// Keep an eye on friends, and show new RomM notifications as toasts, every two minutes, until the app closes (or
 /// the server turns out not to have notifications).
 pub fn start(app: AppHandle) {
+    let friends = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        watch_friends(friends).await
+    });
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(15)).await;
         loop {

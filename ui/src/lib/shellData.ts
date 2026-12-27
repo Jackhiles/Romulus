@@ -4,6 +4,7 @@ import { picker } from './picker.svelte'
 import type { IconName } from '../components/shell/Icon.svelte'
 import { api, type Platform, type Rom } from './api'
 import { INSTALLED, RECENT, lastSystems, systemsWithCollections, type Systems } from './collections'
+import { showFriends } from './friends.svelte'
 import { refresh } from './library.svelte'
 import { push } from './nav.svelte'
 
@@ -38,7 +39,7 @@ function homeOf({ list, covers, recent, installed }: Systems): HomeData {
   }
 }
 
-export type ToolId = 'search' | 'discover' | 'surprise' | 'activity' | 'downloads' | 'sync' | 'settings'
+export type ToolId = 'search' | 'discover' | 'surprise' | 'friends' | 'activity' | 'downloads' | 'sync' | 'settings'
 
 export interface Tool {
   id: ToolId
@@ -52,6 +53,7 @@ export const TOOLS: Tool[] = [
   { id: 'search', label: 'Search', note: 'Find a game by name', icon: 'search', hue: 205 },
   { id: 'discover', label: 'Discover', note: 'Browse games you might like', icon: 'discover', hue: 265 },
   { id: 'surprise', label: 'Surprise me', note: 'Open a random game', icon: 'surprise', hue: 330 },
+  { id: 'friends', label: 'Friends', note: 'Who is playing right now', icon: 'friends', hue: 15 },
   { id: 'activity', label: 'Activity', note: 'Play stats, playing now, notifications', icon: 'activity', hue: 100 },
   { id: 'downloads', label: 'Downloads', note: 'What is downloading', icon: 'downloads', hue: 160 },
   { id: 'sync', label: 'Sync', note: 'Check RomM for new games', icon: 'sync', hue: 40 },
@@ -66,6 +68,8 @@ export function runTool(id: ToolId) {
       return push({ name: 'discover' })
     case 'surprise':
       return surprise()
+    case 'friends':
+      return showFriends()
     case 'activity':
       return push({ name: 'activity' })
     case 'downloads':

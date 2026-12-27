@@ -1,10 +1,12 @@
 <script lang="ts">
   // Desktop mode's home: recently played games, games on this device and every system.
-  import { onDestroy } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
+  import Cover from '../components/Cover.svelte'
   import Tile from '../components/desktop/Tile.svelte'
   import Footer from '../components/Footer.svelte'
-  import { assetUrl, type Platform, type Rom } from '../lib/api'
+  import { assetUrl, type Activity, type Platform, type Rom } from '../lib/api'
   import { FocusedDetail } from '../lib/details.svelte'
+  import { friends, openPlayed } from '../lib/friends.svelte'
   import { gameFacts, hueOf } from '../lib/format'
   import { onAction } from '../lib/input'
   import { library } from '../lib/library.svelte'
@@ -36,7 +38,8 @@
     }
   })
 
-  type Item = { rom: Rom; list: Rom[] } | { system: Platform }
+  type Item = { rom: Rom; list: Rom[] } | { system: Platform } | { friend: Activity }
+  const FRIENDS = 'Friends playing'
   interface Section {
     title: string
     items: Item[]
@@ -46,6 +49,7 @@
     const games = (title: string, list: Rom[]): Section => ({ title, items: list.slice(0, 24).map((rom) => ({ rom, list })) })
     const systems = (title: string, list: Platform[]): Section => ({ title, items: list.map((system) => ({ system })) })
     return [
+      { title: FRIENDS, items: friends.playing.map((friend) => ({ friend })) },
       games('Recent games', data.recent),
       games('Installed', data.installed),
       systems('Collections', data.collections),
@@ -68,6 +72,17 @@
     entry.row = row
     entry.index = index
   })
+  // Friends come and go above everything else: the cursor stays on the row it was on.
+  let above = friends.playing.length > 0
+  $effect(() => {
+    const now = friends.playing.length > 0
+    if (now === above) return
+    above = now
+    untrack(() => {
+      if (now && (used || row)) row++
+      else if (!now) row ? row-- : (index = 0)
+    })
+  })
   let used = $state(false)
   let root: HTMLDivElement | undefined = $state()
   $effect(() => {
@@ -78,7 +93,8 @@
 
   function open(it: Item | undefined) {
     if (!it) return
-    if ('system' in it) openSystem(it.system)
+    if ('friend' in it) openPlayed(it.friend)
+    else if ('system' in it) openSystem(it.system)
     else openGame(it.rom, it.list)
   }
 
@@ -131,11 +147,20 @@
   {#each sections as s, r (s.title)}
     <section>
       <h2>{s.title} <span>{s.items.length}</span></h2>
-      <div class={'system' in s.items[0] ? 'systems' : 'row'}>
-        {#each s.items as it, i ('system' in it ? it.system.id : it.rom.id)}
+      <div class={'rom' in s.items[0] ? 'row' : 'systems'}>
+        {#each s.items as it, i ('friend' in it ? `${it.friend.user_id}:${it.friend.rom_id}` : 'system' in it ? it.system.id : it.rom.id)}
           {@const on = (used || pad.active) && r === row && i === index}
           <div data-focus={on || undefined}>
-            {#if 'system' in it}
+            {#if 'friend' in it}
+              <button class="card friend" class:focused={on} tabindex="-1" title={it.friend.rom_name} onclick={() => open(it)}>
+                <span class="cover"><Cover path={it.friend.cover} title={it.friend.rom_name} /></span>
+                <span class="label">
+                  <span class="who">{it.friend.username}</span>
+                  <span class="name">{it.friend.rom_name}</span>
+                  <span class="n">{it.friend.platform_name}</span>
+                </span>
+              </button>
+            {:else if 'system' in it}
               <button class="card" class:focused={on} style:--hue={hueOf(it.system.slug)} tabindex="-1" onclick={() => open(it)}>
                 {#if logos[it.system.id]}<img src={logos[it.system.id]} alt="" />{/if}
                 <span class="label">
@@ -250,6 +275,24 @@
     color: var(--text);
     text-align: left;
     cursor: pointer;
+  }
+  .card.friend {
+    height: 84px;
+    border-left-color: var(--ok);
+  }
+  .cover {
+    position: relative;
+    flex: none;
+    width: 48px;
+    height: 64px;
+  }
+  .who {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ok);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .card:hover {
     background: var(--surface-2);

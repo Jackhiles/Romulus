@@ -1,4 +1,4 @@
-//! The signed-in user (`/api/users/me`): RetroAchievements progress.
+//! The signed-in user (`/api/users/me`): who they are, and RetroAchievements progress.
 
 use crate::{Client, Result};
 use serde::{Deserialize, Serialize};
@@ -38,7 +38,17 @@ struct Me {
     ra_progression: Option<RaProgression>,
 }
 
+#[derive(Deserialize)]
+struct MeId {
+    id: i64,
+}
+
 impl Client {
+    /// The signed-in user's id.
+    pub async fn user_id(&self) -> Result<i64> {
+        Ok(self.get_json::<MeId>("/api/users/me", &[]).await?.id)
+    }
+
     /// RetroAchievements username and progress, if the account has RA linked in RomM.
     pub async fn ra_progression(&self) -> Result<Option<(String, RaProgression)>> {
         let me: Me = self.get_json("/api/users/me", &[]).await?;

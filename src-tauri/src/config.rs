@@ -28,6 +28,10 @@ pub struct Config {
     pub menu_sounds: bool,
     /// Menu sound volume, 0-100.
     pub menu_sounds_volume: u8,
+    /// Say when someone else on the RomM server starts a game.
+    pub friend_alerts: bool,
+    /// Tell RomM what is being played, so others on the server see it.
+    pub share_activity: bool,
     /// Sync saves with RomM before and after playing.
     pub save_sync: bool,
     /// Android: save sync was switched on once, when it became available there.
@@ -89,6 +93,8 @@ impl Default for Config {
             music_volume: 40,
             menu_sounds: true,
             menu_sounds_volume: 50,
+            friend_alerts: true,
+            share_activity: true,
             web_gamepad: false,
             last_run_version: None,
             retrodeck_roms: None,

@@ -8,6 +8,7 @@
   import VirtualList from '../components/VirtualList.svelte'
   import { social, type Activity, type PlayStats, type RommNotification, type TopGame } from '../lib/api'
   import { ago, playTime } from '../lib/format'
+  import { openPlayed } from '../lib/friends.svelte'
   import { onAction, type Action } from '../lib/input'
   import { push, type ActivityTab, type Screen } from '../lib/nav.svelte'
   import { toast } from '../lib/toast.svelte'
@@ -83,7 +84,7 @@
       if (g) push({ name: 'detail', romId: g.id, siblings: stats!.top.map((x) => x.id) })
     } else if (tab === 'now') {
       const a = now?.[index]
-      if (a) push({ name: 'detail', romId: a.rom_id })
+      if (a) openPlayed(a)
     }
   }
 

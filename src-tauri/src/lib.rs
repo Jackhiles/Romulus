@@ -122,6 +122,7 @@ pub fn run() {
             commands::similar,
             social::play_stats,
             social::activity,
+            social::friends,
             social::notifications,
             social::mark_notifications_read,
             commands::collection,

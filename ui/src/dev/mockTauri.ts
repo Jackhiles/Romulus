@@ -37,6 +37,8 @@ const settings = {
   music_volume: 40,
   menu_sounds: true,
   menu_sounds_volume: 50,
+  friend_alerts: true,
+  share_activity: true,
   systems_view: 'carousel',
   games_view: {} as Record<string, string>,
   theme: 'default',
@@ -49,6 +51,22 @@ const settings = {
   desktop_mode: true,
   proton: null as string | null,
 }
+/** `?friends=2` in the address: that many friends are playing. */
+const playing = () =>
+  lib.roms.slice(0, Number(new URLSearchParams(location.search).get('friends') ?? 0)).map((r, i) => ({
+    user_id: i + 2,
+    username: ['Alex', 'Sam', 'A rather long username', 'Kim', 'Robin'][i % 5],
+    rom_id: i === 1 ? -1 : r.id,
+    rom_name: r.title,
+    platform_name: 'Nintendo 64',
+    device_id: `d${i}`,
+    device_type: 'romulus',
+    started_at: new Date(Date.now() - (i + 1) * 700_000).toISOString(),
+    cover: r.cover_small,
+    in_library: i !== 1,
+    here: false,
+    friend: true,
+  }))
 const sortKey = (t: string) => t.toLowerCase().replace(/^(the|a|an)\s+/, '')
 const row = (r: FixtureRom) => {
   const { data: _data, ...rest } = r
@@ -283,7 +301,8 @@ const handlers: Record<string, (a: any) => unknown> = {
   },
   filter_roms: ({ ids }) => ids,
   play_stats: () => ({ total_ms: 0, sessions: 0, games: 0, week_ms: 0, weeks: Array(12).fill(0), streak_days: 0, top: [], systems: [] }),
-  activity: () => [],
+  activity: () => playing(),
+  friends: () => playing().filter((a) => a.friend),
   notifications: () => [],
   mark_notifications_read: () => null,
   similar: ({ romId }) => lib.roms.filter((r) => r.id !== romId).slice(0, 8).map(row),

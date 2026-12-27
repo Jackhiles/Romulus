@@ -26,7 +26,7 @@ pub use files::{ArchiveMember, Download, PlaySession, RomFile, RomFiles};
 pub use firmware::Firmware;
 pub use installs::{InstallRequest, InstallStatus};
 pub use saves::{SaveUpload, ServerSave};
-pub use social::{ActivityEntry, Notification, PlayRecord};
+pub use social::{ActivityEntry, FriendWatch, Notification, PlayRecord};
 pub use states::{ServerState, strip_time_tag};
 pub use types::*;
 pub use user::{EarnedAchievement, RaGameProgress, RaProgression};

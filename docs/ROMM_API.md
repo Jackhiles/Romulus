@@ -139,11 +139,16 @@ meta), so the "More like this" row shows offline once seen.
 | What | Endpoint | Notes |
 |---|---|---|
 | Play history | `GET /play-sessions?start_after=` | Every session since then, from every device (with a time, `limit` is ignored). Pulled at each library sync into the `play_log` table |
-| Playing now | `GET /activity` | Active sessions of every user: `{username, rom_id, rom_name, platform_name, device_id, device_type, started_at}` |
-| Heartbeat | `POST /activity/heartbeat` `{rom_id, device_id}` | Every 30 s while a game runs (needs a pairing-code `device_id`) |
+| Playing now | `GET /activity` | Active sessions of every user: `{user_id, username, rom_id, rom_name, platform_name, device_id, device_type, started_at}` |
+| Who am I | `GET /users/me` | `id`, to tell friends (everyone else on the server) from the user's own devices; asked once per sign-in |
+| Heartbeat | `POST /activity/heartbeat` `{rom_id, device_id}` | Every 30 s while a game runs (needs a pairing-code `device_id`), unless "Show what I'm playing" is off |
 | Game ended | `DELETE /activity/heartbeat?device_id=` | |
 | Notifications | `GET /notifications` | Newest first: `{id, kind, level, title, body, read_at, created_at}` |
 | Mark read | `POST /notifications/read` `{ids}` | `ids: null` marks all |
+
+Friends who are playing are checked every minute while no game is running here; one who
+starts a game shows as a toast (Settings → Library & account → Friend pop-ups). Those
+already playing when Romulus opens only show in the list.
 
 New notifications (ids above the last one seen) show as toasts; the check runs every two
 minutes while no game is running. The first check after installing only notes where

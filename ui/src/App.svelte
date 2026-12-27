@@ -8,6 +8,7 @@
   import Shell from './components/desktop/Shell.svelte'
   import { applyLook, look, setPlace } from './lib/look.svelte'
   import { applySounds } from './lib/sounds'
+  import { friends, initFriends } from './lib/friends.svelte'
   import { initLibrary, library, refresh } from './lib/library.svelte'
   import { back, current, nav, reset } from './lib/nav.svelte'
   import { device, initDevice, loadInstalled } from './lib/play.svelte'
@@ -47,6 +48,7 @@
 
   function toSetup() {
     forgetLists()
+    friends.playing = []
     reset({ name: 'setup' })
   }
 
@@ -65,6 +67,7 @@
   onMount(async () => {
     initLibrary(toSetup)
     initDevice()
+    initFriends()
     try {
       const s = await api.status()
       server = s.server_url ?? ''

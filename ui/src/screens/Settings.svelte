@@ -2,6 +2,8 @@
   // Settings, laid out like a console menu: a main menu of categories, each opening a
   // page of uppercase rows with switches, ◀ value ▶ selectors and sliders. Every page is
   // its own stack entry, so B goes back one page and each page remembers its row.
+  import { whoPlays } from '../lib/friendList'
+  import { friends, showFriends } from '../lib/friends.svelte'
   import { writeText } from '@tauri-apps/plugin-clipboard-manager'
   import { onDestroy, tick } from 'svelte'
   import Backdrop from '../components/Backdrop.svelte'
@@ -320,8 +322,8 @@
 
   function mainRows(st: Status): Row[] {
     const rows: Row[] = [
-      { kind: 'link', label: 'Activity', note: 'Play stats, who is playing now and RomM notifications', run: () => push({ name: 'activity' }) },
-      { kind: 'link', label: TITLES.library, note: 'Server, sync, downloads and storage', run: sub('library') },
+      { kind: 'link', label: 'Activity', note: friends.playing.length ? `${whoPlays(friends.playing)} playing now` : 'Play stats, who is playing now and RomM notifications', run: () => (friends.playing.length ? showFriends() : push({ name: 'activity' })) },
+      { kind: 'link', label: TITLES.library, note: 'Server, sync, downloads, friends and storage', run: sub('library') },
       { kind: 'link', label: TITLES.appearance, note: 'Theme, colour, size, clock and effects', run: sub('appearance') },
       { kind: 'link', label: TITLES.sound, note: desktop ? 'Menu sounds and game music' : 'Menu sounds', run: sub('sound') },
     ]
@@ -368,6 +370,20 @@
         label: 'Downloads',
         note: downloadCount() ? `${downloadCount()} running or waiting` : 'None running',
         run: () => push({ name: 'downloads' }),
+      },
+      {
+        kind: 'toggle',
+        label: 'Friend pop-ups',
+        note: 'Says when someone else on your RomM server starts a game',
+        on: s.friend_alerts,
+        set: (on) => patch({ friend_alerts: on }),
+      },
+      {
+        kind: 'toggle',
+        label: 'Show what I’m playing',
+        note: 'Everyone on your RomM server can see it; takes effect with the next game you start',
+        on: s.share_activity,
+        set: (on) => patch({ share_activity: on }),
       },
       { kind: 'link', label: 'Storage', note: 'Space used by downloaded games; free some up', run: () => push({ name: 'storage' }) },
     ]

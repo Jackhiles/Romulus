@@ -17,7 +17,10 @@ download by themselves (sign in with a pairing code for this; Romulus checks eve
 lists more games like it. Game lists filter by genre, players, region, rating and what is
 on the Deck or not played yet (X). Activity (in Settings, or Tools in the console
 layouts) has your play stats from every device, who is playing right now and RomM's
-notifications; while you play, RomM shows the game as being played. Switch 2 games run in
+notifications; while you play, RomM shows the game as being played. Friends with an
+account on your RomM server show on the home screen while they play, with a pop-up when
+one starts a game; Settings → Library & account turns the pop-ups off, or hides what you
+are playing. Switch 2 games run in
 Lichii, an experimental emulator that Settings → Saves, BIOS & emulators → **Switch 2
 emulator** installs; it uses the same keys and firmware as the Switch. Windows games (RomM's
 "PC (Microsoft Windows)" platform) download into a `windows` folder beside RetroDECK's
