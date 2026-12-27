@@ -136,6 +136,9 @@ backup.
   for multi-disc games. RomM's `save_target` is the PS1 serial (`SLUS-00553`,
   `file-prefix`), which is the database key. The card is the raw 128 KB image, the same
   as SwanStation's `.srm` (131072 bytes), so the two take each other's saves.
+- RetroArch shortens the home folder to `~` in `retroarch.cfg` (`savefile_directory =
+  "~/retrodeck/saves"`) when RetroDECK's folder is there; on the Deck it is on the SD
+  card, so the path is written in full (2026-12-27).
 - Save states: RetroArch `states/<content folder>/<game>.state[N]` (sorted by content,
   like saves); PCSX2 `states/ps2/pcsx2/<serial> (<CRC>).NN.p2s`; PPSSPP
   `PSP/PPSSPP_STATE` → `states/PSP/PPSSPP-SA`, `<ID>_1.00_N.ppst`; DuckStation

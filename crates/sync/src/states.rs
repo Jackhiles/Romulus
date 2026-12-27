@@ -130,7 +130,7 @@ pub fn locate(
             } else {
                 let mut d = cfg_value(&cfg, "savestate_directory")
                     .filter(|d| !d.is_empty() && d != "default")
-                    .map(PathBuf::from)
+                    .map(|d| dirs.host_path(&d))
                     .unwrap_or_else(|| states_root(dirs));
                 if cfg_value(&cfg, "sort_savestates_by_content_enable").as_deref() == Some("true") {
                     d = d.join(
@@ -788,6 +788,7 @@ mod tests {
             lichii_config: PathBuf::from("/x"),
             lichii_data: PathBuf::from("/x"),
             flatpak_data: PathBuf::from("/data"),
+            home: PathBuf::from("/home/deck"),
         };
         let swan = Emulator::RetroArch {
             core: "swanstation".into(),
@@ -796,6 +797,11 @@ mod tests {
         let s = locate(&swan, mgs, &dirs, None).unwrap();
         assert_eq!(s.dir, PathBuf::from("/sd/retrodeck/states/MGS (USA)"));
         assert_eq!(s.emulator, "retroarch-swanstation");
+        // RetroDECK in the home folder: RetroArch shortens that to `~`.
+        let text = std::fs::read_to_string(&dirs.retroarch_cfg).unwrap();
+        std::fs::write(&dirs.retroarch_cfg, text.replace("/sd/", "~/")).unwrap();
+        let s = locate(&swan, mgs, &dirs, None).unwrap();
+        assert_eq!(s.dir, Path::new("/home/deck/retrodeck/states/MGS (USA)"));
         let kd = Path::new("/sd/retrodeck/roms/ps2/Katamari.chd");
         let s = locate(&Emulator::Pcsx2, kd, &dirs, Some("BASLUS-21008")).unwrap();
         assert_eq!(s.dir, PathBuf::from("/sd/retrodeck/states/ps2/pcsx2"));

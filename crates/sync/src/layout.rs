@@ -34,6 +34,8 @@ pub struct Dirs {
     pub lichii_data: PathBuf,
     /// RetroDECK's flatpak data folder, which its emulators see as `/var/data`.
     pub flatpak_data: PathBuf,
+    /// The player's home folder, which RetroArch writes as `~`.
+    pub home: PathBuf,
 }
 
 impl Dirs {
@@ -61,14 +63,18 @@ impl Dirs {
             lichii_config: home.join(".config/lichii/qt-config.ini"),
             lichii_data: home.join(".local/share/lichii"),
             flatpak_data: data,
+            home: home.to_path_buf(),
         }
     }
 
     /// A path from an emulator's settings, as seen from outside the flatpak.
     pub fn host_path(&self, p: &str) -> PathBuf {
-        match p.strip_prefix("/var/data/") {
-            Some(rest) => self.flatpak_data.join(rest),
-            None => PathBuf::from(p),
+        if let Some(rest) = p.strip_prefix("/var/data/") {
+            self.flatpak_data.join(rest)
+        } else if let Some(rest) = p.strip_prefix("~/") {
+            self.home.join(rest)
+        } else {
+            PathBuf::from(p)
         }
     }
 }
@@ -373,7 +379,7 @@ pub fn locate(
             }
             let mut dir = cfg_value(&cfg, "savefile_directory")
                 .filter(|d| !d.is_empty() && d != "default")
-                .map(PathBuf::from)
+                .map(|d| dirs.host_path(&d))
                 .unwrap_or_else(|| dirs.saves.clone());
             if cfg_value(&cfg, "sort_savefiles_by_content_enable").as_deref() == Some("true") {
                 let content_dir = launch
@@ -579,6 +585,7 @@ mod tests {
             lichii_config: d.join("lichii.ini"),
             lichii_data: d.join("data/lichii"),
             flatpak_data: d.join("data"),
+            home: d.join("home"),
         }
     }
 
@@ -1003,6 +1010,18 @@ mod tests {
             single.spec,
             SaveSpec::File {
                 path: PathBuf::from("/sd/retrodeck/saves/psx/Alundra.srm")
+            }
+        );
+
+        // RetroDECK in the home folder: RetroArch shortens that to `~`.
+        let ra = ra.replace("/sd/", "~/");
+        let l = locate(&emu, mgs, &dirs(d.path(), &ra, ""), None, None).unwrap();
+        assert_eq!(
+            l.spec,
+            SaveSpec::File {
+                path: d.path().join(
+                    "home/retrodeck/saves/Metal Gear Solid (USA) (Rev 1)/Metal Gear Solid (USA) (Rev 1).srm"
+                )
             }
         );
 
