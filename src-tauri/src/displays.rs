@@ -2,7 +2,7 @@
 //! GamePad, 3DS touch screen) or Romulus' companion screen on the other. How is in
 //! `launcher::displays`.
 
-use crate::state::{AppState, lock};
+use crate::state::AppState;
 use tauri::{AppHandle, Manager, State};
 
 /// Can a second display be used here: the KDE desktop, and how many displays there are.
@@ -50,6 +50,7 @@ pub async fn begin(
     state: &State<'_, AppState>,
     emulator: Option<(sync::emulator::Emulator, sync::layout::Dirs)>,
 ) -> Use {
+    use crate::state::lock;
     use launcher::displays::{self, SecondWindow};
     use sync::emulator::Emulator;
     // Left by a run that was cut short.
