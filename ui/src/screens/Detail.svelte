@@ -4,6 +4,7 @@
   import Confirm from '../components/Confirm.svelte'
   import Badge from '../components/Badge.svelte'
   import GamePage from '../components/desktop/GamePage.svelte'
+  import SaveIcon from '../components/SaveIcon.svelte'
   import SaveConflict from '../components/SaveConflict.svelte'
   import Cover from '../components/Cover.svelte'
   import Footer from '../components/Footer.svelte'
@@ -18,6 +19,7 @@
     music,
     assetUrl,
     type Achievements,
+    type CloudSave,
     games,
     type InstallStatus,
     type Rom,
@@ -29,6 +31,7 @@
   } from '../lib/api'
   import { DEVICE } from '../lib/app'
   import { device, progressText, removed, saveMessage, startDownload } from '../lib/play.svelte'
+  import { saveBadge } from '../lib/saveStatus'
   import { screenshots } from '../lib/details.svelte'
   import { ago, fileTags, hueOf, size } from '../lib/format'
   import { onAction, type Action } from '../lib/input'
@@ -51,6 +54,8 @@
   let conflict = $state<Conflict | null>(null)
   let starting = $state(false)
   let sync = $state<SaveSyncStatus | null>(null)
+  /** The save compared with RomM's: undefined while asking. */
+  let cloud = $state<CloudSave | 'offline' | null | undefined>(undefined)
   let ra = $state<Achievements | null>(null)
   let versions = $state<Rom[]>([])
   let fav = $state(false)
@@ -216,7 +221,16 @@
     const want = id
     void device.revision
     sync = null
+    cloud = undefined
     if (status?.state !== 'installed') return
+    games
+      .saveCloudCheck(want)
+      .then((c) => {
+        if (want === id) cloud = c
+      })
+      .catch(() => {
+        if (want === id) cloud = 'offline'
+      })
     games
       .saveSyncStatus(want)
       .then((n) => {
@@ -254,12 +268,13 @@
     })
   })
 
-  function syncText(s: SaveSyncStatus): string {
-    if (!s.syncs) return s.note ?? ''
-    if (s.note) return s.note
-    if (s.pending) return `Saves sync with RomM · newer save on this ${here()}, uploading soon`
-    return s.synced_at ? `Saves sync with RomM · synced ${ago(Date.parse(s.synced_at) / 1000)}` : 'Saves sync with RomM'
-  }
+  const saves = $derived(
+    sync
+      ? saveBadge(sync, cloud, { here: here(), ago: (iso) => ago(Date.parse(iso) / 1000), syncing: starting })
+      : null,
+  )
+  /** Something to know about a save that does sync (e.g. a damaged memory card). */
+  const saveWarning = $derived(sync?.syncs ? (sync.note ?? '') : '')
 
   function sibling(delta: number) {
     const i = siblings.indexOf(id)
@@ -415,8 +430,8 @@
       playLabel={primaryLabel}
       {fav}
       {user}
-      syncLine={sync ? syncText(sync) : ''}
-      syncWarn={!!sync?.note && sync.syncs}
+      {saves}
+      {saveWarning}
       statesLine={sync?.states ?? ''}
       {ra}
       {versions}
@@ -482,9 +497,16 @@
             touchscreen or trackpad. After that, Play starts the game.
           </div>
         {/if}
-        <div class="sync-line" class:warn={!!sync?.note && sync.syncs}>
-          {#if sync}{syncText(sync)}{/if}
+        <div class="saves">
+          {#if saves}
+            <SaveIcon kind={saves.kind} size={34} />
+            <div>
+              <div class="saves-label">Cloud save <b class={saves.kind}>{saves.label}</b></div>
+              {#if saves.detail}<div class="saves-detail">{saves.detail}</div>{/if}
+            </div>
+          {/if}
         </div>
+        {#if saveWarning}<div class="sync-line warn">{saveWarning}</div>{/if}
         {#if sync?.states}<div class="sync-line">{sync.states}</div>{/if}
         {#if ra}
           <div class="ra">
@@ -629,6 +651,34 @@
     color: var(--accent);
     font-size: 14px;
     font-weight: 600;
+  }
+  .saves {
+    min-height: 42px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .saves-label {
+    color: var(--muted);
+    font-size: 15px;
+  }
+  .saves-label b {
+    margin-left: 4px;
+    color: var(--text-2);
+  }
+  .saves-label .ok {
+    color: var(--ok);
+  }
+  .saves-label .up,
+  .saves-label .down {
+    color: var(--accent);
+  }
+  .saves-label .warn {
+    color: var(--danger);
+  }
+  .saves-detail {
+    color: var(--muted);
+    font-size: 14px;
   }
   .sync-line {
     min-height: 20px;

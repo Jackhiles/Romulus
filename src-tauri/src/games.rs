@@ -1606,6 +1606,8 @@ pub struct SaveSyncStatus {
     synced_at: Option<String>,
     /// Changed on the Deck since then; will upload.
     pending: bool,
+    /// The device has a save for this game.
+    has_save: bool,
     /// How save states sync (a sentence), or None when state sync is off.
     states: Option<String>,
     /// Romulus knows where this game's save states are, so they can be picked.
@@ -1651,6 +1653,7 @@ pub async fn save_sync_status(
             note: Some("Save sync is off (Settings)".into()),
             synced_at: None,
             pending: false,
+            has_save: false,
             states: None,
             has_states,
         }));
@@ -1662,13 +1665,18 @@ pub async fn save_sync_status(
     Ok(Some(match save_location(&state, &cache, &inst) {
         Ok(l) => {
             let rec = load_record(&cache, rom_id);
-            let pending = sync::changed_locally(&l, rec.as_ref()).unwrap_or(false);
+            let now = sync::local::read(&l.spec).ok().flatten();
+            let synced_fp = rec.as_ref().and_then(|r| r.local_fp.as_deref());
+            let pending = now
+                .as_ref()
+                .is_some_and(|n| Some(n.fp.as_str()) != synced_fp);
             SaveSyncStatus {
                 syncs: true,
                 emulator: Some(l.emulator.clone()),
                 note: l.warning.clone(),
                 synced_at: rec.and_then(|r| r.synced_at),
                 pending,
+                has_save: now.is_some(),
                 states,
                 has_states,
             }
@@ -1679,9 +1687,63 @@ pub async fn save_sync_status(
             note: Some(why),
             synced_at: None,
             pending: false,
+            has_save: false,
             states,
             has_states,
         },
+    }))
+}
+
+/// A game's save compared with RomM's (see [`save_cloud_check`]).
+#[derive(Serialize)]
+pub struct CloudSave {
+    /// `none`, `synced`, `upload`, `download` or `conflict`.
+    state: &'static str,
+    /// When RomM's save was uploaded, as RomM reports it.
+    server_updated: Option<String>,
+}
+
+/// Compare this game's save with RomM's, for the detail page. Transfers nothing. None
+/// when its saves don't sync; an error when RomM can't be reached.
+#[tauri::command]
+pub async fn save_cloud_check(state: State<'_, AppState>, rom_id: i64) -> Res<Option<CloudSave>> {
+    let (client, cache) = session_parts(&state).await?;
+    if !lock(&state.config).save_sync {
+        return Ok(None);
+    }
+    let Some(inst) = record(&cache, rom_id) else {
+        return Ok(None);
+    };
+    let Ok(game) = save_location(&state, &cache, &inst) else {
+        return Ok(None);
+    };
+    let device = client
+        .credentials()
+        .await
+        .and_then(|c| c.device_id().map(str::to_string));
+    let ctx = sync::Ctx {
+        client: &client,
+        device_id: device.as_deref(),
+        backups: &state.paths.data_dir.join("backups"),
+    };
+    let rec = load_record(&cache, rom_id);
+    let (action, server_updated) = tokio::time::timeout(
+        Duration::from_secs(15),
+        sync::check(&ctx, rom_id, &game, rec.as_ref()),
+    )
+    .await
+    .map_err(|_| "RomM didn't answer")?
+    .map_err(err)?;
+    use sync::engine::Action;
+    Ok(Some(CloudSave {
+        state: match action {
+            Action::Nothing => "none",
+            Action::InSync => "synced",
+            Action::Upload => "upload",
+            Action::Download => "download",
+            Action::Conflict => "conflict",
+        },
+        server_updated,
     }))
 }
 

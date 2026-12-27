@@ -189,6 +189,7 @@ pub fn run() {
             games::sync_saves,
             games::use_state,
             games::save_sync_status,
+            games::save_cloud_check,
             commands::quit,
         ])
         .run(tauri::generate_context!())

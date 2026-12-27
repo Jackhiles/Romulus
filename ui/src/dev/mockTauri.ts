@@ -223,7 +223,8 @@ const handlers: Record<string, (a: any) => unknown> = {
     ] },
   ],
   download_bios: () => ({ installed: 1, failed: [] }),
-  save_sync_status: () => ({ syncs: true, emulator: 'retroarch-swanstation', note: null, synced_at: new Date(Date.now() - 300000).toISOString(), pending: false, states: 'Save states sync too', has_states: true }),
+  save_cloud_check: () => ({ state: (globalThis as { mockCloud?: string }).mockCloud ?? 'synced', server_updated: null }),
+  save_sync_status: () => ({ syncs: true, emulator: 'retroarch-swanstation', note: null, synced_at: new Date(Date.now() - 300000).toISOString(), pending: false, has_save: true, states: 'Save states sync too', has_states: true }),
   save_states: () => ({
     offline: false,
     versions: Array.from({ length: 14 }, (_, i) => ({

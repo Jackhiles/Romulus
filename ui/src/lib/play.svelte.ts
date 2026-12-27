@@ -100,6 +100,8 @@ export function initDevice() {
         device.playing = null
         device.syncing = false
         device.preparing = null
+        // Its save has changed: the open page checks it again.
+        device.revision++
         const min = Math.round(e.duration_ms / 60000)
         const played = e.duration_ms >= 30000 ? `Played for ${min < 1 ? 'under a minute' : `${min} min`}. ` : ''
         const save = saveMessage(e.save, 'after')

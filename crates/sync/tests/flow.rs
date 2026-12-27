@@ -3,9 +3,10 @@
 use md5::Digest;
 use romm_api::{Client, Credentials, normalize_server_url};
 use serde_json::json;
+use sync::engine::Action;
 use sync::layout::Located;
 use sync::local::{SaveSpec, content_hash};
-use sync::{Choice, Ctx, Outcome, Record, after, before};
+use sync::{Choice, Ctx, Outcome, Record, after, before, check};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -106,6 +107,36 @@ async fn restores_newer_save_from_romm_with_a_backup() {
     let b = backups(d.path());
     assert_eq!(b.len(), 1);
     assert_eq!(std::fs::read(&b[0]).unwrap(), b"OLD");
+}
+
+#[tokio::test]
+async fn checks_without_changing_anything() {
+    let s = MockServer::start().await;
+    // Only the list is served: a download or upload would fail.
+    mount_list(&s, json!([save(2, b"SERVER", "2026-11-27T10:00:00")])).await;
+    let c = client(&s).await;
+    let dir = tempfile::tempdir().unwrap();
+    let g = game(dir.path());
+    let b = dir.path().join("backups");
+    let ctx = Ctx {
+        client: &c,
+        device_id: Some("dev"),
+        backups: &b,
+    };
+    let at = Some("2026-11-27T10:00:00".to_string());
+    let got = check(&ctx, 7, &g, None).await.unwrap();
+    assert_eq!(got, (Action::Download, at.clone()));
+
+    let path = dir.path().join("saves/psx/Game.srm");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"SERVER").unwrap();
+    let got = check(&ctx, 7, &g, None).await.unwrap();
+    assert_eq!(got, (Action::InSync, at.clone()));
+    std::fs::write(&path, b"MINE").unwrap();
+    let got = check(&ctx, 7, &g, None).await.unwrap();
+    assert_eq!(got, (Action::Conflict, at));
+    assert_eq!(std::fs::read(&path).unwrap(), b"MINE");
+    assert!(backups(dir.path()).is_empty());
 }
 
 #[tokio::test]

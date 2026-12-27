@@ -421,10 +421,18 @@ export interface SaveSyncStatus {
   note: string | null
   synced_at: string | null
   pending: boolean
+  /** The device has a save for this game. */
+  has_save: boolean
   /** How save states sync (a sentence); null when state sync is off. */
   states?: string | null
   /** Its save states can be listed and picked. */
   has_states?: boolean
+}
+
+/** A game's save compared with RomM's; nothing is transferred. */
+export interface CloudSave {
+  state: 'none' | 'synced' | 'upload' | 'download' | 'conflict'
+  server_updated: string | null
 }
 
 /** Where a version of a save state is. */
@@ -585,6 +593,8 @@ export const games = {
   downloads: () => invoke<DownloadItem[]>('downloads'),
   remove: (romId: number) => invoke<void>('remove_rom', { romId }),
   play: (romId: number, choice?: SaveChoice) => invoke<PlayStart>('play_rom', { romId, choice: choice ?? null }),
+  /** Rejects when RomM can't be reached; null when this game's saves don't sync. */
+  saveCloudCheck: (romId: number) => invoke<CloudSave | null>('save_cloud_check', { romId }),
   saveSyncStatus: (romId: number) => invoke<SaveSyncStatus | null>('save_sync_status', { romId }),
 }
 

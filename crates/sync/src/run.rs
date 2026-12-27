@@ -248,6 +248,24 @@ pub async fn before(
     }
 }
 
+/// What syncing would do right now, and when RomM's save was uploaded. Changes nothing.
+pub async fn check(
+    ctx: &Ctx<'_>,
+    rom_id: i64,
+    game: &Located,
+    record: Option<&Record>,
+) -> Result<(Action, Option<String>)> {
+    let saves = ctx.client.saves(rom_id, ctx.device_id).await?;
+    let server = pick(&saves, game.exts);
+    let local = local::read(&game.spec)?;
+    let srv = server.as_ref().map(|s| engine::Server {
+        id: s.id,
+        hash: s.content_hash.clone(),
+    });
+    let action = engine::decide(local.as_ref(), srv.as_ref(), record);
+    Ok((action, server.map(|s| s.updated_at)))
+}
+
 /// After playing: upload what changed. A conflict is left for the next [`before`].
 pub async fn after(
     ctx: &Ctx<'_>,

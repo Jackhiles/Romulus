@@ -27,7 +27,7 @@ pub mod run;
 pub mod states;
 
 pub use engine::Record;
-pub use run::{Choice, ConflictInfo, Ctx, Outcome, after, before, changed_locally};
+pub use run::{Choice, ConflictInfo, Ctx, Outcome, after, before, changed_locally, check};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

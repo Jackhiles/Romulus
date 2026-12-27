@@ -2,6 +2,8 @@
   // Desktop mode's game page: a wide screenshot with the title, a bar with Play and the
   // game's actions, then the description, screenshots and facts. Only the layout is here;
   // screens/Detail.svelte has the logic it shares with the controller page.
+  import SaveIcon from '../SaveIcon.svelte'
+  import type { SaveBadge } from '../../lib/saveStatus'
   import type { Achievements, InstallStatus, Rom, RomDetail } from '../../lib/api'
   import { fileTags, gameFacts, hueOf, size } from '../../lib/format'
   import { progressText } from '../../lib/play.svelte'
@@ -21,8 +23,8 @@
     playLabel: string
     fav: boolean
     user: RomUser
-    syncLine: string
-    syncWarn: boolean
+    saves: SaveBadge | null
+    saveWarning: string
     statesLine: string
     ra: Achievements | null
     versions: Rom[]
@@ -40,7 +42,7 @@
     onsimilar: (i: number) => void
   }
   let {
-    rom, platform, shots, shot = $bindable(), status, busy, progress, playLabel, fav, user, syncLine, syncWarn,
+    rom, platform, shots, shot = $bindable(), status, busy, progress, playLabel, fav, user, saves, saveWarning,
     statesLine, ra, versions, version, similar, manual, onplay, oncancel, onremove, onfavourite, onmenu, onmanual,
     onachievements, onversion, onsimilar,
   }: Props = $props()
@@ -80,6 +82,12 @@
       <button class="play" class:installed disabled={!status || status.state === 'unavailable'} onclick={onplay}>{playLabel}</button>
     {/if}
     {#if status?.state === 'unavailable'}<span class="muted">{status.reason}</span>{/if}
+    {#if saves}
+      <span class="stat saves" title={saves.detail}>
+        <SaveIcon kind={saves.kind} size={26} />
+        <span class="two"><span class="k">Cloud save</span><span>{saves.label}</span></span>
+      </span>
+    {/if}
     {#if ra}
       <button class="stat" onclick={onachievements}>
         <span class="k">Achievements</span><span>{ra.earned} / {ra.total}</span>
@@ -104,7 +112,8 @@
       {#if installed && status?.state === 'installed' && status.setup}
         <p class="note">Install runs the installer from the game's discs once, with Proton. After that, Play starts the game.</p>
       {/if}
-      {#if syncLine}<p class="note" class:warn={syncWarn}>{syncLine}</p>{/if}
+      {#if saves?.detail}<p class="note">{saves.detail}</p>{/if}
+      {#if saveWarning}<p class="note warn">{saveWarning}</p>{/if}
       {#if statesLine}<p class="note">{statesLine}</p>{/if}
       {#if summary}<p class="summary">{summary}</p>{/if}
       {#if shots.length > 1}
@@ -232,6 +241,17 @@
     gap: 2px;
     padding: 2px 12px;
     text-align: left;
+  }
+  .stat.saves {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    white-space: nowrap;
+  }
+  .two {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
   .k {
     font-size: 11px;
