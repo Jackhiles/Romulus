@@ -22,6 +22,7 @@ mod state;
 // Steam is desktop only; on Android only its pure helpers are compiled.
 #[cfg_attr(target_os = "android", allow(dead_code))]
 mod steam;
+mod steam_input;
 mod system;
 mod trouble;
 mod two_screens;
@@ -67,6 +68,8 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_android_host::init());
     builder
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            steam_input::close_on_signal(app.handle());
             let handle = app.handle().clone();
             #[cfg(target_os = "android")]
             app.manage(init(paths::Paths::from_app(&handle)?));
@@ -115,6 +118,17 @@ pub fn run() {
             remote::start(handle.clone());
             social::start(handle.clone());
             Ok(())
+        })
+        .on_window_event(|w, e| {
+            if w.label() != "main" {
+                return;
+            }
+            match e {
+                tauri::WindowEvent::Focused(_) => steam_input::update(w.app_handle()),
+                // The top screen would keep Romulus running.
+                tauri::WindowEvent::Destroyed => w.app_handle().exit(0),
+                _ => {}
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::status,
@@ -202,6 +216,7 @@ pub fn run() {
             games::use_state,
             pc::pc_emulators,
             displays::displays,
+            displays::top_screen,
             two_screens::two_screens_ready,
             two_screens::two_screens_switch,
             two_screens::two_screens_pending,
@@ -216,8 +231,13 @@ pub fn run() {
             games::save_cloud_check,
             commands::quit,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Romulus");
+        .build(tauri::generate_context!())
+        .expect("error while starting Romulus")
+        .run(|_, e| {
+            if let tauri::RunEvent::Exit = e {
+                steam_input::release();
+            }
+        });
 }
 
 /// Desktop start: updater clean-up and the WebKitGTK renderer, before any thread starts.

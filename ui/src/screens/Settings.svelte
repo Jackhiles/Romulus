@@ -506,10 +506,10 @@
         label: 'Second display',
         note:
           displays.count < 2
-            ? 'Connect a TV or monitor in Desktop Mode to use it while playing'
+            ? 'Connect a TV or monitor in Desktop Mode to use both screens'
             : s.second_display === 'off'
-              ? 'Wii U GamePad, 3DS touch screen or Romulus next to the game'
-              : `The game on ${s.second_display === 'auto' ? 'the big display' : "the device's own screen"}; the Wii U GamePad, 3DS touch screen or Romulus on the other`,
+              ? 'Romulus on both screens, and Wii U, 3DS and DS games too'
+              : `The game on ${s.second_display === 'auto' ? 'the big display' : "the device's own screen"}; the Wii U GamePad, 3DS or DS touch screen, or Romulus on the other`,
         value: { off: 'Off', auto: 'On', swapped: 'On, swapped' }[s.second_display],
         cycle: (d) => {
           const all: SecondDisplay[] = ['off', 'auto', 'swapped']

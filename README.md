@@ -95,15 +95,18 @@ games.
 ## Two screens (Steam Deck with a TV or monitor)
 
 In the Deck's **Desktop Mode** with a display connected, turn on Settings → Appearance →
-**Second display**. Games open on the big display. Wii U games show the GamePad on the Deck's
-own screen and 3DS games the touch screen, so you can use them by touch; for every other
+**Second display**. In Big Picture, Romulus then uses both: you browse on the Deck, and the big
+display shows the highlighted game's art, facts and achievements. Games open on the big
+display. Wii U games show the GamePad on the Deck's
+own screen and 3DS games the touch screen, so you can use them by touch. DS games are split,
+the upper screen on the big display and the touch screen on the Deck, when the big display is
+arranged directly above the Deck's in the desktop's display settings. For every other
 game the Deck shows its art, how long you have played and the achievements still to earn.
 *On, swapped* turns it around. This needs KDE Plasma 6, and Cemu or Azahar as the
-emulator (RetroDECK's default for both); DS games have no second window yet.
+emulator (RetroDECK's default for both).
 
 From **Gaming Mode**, which can only use one display, the game's menu offers **Play on two
-screens** for Wii U and 3DS games when a display is connected (experimental: not yet tried on
-a Deck). The Deck switches to Desktop Mode, plays the game over both displays and comes back
+screens** for Wii U, 3DS and DS games when a display is connected. The Deck switches to Desktop Mode, plays the game over both displays and comes back
 when you quit. Hold **View + Menu** to quit the game. Romulus has to be in your Steam library,
 since Steam only passes the controller to what it starts there.
 

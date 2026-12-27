@@ -327,3 +327,17 @@ backup.
   plugins (`bundleMediaFramework: false`), so nothing in the web view can make a sound:
   the Web Audio API runs silently, without an error. Menu sounds and music are played
   from Rust (`crates/music`), through ALSA to PipeWire.
+
+## Controller in Desktop Mode (checked 2026-12-27 on the Deck)
+
+- Steam started Romulus, but stays on its Desktop layout (app 413080) while Romulus or a
+  RetroDECK emulator has the focus: the virtual pad (`28de:11ff`) sends nothing.
+  `steam steam://forceinputappid/<SteamAppId>` fixes it. Undo with `413080`, then `0` (`0`
+  alone waits for the next change of focus).
+- RetroDECK's Cemu profile goes by position: the Deck's B is the Wii U's A.
+- `steamosctl switch-to-desktop-mode` / `switch-to-game-mode` switch without changing the
+  default login mode; `steamos-session-select plasma` starts the X11 desktop.
+- RPCS3 picks its controller by name. RetroDECK's profile wants "Steam Deck Controller 1", but
+  Steam's `config/virtualgamepadinfo.txt` (env `SteamVirtualGamepadInfo`, read by SDL) now says
+  `#SettingsController_SteamController`, so PS3 games had no controller, in both modes.
+  `launcher::ps3_pad` starts RPCS3 with a copy of that file that has the profile's names.

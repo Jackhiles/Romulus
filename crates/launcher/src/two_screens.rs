@@ -8,8 +8,13 @@
 use crate::env::host_command;
 use std::path::Path;
 
-/// SteamOS' command for switching; what Steam's own "Switch to Desktop" runs.
+/// SteamOS' older command for switching, still there on newer versions. For `plasma` those
+/// start the X11 desktop, and `gamescope` also changes the default login mode, so
+/// `steamosctl` goes first: it uses the player's own kind of desktop.
 const SWITCH: &str = "steamos-session-select";
+const TO_DESKTOP: &str = "steamosctl switch-to-desktop-mode || exec steamos-session-select plasma";
+const TO_GAMING_MODE: &str =
+    "steamosctl switch-to-game-mode || exec steamos-session-select gamescope";
 const AUTOSTART: &str = "$HOME/.config/autostart/romulus-two-screens.desktop";
 
 /// `s` as one word for a shell.
@@ -113,20 +118,20 @@ pub async fn clear_autostart() -> Result<(), String> {
 
 /// Switch to the other mode, which ends everything that is running, Romulus included. It
 /// runs apart from Romulus, so that it can finish.
-async fn switch(session: &str) -> Result<(), String> {
+async fn switch(command: &str) -> Result<(), String> {
     host(
         "setsid",
-        &["-f", "env", "-u", "LD_PRELOAD", SWITCH, session],
+        &["-f", "env", "-u", "LD_PRELOAD", "sh", "-c", command],
     )
     .await
 }
 
 pub async fn to_desktop() -> Result<(), String> {
-    switch("plasma").await
+    switch(TO_DESKTOP).await
 }
 
 pub async fn to_gaming_mode() -> Result<(), String> {
-    switch("gamescope").await
+    switch(TO_GAMING_MODE).await
 }
 
 /// Log out of the desktop, as SteamOS' "Return to Gaming Mode" icon does.

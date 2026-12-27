@@ -39,6 +39,7 @@
   import { device, progressText, removed, saveMessage, startDownload } from '../lib/play.svelte'
   import { saveBadge } from '../lib/saveStatus'
   import { screenshots } from '../lib/details.svelte'
+  import { game, showOnTop } from '../lib/topScreen.svelte'
   import { ago, fileTags, hueOf, size } from '../lib/format'
   import { onAction, type Action } from '../lib/input'
   import { here, look } from '../lib/look.svelte'
@@ -59,6 +60,7 @@
   let confirmRemove = $state(false)
   let conflict = $state<Conflict | null>(null)
   let starting = $state(false)
+  showOnTop(() => (rom?.id === id ? game(rom) : null))
   let sync = $state<SaveSyncStatus | null>(null)
   /** The save compared with RomM's: undefined while asking. */
   let cloud = $state<CloudSave | 'offline' | null | undefined>(undefined)

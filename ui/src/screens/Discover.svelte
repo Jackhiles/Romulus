@@ -12,6 +12,7 @@
   import { here } from '../lib/look.svelte'
   import { api, collections, music, type DiscoverPool } from '../lib/api'
   import { FocusedDetail } from '../lib/details.svelte'
+  import { game, showOnTop } from '../lib/topScreen.svelte'
   import { hueOf } from '../lib/format'
   import { onAction, type Action } from '../lib/input'
   import { push, type Screen } from '../lib/nav.svelte'
@@ -72,6 +73,7 @@
     focus.set(id)
   })
   const d = $derived(focus.detail && focus.detail.id === id ? focus.detail : null)
+  showOnTop(() => game(d))
   const platform = $derived(typeof d?.data?.platform_display_name === 'string' ? d.data.platform_display_name : '')
   const slug = $derived(typeof d?.data?.platform_slug === 'string' ? d.data.platform_slug : '')
 

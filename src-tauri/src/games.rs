@@ -1642,8 +1642,24 @@ pub async fn play_rom(
         tracing::warn!("could not record last played: {e}");
     }
     state.input_paused.store(true, Ordering::Relaxed);
+    crate::steam_input::update(&app);
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut, unused_variables))]
+    let mut pad_env: Vec<(String, String)> = Vec::new();
     let screens = if disc_install.is_none() {
         let env = game_env(&state, &cache, &inst).ok();
+        #[cfg(target_os = "linux")]
+        if let Some(e) = &env
+            && e.emu == sync::emulator::Emulator::Rpcs3
+            && let Some(config) = e.dirs.rpcs3_vfs.parent()
+        {
+            pad_env = launcher::ps3_pad::env(
+                config,
+                std::env::var_os(launcher::ps3_pad::STEAM_INFO)
+                    .as_deref()
+                    .map(std::path::Path::new),
+                &state.paths.cache_dir.join("rpcs3-gamepads.txt"),
+            );
+        }
         crate::displays::begin(&app, &state, env.map(|e| (e.emu, e.dirs))).await
     } else {
         Default::default()
@@ -1666,7 +1682,9 @@ pub async fn play_rom(
             let web_gamepad = lock(&st.config).web_gamepad;
             st.input_paused.store(web_gamepad, Ordering::Relaxed);
             st.playing.store(false, Ordering::SeqCst);
+            crate::steam_input::update(&app);
             if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
                 let _ = w.set_focus();
             }
             let _ = app.emit("game", event);
@@ -1696,7 +1714,7 @@ pub async fn play_rom(
             })
             .await
         } else if let Some(target) = launcher::ps3::boot_target(&inst.system_dir, &inst.launch) {
-            launcher::play_rpcs3(&target).await
+            launcher::play_rpcs3(&target, &pad_env).await
         } else if let Some(eden) = &eden_launcher {
             launcher::play_eden(eden, &inst.launch).await
         } else if screens.x11 {
@@ -1705,7 +1723,7 @@ pub async fn play_rom(
         } else if let Some(r) = &resume {
             launcher::play_with(&r.command, &inst.launch).await
         } else {
-            launcher::play(&inst.launch).await
+            launcher::play(&inst.launch, &pad_env).await
         };
         app.state::<AppState>()
             .game_open
@@ -1721,11 +1739,13 @@ pub async fn play_rom(
         let web_gamepad = lock(&st.config).web_gamepad;
         st.input_paused.store(web_gamepad, Ordering::Relaxed);
         if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
             let _ = w.set_focus();
         }
         match result {
             Ok(s) if s.failed_to_start() => {
                 st.playing.store(false, Ordering::SeqCst);
+                crate::steam_input::update(&app);
                 tracing::warn!(
                     "rom {rom_id} exited at once with {:?}: {}",
                     s.exit_code,
@@ -1803,6 +1823,7 @@ pub async fn play_rom(
                     }
                 }
                 st.playing.store(false, Ordering::SeqCst);
+                crate::steam_input::update(&app);
                 // Very short runs are failed starts, not play. The play time goes to RomM
                 // in the background: RomM is slow to take it, and nothing waits on it.
                 if s.duration_ms >= 30_000 {
@@ -1842,6 +1863,7 @@ pub async fn play_rom(
             }
             Err(e) => {
                 st.playing.store(false, Ordering::SeqCst);
+                crate::steam_input::update(&app);
                 tracing::warn!("could not start rom {rom_id}: {e}");
                 let _ = app.emit(
                     "game",

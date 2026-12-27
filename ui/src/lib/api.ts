@@ -289,6 +289,8 @@ export const api = {
   },
   /** Can a second display be used here, and how many displays are there? */
   displays: () => invoke<{ supported: boolean; count: number }>('displays'),
+  /** Open or close Romulus' window on the second display; true when it is open. */
+  topScreen: (show: boolean) => invoke<boolean>('top_screen', { show }),
   /** Null anywhere but on Windows. */
   pcEmulators: () => invoke<PcEmulators | null>('pc_emulators'),
   setRomsFolder: (path: string) => invoke<void>('set_roms_folder', { path }),

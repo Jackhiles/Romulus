@@ -259,6 +259,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   two_screens_stay: () => null,
   two_screens_switch: () => Promise.reject('The Deck didn\'t switch to Desktop Mode'),
   displays: () => ({ supported: true, count: 2 }),
+  top_screen: () => false,
   bios_status: () => [
     { platform_id: 1, name: 'PlayStation', slug: 'psx', supported: true, files: [
       { id: 1, name: 'scph1001.bin', size_bytes: 524288, verified: true, state: 'present' },

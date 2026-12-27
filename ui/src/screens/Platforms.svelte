@@ -17,6 +17,7 @@
   import { onAction, type Action } from '../lib/input'
   import { lastSystems, systemsWithCollections } from '../lib/collections'
   import { library, refresh } from '../lib/library.svelte'
+  import { showOnTop } from '../lib/topScreen.svelte'
   import { device } from '../lib/play.svelte'
   import { push, type Screen } from '../lib/nav.svelte'
 
@@ -55,6 +56,7 @@
 
   const focused = $derived(platforms[index])
   const hue = $derived(focused ? hueOf(focused.slug) : 220)
+  showOnTop(() => focused && { kind: 'system', name: focused.name, slug: focused.slug, count: focused.rom_count, covers: covers[focused.id] ?? [] })
   const total = $derived(platforms.filter((p) => p.id > 0).reduce((s, p) => s + p.rom_count, 0))
   const systemCount = $derived(platforms.filter((p) => p.id > 0).length)
 

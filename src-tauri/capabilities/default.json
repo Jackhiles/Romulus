@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for the main window",
-  "windows": ["main"],
+  "description": "Permissions for the main window and the one on a second display",
+  "windows": ["main", "top"],
   "permissions": ["core:default", "core:window:allow-set-fullscreen", "core:window:allow-is-fullscreen",
     "clipboard-manager:allow-write-text"
   ]

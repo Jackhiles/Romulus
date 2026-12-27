@@ -33,6 +33,76 @@ fn supported() -> bool {
     false
 }
 
+/// Romulus' second window, on the big display: what the one with the controls shows, large.
+#[cfg(target_os = "linux")]
+const TOP: &str = "top";
+
+/// The player's choice for the second display ("off", "auto" or "swapped").
+#[cfg(target_os = "linux")]
+fn mode(state: &AppState) -> String {
+    let mode = crate::state::lock(&state.config).second_display.clone();
+    if mode == "off" && state.two_screens.load(std::sync::atomic::Ordering::SeqCst) {
+        return "auto".into();
+    }
+    mode
+}
+
+/// Open (`show`) or close the top screen; it only opens when a second display is there and
+/// switched on. True when it is open. The UI asks again now and then, so displays can come
+/// and go.
+#[tauri::command]
+pub async fn top_screen(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    show: bool,
+) -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    return open_top(&app, &state, show).await;
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, state, show);
+        Ok(false)
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn open_top(app: &AppHandle, state: &AppState, show: bool) -> Result<bool, String> {
+    /// The choice the windows were placed for; also lets one call through at a time.
+    static PLACED: tokio::sync::Mutex<Option<String>> = tokio::sync::Mutex::const_new(None);
+    let mut placed = PLACED.lock().await;
+    let mode = mode(state);
+    let show = show && mode != "off" && supported() && count(app) >= 2;
+    let window = app.get_webview_window(TOP);
+    if !show {
+        if let Some(w) = window {
+            launcher::displays::stop_browsing().await;
+            let _ = w.destroy();
+        }
+        *placed = None;
+        return Ok(false);
+    }
+    if window.is_none() {
+        tauri::WebviewWindowBuilder::new(app, TOP, tauri::WebviewUrl::default())
+            // The KWin script knows it by this name.
+            .title(format!("{} top screen", crate::app::APP_NAME))
+            .inner_size(1280.0, 720.0)
+            .decorations(false)
+            .focused(false)
+            .background_color(tauri::window::Color(13, 15, 20, 255))
+            .build()
+            .map_err(|e| e.to_string())?;
+    } else if placed.as_ref() == Some(&mode) {
+        return Ok(true);
+    }
+    let script = state.paths.cache_dir.join("top-screen.js");
+    let what = launcher::displays::Use::Browsing;
+    if let Err(e) = launcher::displays::start(&script, what, mode == "swapped").await {
+        tracing::warn!("could not place the top screen: {e}");
+    }
+    *placed = Some(mode);
+    Ok(true)
+}
+
 /// How the second display is used for a game.
 #[derive(Default, Clone, Copy)]
 pub struct Use {
@@ -50,20 +120,26 @@ pub async fn begin(
     state: &State<'_, AppState>,
     emulator: Option<(sync::emulator::Emulator, sync::layout::Dirs)>,
 ) -> Use {
-    use crate::state::lock;
     use launcher::displays::{self, SecondWindow};
     use sync::emulator::Emulator;
     // Left by a run that was cut short.
     end(state).await;
-    let mut mode = lock(&state.config).second_display.clone();
-    if mode == "off" && state.two_screens.load(std::sync::atomic::Ordering::SeqCst) {
-        mode = "auto".into();
-    }
+    let mode = mode(state);
     if mode == "off" || !supported() || count(app) < 2 {
         return Use::default();
     }
     let script = state.paths.cache_dir.join("displays.js");
-    if let Err(e) = displays::start(&script, mode == "swapped").await {
+    let split = emulator.as_ref().is_some_and(|(emu, _)| is_ds(emu));
+    let what = if split {
+        displays::Use::SplitGame
+    } else {
+        displays::Use::Game
+    };
+    // Behind the part of a DS game that is on the big display.
+    if split && let Err(e) = open_top(app, state, true).await {
+        tracing::warn!("could not open the top screen: {e}");
+    }
+    if let Err(e) = displays::start(&script, what, mode == "swapped").await {
         tracing::warn!("could not use the second display: {e}");
         return Use::default();
     }
@@ -88,12 +164,20 @@ pub async fn begin(
     used
 }
 
-/// Can this emulator show a second screen in a window of its own?
+/// A DS emulator, which shows both screens in one window.
+#[cfg(target_os = "linux")]
+fn is_ds(emu: &sync::emulator::Emulator) -> bool {
+    matches!(emu, sync::emulator::Emulator::RetroArch { core }
+        if core.starts_with("desmume") || core.starts_with("melonds"))
+}
+
+/// Can this emulator use both displays?
 #[cfg(target_os = "linux")]
 pub fn has_second(emu: &sync::emulator::Emulator) -> bool {
     use sync::emulator::Emulator;
     match emu {
         Emulator::Cemu => true,
+        Emulator::RetroArch { .. } => is_ds(emu),
         Emulator::Other { label } => label.starts_with("Azahar"),
         _ => false,
     }

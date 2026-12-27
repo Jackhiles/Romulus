@@ -1,6 +1,7 @@
 <script lang="ts">
   // Console shell "Showcase": one system's games. The focused game's screenshot and
   // details fill the top half, a grid of framed covers the bottom. LB/RB switch system.
+  import { game, showOnTop } from '../lib/topScreen.svelte'
   import { onDestroy } from 'svelte'
   import Backdrop from '../components/Backdrop.svelte'
   import GameInfo from '../components/GameInfo.svelte'
@@ -26,6 +27,7 @@
   const g = $derived(entry as Extract<Screen, { name: 'games' }>)
 
   const list = new GameList(() => g)
+  showOnTop(() => game(list.rom))
   let cols = $state(1)
   let rows = $state(1)
 

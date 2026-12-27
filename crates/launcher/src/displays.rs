@@ -11,11 +11,25 @@ use std::path::{Path, PathBuf};
 
 const SCRIPT: &str = include_str!("displays.kwin.js");
 const PLUGIN: &str = "romulus-displays";
+const BROWSE_PLUGIN: &str = "romulus-top-screen";
+
+/// What the KWin script is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Use {
+    /// Romulus on both displays.
+    Browsing,
+    /// A game on one, its second screen or Romulus on the other.
+    Game,
+    /// A DS game, whose one window goes over both.
+    SplitGame,
+}
 
 /// The KWin script; `swap` puts the game on the device's own screen instead.
-pub fn script(swap: bool, romulus_pid: u32) -> String {
+pub fn script(what: Use, swap: bool, romulus_pid: u32) -> String {
     SCRIPT
         .replace("__SWAP__", &swap.to_string())
+        .replace("__BROWSING__", &(what == Use::Browsing).to_string())
+        .replace("__SPLIT__", &(what == Use::SplitGame).to_string())
         .replace("__PID__", &romulus_pid.to_string())
 }
 
@@ -44,15 +58,20 @@ async fn kwin(path: &str, interface: &str, args: &[&str]) -> Result<String, Stri
 const SCRIPTING: (&str, &str) = ("/Scripting", "org.kde.kwin.Scripting");
 
 /// Start placing windows. The script is written to `file`, which KWin reads.
-pub async fn start(file: &Path, swap: bool) -> Result<(), String> {
-    load(file, &script(swap, std::process::id()), PLUGIN).await
+pub async fn start(file: &Path, what: Use, swap: bool) -> Result<(), String> {
+    let plugin = if what == Use::Browsing {
+        BROWSE_PLUGIN
+    } else {
+        PLUGIN
+    };
+    load(file, &script(what, swap, std::process::id()), plugin).await
 }
 
 const CLOSE: &str = r#"// Closes the windows of RetroDECK's emulators.
 const all = workspace.windowList()
 for (let i = 0; i < all.length; i++) {
   const w = all[i]
-  if (w.pid !== __PID__ && /retrodeck|cemu|azahar/i.test(String(w.resourceClass))) w.closeWindow()
+  if (w.pid !== __PID__ && /retrodeck|retroarch|cemu|azahar/i.test(String(w.resourceClass))) w.closeWindow()
 }
 "#;
 
@@ -88,9 +107,14 @@ async fn load(file: &Path, script: &str, plugin: &str) -> Result<(), String> {
     .map(|_| ())
 }
 
-/// Stop placing windows.
+/// Stop placing a game's windows.
 pub async fn stop() {
     unload(PLUGIN).await;
+}
+
+/// Stop placing Romulus' own windows.
+pub async fn stop_browsing() {
+    unload(BROWSE_PLUGIN).await;
 }
 
 async fn unload(plugin: &str) {
@@ -114,7 +138,11 @@ impl SecondWindow {
     /// The settings that open the window: where each value is in `text`, and the value.
     fn settings(self) -> &'static [(&'static str, &'static str, &'static str)] {
         match self {
-            SecondWindow::Cemu => &[("<open_pad>", "</open_pad>", "true")],
+            SecondWindow::Cemu => &[
+                ("<open_pad>", "</open_pad>", "true"),
+                // Hides its menu bar on the TV, which KWin's full screen doesn't.
+                ("<fullscreen>", "</fullscreen>", "true"),
+            ],
             // 4: separate windows.
             SecondWindow::Azahar => &[
                 ("\nlayout_option=", "\n", "4"),
@@ -199,8 +227,8 @@ mod tests {
         for (emu, before, during) in [
             (
                 SecondWindow::Cemu,
-                "<a>1</a>\n<open_pad>false</open_pad>\n",
-                "<a>1</a>\n<open_pad>true</open_pad>\n",
+                "<fullscreen>false</fullscreen>\n<open_pad>false</open_pad>\n",
+                "<fullscreen>true</fullscreen>\n<open_pad>true</open_pad>\n",
             ),
             (
                 SecondWindow::Azahar,
@@ -225,7 +253,11 @@ mod tests {
     fn the_players_own_choice_is_left_alone() {
         let t = tempfile::tempdir().unwrap();
         let (cfg, note) = (t.path().join("settings"), t.path().join("note.json"));
-        std::fs::write(&cfg, "<open_pad>true</open_pad>").unwrap();
+        std::fs::write(
+            &cfg,
+            "<fullscreen>true</fullscreen><open_pad>true</open_pad>",
+        )
+        .unwrap();
         assert!(open_second(SecondWindow::Cemu, &cfg, &note).unwrap());
         assert!(!note.exists());
         std::fs::write(&cfg, "<new/>").unwrap();
@@ -234,7 +266,10 @@ mod tests {
 
     #[test]
     fn script_is_filled_in() {
-        let s = script(true, 42);
+        let s = script(Use::Game, true, 42);
         assert!(s.contains("SWAP = true") && s.contains("PID = 42") && !s.contains("__"));
+        assert!(s.contains("SPLIT = false") && s.contains("BROWSING = false"));
+        assert!(script(Use::SplitGame, false, 1).contains("SPLIT = true"));
+        assert!(script(Use::Browsing, false, 1).contains("BROWSING = true"));
     }
 }

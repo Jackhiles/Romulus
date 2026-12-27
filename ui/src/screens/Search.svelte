@@ -1,6 +1,7 @@
 <script lang="ts">
   // Search the cached library as you type. Down moves from the field into the results;
   // Up on the first result goes back to the field.
+  import { game, showOnTop } from '../lib/topScreen.svelte'
   import { onDestroy, onMount } from 'svelte'
   import Footer from '../components/Footer.svelte'
   import GameBrowser from '../components/GameBrowser.svelte'
@@ -25,6 +26,7 @@
   let seq = 0
   // svelte-ignore state_referenced_locally
   let restoring = entry.index !== undefined
+  showOnTop(() => (inField ? null : game(results[index])))
 
   $effect(() => {
     entry.query = query

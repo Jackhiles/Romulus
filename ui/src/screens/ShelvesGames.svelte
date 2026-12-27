@@ -1,6 +1,7 @@
 <script lang="ts">
   // Console shell "Shelves": one system's games as a single shelf of big covers along the
   // bottom; the focused game's screenshot fills the background and its details sit above.
+  import { game, showOnTop } from '../lib/topScreen.svelte'
   import { onDestroy } from 'svelte'
   import Backdrop from '../components/Backdrop.svelte'
   import Footer from '../components/Footer.svelte'
@@ -26,6 +27,7 @@
   const g = $derived(entry as Extract<Screen, { name: 'games' }>)
 
   const list = new GameList(() => g)
+  showOnTop(() => game(list.rom))
   const PAGE = 5
 
   const rom = $derived(list.rom)

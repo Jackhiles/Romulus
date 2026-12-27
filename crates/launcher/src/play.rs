@@ -33,9 +33,9 @@ impl Session {
 }
 
 /// Play `game` with RetroDECK and wait until it exits.
-pub async fn play(game: &Path) -> Result<Session> {
+pub async fn play(game: &Path, env: &[(String, String)]) -> Result<Session> {
     let game = game.to_string_lossy().into_owned();
-    run("flatpak", &["run", FLATPAK_ID, &game]).await
+    run_in("flatpak", &["run", FLATPAK_ID, &game], env, None).await
 }
 
 /// Play `game` with a command of RetroDECK's own kind (ES-DE's, with `%ROM%` and the like)
@@ -117,7 +117,7 @@ pub async fn play_vita(
         installing(false);
     }
     let ticket = crate::vita::write_ticket(archive, &title_id)?;
-    play(&ticket).await
+    play(&ticket, &[]).await
 }
 
 /// What a line of Vita3K's log says about the install it was started for.
@@ -223,10 +223,10 @@ async fn stop(child: &mut tokio::process::Child) {
 const RPCS3_LAUNCHER: &str = "/app/retrodeck/components/rpcs3/component_launcher.sh";
 
 /// Boot a PS3 disc dump folder or `.iso` (see [`crate::ps3`]) with RPCS3, without its
-/// game list, and wait until it exits.
-pub async fn play_rpcs3(target: &Path) -> Result<Session> {
+/// game list, and wait until it exits. `env`: from [`crate::ps3_pad::env`].
+pub async fn play_rpcs3(target: &Path, env: &[(String, String)]) -> Result<Session> {
     let t = target.to_string_lossy().into_owned();
-    run(
+    run_in(
         "flatpak",
         &[
             "run",
@@ -235,6 +235,8 @@ pub async fn play_rpcs3(target: &Path) -> Result<Session> {
             "--no-gui",
             &t,
         ],
+        env,
+        None,
     )
     .await
 }

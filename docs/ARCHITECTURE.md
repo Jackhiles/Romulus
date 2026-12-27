@@ -236,8 +236,25 @@ second window, or Romulus, on the other, and puts Romulus back when the game's w
 The device's own panel (`eDP`, `LVDS`, `DSI`) is the second display, else the one that isn't
 the main one.
 
-Cemu (`open_pad`) and Azahar (`layout_option=4`) open the second window by a setting. It is
-switched on before the game; the old values are kept in `second-screen.json` and put back
+While browsing in Big Picture the UI asks `top_screen` every few seconds; with a second display
+it opens a second window, `top` (same bundle; `main.ts` mounts `TopScreen.svelte` there). A
+second copy of the script puts it on the big display and Romulus on the device's own. Screens
+say what is highlighted with `showOnTop` (`ui/src/lib/topScreen.svelte.ts`), sent as the event
+`top-show`. The window takes no input. Closing the main window ends the app.
+
+DS games (RetroArch with DeSmuME or melonDS) have both screens in one window. When the big
+display is directly above the device's own, that window is stretched over the border of the two,
+so each has one screen; otherwise it is played like any other game. KWin keeps full screen
+windows above it, so Romulus is minimised and the top screen is a plain window meanwhile.
+
+**Controller.** In Desktop Mode Steam gives the gamepad only to windows it recognises as its
+game, which excludes Wayland windows and Flatpak emulators; everything else gets the Desktop
+layout (keyboard and mouse). `steam_input` runs `steam://forceinputappid/<SteamAppId>` while a
+game runs or Big Picture has the focus, and gives the choice back afterwards.
+
+Cemu (`open_pad`) and Azahar (`layout_option=4`) open the second window by a setting (and Cemu
+fills the screen by `fullscreen`; done by KWin alone its menu bar stays). It is switched on
+before the game; the old values are kept in `second-screen.json` and put back
 after it, or at the next start after a crash. Both run as X11 programs then: Azahar crashes
 with two windows on Wayland, and there every RetroDECK emulator has the same window class.
 Tested in a virtual KWin (`kwin_wayland --virtual --output-count 2`) with both emulators.
@@ -248,16 +265,16 @@ Tested in a virtual KWin (`kwin_wayland --virtual --output-count 2`) with both e
 
 gamescope drives one display. "Play on two screens" writes the game's id to
 `two-screens.json`, a one-time autostart entry and its script, then runs
-`steamos-session-select plasma`, as Steam's "Switch to Desktop" does. In Desktop Mode the
+`steamosctl switch-to-desktop-mode` (`steamos-session-select plasma` on older SteamOS; on
+newer ones that starts the X11 desktop). In Desktop Mode the
 script starts Romulus through its Steam shortcut (`steam://rungameid`, from `SteamGameId`),
 because Steam Input only serves what Steam started; after 90 s it starts Romulus directly.
 Romulus takes the job (older than 10 minutes: ignored), waits for two displays and a
 controller, and only then plays: without a controller the game could not be left. View + Menu
 held for 1.5 s closes the emulator's windows through KWin, then `flatpak kill` after 10 s.
-Afterwards `steamos-session-select gamescope`, or logging out of Plasma if that did nothing.
+Afterwards `steamosctl switch-to-game-mode`, or logging out of Plasma if that did nothing.
 
-Not yet verified on a Deck: the switch and the return on current SteamOS, Steam Input for the
-emulator's windows, and that Desktop Mode turns both displays on.
+Checked on a Deck (2026-12-27): about 25 s to the game, 10 s back.
 
 ## Windows (`sync::windows`, `src-tauri/src/pc.rs`)
 

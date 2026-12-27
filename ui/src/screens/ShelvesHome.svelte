@@ -13,6 +13,7 @@
   import { music, type Platform, type Rom } from '../lib/api'
   import { APP_NAME, DEVICE } from '../lib/app'
   import { FocusedDetail } from '../lib/details.svelte'
+  import { game, showOnTop } from '../lib/topScreen.svelte'
   import { hueOf } from '../lib/format'
   import { onAction, type Action } from '../lib/input'
   import { library, refresh } from '../lib/library.svelte'
@@ -93,6 +94,7 @@
     const id = item?.kind === 'game' ? item.rom.id : null
     untrack(() => focus.set(id))
   })
+  showOnTop(() => (item?.kind === 'game' ? game(item.rom) : null))
   onDestroy(() => focus.destroy())
 
   const hue = $derived.by(() => {

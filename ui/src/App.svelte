@@ -3,6 +3,7 @@
   import { onMount } from 'svelte'
   import TwoScreens from './components/TwoScreens.svelte'
   import { resumeTwoScreens, twoScreens, twoScreensOver } from './lib/twoScreens.svelte'
+  import { runTopScreen } from './lib/topScreen.svelte'
   import Playing from './components/Playing.svelte'
   import Toasts from './components/Toasts.svelte'
   import { api, onGame, syncSaves } from './lib/api'
@@ -42,6 +43,7 @@
   import Setup from './screens/Setup.svelte'
 
   let ready = $state(false)
+  if (!ANDROID && !WINDOWS) runTopScreen()
   let server = $state('')
 
   // Registered first, so it only sees what the screens leave alone.

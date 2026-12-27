@@ -8,7 +8,9 @@
 //! - [`lichii`]: downloading Lichii, which runs Switch 2 games.
 //! - [`play`]: starting a game and timing the session.
 //! - [`ps3`]: PS3 disc dumps and ISOs, which RPCS3 boots directly.
+//! - [`ps3_pad`]: the controller for RPCS3.
 //! - [`proton`]: Windows games, run with Steam's Proton.
+//! - [`steam_input`]: the controller in Desktop Mode.
 //! - [`sfo`]: reading `param.sfo` (PS3 and Vita title IDs).
 //! - [`switch`]: Switch keys, firmware and emulator checks for Eden and Lichii.
 //! - [`trouble`]: why a game closed right after it was started.
@@ -33,8 +35,12 @@ pub mod plan;
 pub mod play;
 pub mod proton;
 pub mod ps3;
+#[cfg(feature = "desktop")]
+pub mod ps3_pad;
 pub mod retrodeck;
 pub mod sfo;
+#[cfg(feature = "desktop")]
+pub mod steam_input;
 #[cfg(feature = "desktop")]
 pub mod switch;
 pub mod systems;

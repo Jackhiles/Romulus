@@ -25,6 +25,7 @@
   import { GameList } from '../lib/shellGames.svelte'
   import { TopStatus } from '../lib/topStatus.svelte'
   import Cover from './Cover.svelte'
+  import { game, showOnTop, wall } from '../lib/topScreen.svelte'
   import Footer from './Footer.svelte'
   import GameInfo from './GameInfo.svelte'
   import GamePicker from './GamePicker.svelte'
@@ -113,6 +114,11 @@
   const rom = $derived(list.rom)
   const detail = $derived(rom && list.focus.detail?.id === rom.id ? list.focus.detail : null)
   const summary = $derived(typeof detail?.data?.summary === 'string' ? detail.data.summary : '')
+  showOnTop(() =>
+    inRail || !rom
+      ? { kind: 'system', name: g.platformName, slug: g.platformSlug, count: list.loading ? null : list.roms.length, covers: wall(list.roms) }
+      : game(rom),
+  )
   const systemOf = (r: Rom) => (isCollection(g.platformId) ? (list.slugOf[r.platform_id] ?? '') : '')
   const open = (i: number) => list.roms[i] && openGame(list.roms[i], list.roms)
 

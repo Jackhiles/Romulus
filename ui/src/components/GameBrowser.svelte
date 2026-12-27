@@ -9,6 +9,7 @@
   import { DEVICE } from '../lib/app'
   import { music, type GamesView, type Rom } from '../lib/api'
   import { FocusedDetail } from '../lib/details.svelte'
+  import { game, showOnTop } from '../lib/topScreen.svelte'
   import { fileTags } from '../lib/format'
   import { device } from '../lib/play.svelte'
   import { jumpLetter, letterOf, page, step } from '../lib/grid'
@@ -73,6 +74,7 @@
   $effect(() => {
     focus.set(rom?.id)
   })
+  showOnTop(() => game(rom))
 
   // Music for the focused game, once focus has rested a moment.
   let musicTimer: ReturnType<typeof setTimeout> | undefined
