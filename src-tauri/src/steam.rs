@@ -396,8 +396,19 @@ pub fn steam_running() -> bool {
 
 /// Running inside Steam's Gaming Mode (where closing Steam would close Romulus too).
 pub fn in_gaming_mode() -> bool {
-    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.eq_ignore_ascii_case("gamescope"))
-        || std::env::var_os("SteamGamepadUI").is_some()
+    gaming_mode(
+        std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
+        std::env::var_os("SteamGamepadUI").is_some(),
+    )
+}
+
+/// The desktop's name decides. On a Deck, Steam sets `SteamGamepadUI` for what it starts in
+/// Desktop Mode too, so that only counts when no desktop is named.
+fn gaming_mode(desktop: Option<&str>, gamepad_ui: bool) -> bool {
+    match desktop.map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => d.split(':').any(|d| d.eq_ignore_ascii_case("gamescope")),
+        None => gamepad_ui,
+    }
 }
 
 /// Ask Steam to close and wait (up to ~40 s) until it has.
@@ -473,6 +484,28 @@ pub fn add_romulus(data_dir: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gaming_mode_is_told_by_the_desktop() {
+        // (XDG_CURRENT_DESKTOP, SteamGamepadUI set, Gaming Mode?)
+        for (desktop, gamepad_ui, expected) in [
+            (Some("gamescope"), true, true),
+            (Some("gamescope"), false, true),
+            // Started by Steam in the Deck's Desktop Mode.
+            (Some("KDE"), true, false),
+            (Some("KDE"), false, false),
+            (Some("ubuntu:GNOME"), true, false),
+            (None, true, true),
+            (Some(""), true, true),
+            (None, false, false),
+        ] {
+            assert_eq!(
+                gaming_mode(desktop, gamepad_ui),
+                expected,
+                "{desktop:?} {gamepad_ui}"
+            );
+        }
+    }
 
     #[test]
     fn round_trip_and_idempotent_add() {

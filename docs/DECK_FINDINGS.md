@@ -11,6 +11,8 @@ Environment Steam gives the process (started from its non-Steam shortcut):
 `APPIMAGE=~/Applications/Romulus-x86_64.AppImage`, no `DBUS_SESSION_BUS_ADDRESS` secret
 service.
 
+- In Desktop Mode Steam also sets `SteamDeck=1` and `SteamGamepadUI=1` for Romulus; only
+  `XDG_CURRENT_DESKTOP` (`KDE` there) tells the two modes apart.
 - gilrs sees `Steam Virtual Gamepad (Microsoft X-Box 360 pad 0)` in Gaming Mode and
   `Valve Steam Deck` in Desktop Mode.
 - KWallet answers in Desktop Mode but is "not activatable" in Gaming Mode. Credentials
