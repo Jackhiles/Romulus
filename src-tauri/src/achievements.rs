@@ -177,11 +177,8 @@ pub async fn achievements_setup(state: State<'_, AppState>) -> Result<Setup, Str
             .and_then(|s| lock(&s.cache).meta(META_USER).ok().flatten())
             .filter(|u| !u.is_empty())
     };
-    let emulators = match crate::games::retrodeck(&state) {
-        Some(rd) if !cfg!(target_os = "android") => {
-            let home = dirs::home_dir().unwrap_or_default();
-            let saves = rd.saves.unwrap_or_else(|| rd.roms.join("../saves"));
-            let d = sync::layout::Dirs::retrodeck(&home, saves);
+    let emulators = match crate::games::emulator_dirs(&state) {
+        Some(d) if !cfg!(target_os = "android") => {
             tokio::task::spawn_blocking(move || sync::cheevos::logins(&d))
                 .await
                 .map_err(|e| e.to_string())?

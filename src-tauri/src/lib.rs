@@ -12,6 +12,7 @@ mod logging;
 mod mobile;
 mod music;
 pub mod paths;
+mod pc;
 mod ready;
 mod remote;
 mod secrets;
@@ -192,6 +193,7 @@ pub fn run() {
             games::save_states,
             games::sync_saves,
             games::use_state,
+            pc::pc_emulators,
             games::resume_point,
             games::romm_saves,
             games::use_romm_save,

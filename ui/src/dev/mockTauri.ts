@@ -246,6 +246,11 @@ const handlers: Record<string, (a: any) => unknown> = {
     { title: 'Wise Guy', description: 'Talk to everyone', points: 10, badge: null, earned: false, earned_at: null },
     { title: 'Finisher', description: 'Beat the game', points: 10, badge: null, earned: false, earned_at: null },
   ] }),
+  pc_emulators: () => ({ found: ['RetroArch', 'PCSX2'], missing: ['DuckStation', 'PPSSPP', 'Dolphin', 'Cemu', 'RPCS3', 'Eden'], folder: 'C:\\Users\\me\\Romulus\\Emulators' }),
+  storage_access: () =>
+    /Windows NT/.test(navigator.userAgent)
+      ? { android: false, granted: true, roms: 'C:\\Users\\me\\Romulus\\roms', choices: ['C:\\Users\\me\\Romulus\\roms', 'D:\\Romulus\\roms'] }
+      : { android: false, granted: true, roms: null, choices: [] },
   bios_status: () => [
     { platform_id: 1, name: 'PlayStation', slug: 'psx', supported: true, files: [
       { id: 1, name: 'scph1001.bin', size_bytes: 524288, verified: true, state: 'present' },

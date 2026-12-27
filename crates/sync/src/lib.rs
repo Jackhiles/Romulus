@@ -31,6 +31,7 @@ pub mod ps2card;
 pub mod resume;
 pub mod run;
 pub mod states;
+pub mod windows;
 
 pub use engine::Record;
 pub use run::{Checked, Choice, ConflictInfo, Ctx, Outcome, after, before, changed_locally, check};

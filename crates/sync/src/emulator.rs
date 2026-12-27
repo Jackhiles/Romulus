@@ -71,7 +71,7 @@ impl Emulator {
         }
     }
 
-    fn from_command(label: &str, command: &str) -> Self {
+    pub(crate) fn from_command(label: &str, command: &str) -> Self {
         if command.contains("%EMULATOR_RETROARCH%")
             && let Some(rest) = command.split("%CORE_RETROARCH%/").nth(1)
         {

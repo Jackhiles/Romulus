@@ -9,8 +9,8 @@
   import Backdrop from '../components/Backdrop.svelte'
   import Footer from '../components/Footer.svelte'
   import Header from '../components/Header.svelte'
-  import { api, onEdenProgress, onLichiiProgress, onUpdateProgress, type EdenStatus, type LichiiStatus, type ProtonStatus, type Release, type FolderAccess, type Settings, type Status, type RommCollection, type StorageInfo, collections } from '../lib/api'
-  import { ANDROID } from '../lib/app'
+  import { api, onEdenProgress, onLichiiProgress, onUpdateProgress, type EdenStatus, type LichiiStatus, type ProtonStatus, type Release, type FolderAccess, type Settings, type Status, type PcEmulators, type RommCollection, type StorageInfo, collections } from '../lib/api'
+  import { ANDROID, WINDOWS } from '../lib/app'
   import { ago, size } from '../lib/format'
   import { onAction, setWebGamepad, type Action } from '../lib/input'
   import { library, refresh } from '../lib/library.svelte'
@@ -107,8 +107,33 @@
     ]
   }
 
+  let emulators = $state.raw<PcEmulators | null>(null)
+  if (page === 'saves' && WINDOWS)
+    api
+      .pcEmulators()
+      .then((e) => (emulators = e))
+      .catch(() => {})
+
+  function emulatorsRow(): Row {
+    const e = emulators
+    return {
+      kind: 'action',
+      label: 'Emulators',
+      note: e ? `Romulus finds installed ones by itself; ones without an installer can go in ${e.folder}` : undefined,
+      value: e ? e.found.join(', ') || 'None found' : 'Looking…',
+      run: e
+        ? () =>
+            toast(
+              e.missing.length ? `Not installed: ${e.missing.join(', ')}. You only need the ones for the systems you play.` : 'Every emulator Romulus knows is installed.',
+              'info',
+              7000,
+            )
+        : undefined,
+    }
+  }
+
   let proton = $state<ProtonStatus | null>(null)
-  if (page === 'saves' && !ANDROID)
+  if (page === 'saves' && !ANDROID && !WINDOWS)
     api
       .protonStatus()
       .then((p) => (proton = p))
@@ -269,7 +294,10 @@
     })
     try {
       await api.installUpdate()
-      if (ANDROID) {
+      if (WINDOWS) {
+        installed = true
+        toast(`Version ${release.version} is ready. Press A to install it and restart.`, 'info', 6000)
+      } else if (ANDROID) {
         toast(`Android's installer opened: confirm there to update to ${release.version}.`, 'info', 8000)
       } else {
         installed = true
@@ -443,6 +471,13 @@
           : { kind: 'action', label: 'ROMs folder', value: storage.roms ?? '' },
       )
     }
+    if (WINDOWS && storage?.choices.length) {
+      rows.push(
+        storage.choices.length > 1
+          ? { kind: 'select', label: 'Games folder', note: 'For new downloads; games already here stay where they are', value: storage.roms ?? '', cycle: cycleRomsFolder }
+          : { kind: 'action', label: 'Games folder', value: storage.roms ?? '' },
+      )
+    }
     return rows
   }
 
@@ -558,9 +593,13 @@
         ? [
             { kind: 'toggle', label: 'Save state sync', note: 'Same emulator only', on: s.state_sync, set: (on) => patch({ state_sync: on }) } satisfies Row,
             { kind: 'link', label: 'BIOS files', note: 'Get BIOS files from RomM', run: () => push({ name: 'bios' }) } satisfies Row,
-            { kind: 'link', label: TITLES.switch, note: 'Install Eden into RetroDECK', run: sub('switch') } satisfies Row,
-            { kind: 'link', label: TITLES.switch2, note: 'Install Lichii (experimental)', run: sub('switch2') } satisfies Row,
-            protonRow(),
+            ...(WINDOWS
+              ? [emulatorsRow()]
+              : [
+                  { kind: 'link', label: TITLES.switch, note: 'Install Eden into RetroDECK', run: sub('switch') } satisfies Row,
+                  { kind: 'link', label: TITLES.switch2, note: 'Install Lichii (experimental)', run: sub('switch2') } satisfies Row,
+                  protonRow(),
+                ]),
           ]
         : []),
     ]
@@ -684,20 +723,24 @@
           value: s.web_gamepad ? 'Browser' : 'Native',
           cycle: () => patch({ web_gamepad: !s.web_gamepad }),
         },
-        {
-          kind: 'select',
-          label: 'Renderer',
-          note: 'Applies after a restart',
-          value: s.fast_renderer ? 'Fast' : 'Compatible',
-          cycle: () => changeRenderer(s),
-        },
-        {
-          kind: 'action',
-          label: 'Add to Steam',
-          note: st.in_steam ? undefined : st.gaming_mode ? 'Do this once from Desktop Mode' : 'One shortcut for Romulus; restarts Steam',
-          value: st.in_steam ? 'Done' : '',
-          run: addToSteam,
-        },
+        ...(WINDOWS
+          ? []
+          : ([
+            {
+              kind: 'select',
+              label: 'Renderer',
+              note: 'Applies after a restart',
+              value: s.fast_renderer ? 'Fast' : 'Compatible',
+              cycle: () => changeRenderer(s),
+            },
+            {
+              kind: 'action',
+              label: 'Add to Steam',
+              note: st.in_steam ? undefined : st.gaming_mode ? 'Do this once from Desktop Mode' : 'One shortcut for Romulus; restarts Steam',
+              value: st.in_steam ? 'Done' : '',
+              run: addToSteam,
+            },
+            ] satisfies Row[])),
       )
     }
     rows.push(

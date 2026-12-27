@@ -622,18 +622,43 @@ pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> Res<(
             );
         }
     }
-    #[cfg(not(target_os = "android"))]
+    // Windows: download the installer (checked the same way); it runs on restart, because
+    // it can't replace a program that is running.
+    #[cfg(windows)]
+    {
+        updater::updatable().map_err(err)?;
+        let setup = state.paths.cache_dir.join(updater::WINDOWS_ASSET);
+        let setup = updater::install_to(&state.http, &r, &setup, progress)
+            .await
+            .map_err(err)?;
+        *lock(&WINDOWS_SETUP) = Some(setup);
+    }
+    #[cfg(not(any(target_os = "android", windows)))]
     updater::install(&state.http, &r, progress)
         .await
         .map_err(err)?;
     Ok(())
 }
 
+/// The downloaded installer of a new version, to run on restart.
+#[cfg(windows)]
+static WINDOWS_SETUP: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
 /// Start the (new) AppImage or Flatpak and quit this one.
 #[tauri::command]
 pub fn restart_app(app: AppHandle) -> Res<()> {
     // Android's installer restarts the app itself.
     if cfg!(target_os = "android") {
+        return Ok(());
+    }
+    #[cfg(windows)]
+    if let Some(setup) = lock(&WINDOWS_SETUP).take() {
+        // Shows only its progress, and starts Romulus again when done.
+        std::process::Command::new(setup)
+            .args(["/P", "/R", "/UPDATE"])
+            .spawn()
+            .map_err(|e| format!("could not start the installer: {e}"))?;
+        app.exit(0);
         return Ok(());
     }
     let flatpak_id = std::env::var("FLATPAK_ID")

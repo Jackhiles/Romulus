@@ -21,7 +21,7 @@ pub async fn look(st: &AppState, inst: &Installed, s: &Session) -> Vec<Reason> {
         .into_owned();
     let (mut name, mut missing_bios) = (system.clone(), Vec::new());
     let mut no_bios = false;
-    if let Some(root) = games::retrodeck(st).map(|rd| games::bios_folder(&rd)) {
+    if let Some(root) = games::bios_folder(st, &system) {
         no_bios = needs_bios(&system) && !has_bios(&root, &system);
         if let Some((slug, label, files)) = firmware(st, inst.rom_id).await {
             name = label;

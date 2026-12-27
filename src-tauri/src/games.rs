@@ -41,11 +41,32 @@ pub fn retrodeck(state: &AppState) -> Option<RetroDeck> {
 /// Shown when [`retrodeck`] finds nothing.
 pub const NO_LIBRARY: &str = if cfg!(target_os = "android") {
     "Romulus can't use the ROMs folder; allow storage access in Settings"
+} else if cfg!(windows) {
+    "Romulus can't use its games folder; choose another in Settings → Library & account"
 } else {
     "RetroDECK was not found"
 };
 
-#[cfg(not(target_os = "android"))]
+/// On Windows: the folder picked in Settings, else EmuDeck's or Romulus' own.
+#[cfg(windows)]
+pub fn retrodeck(state: &AppState) -> Option<RetroDeck> {
+    let over = lock(&state.config).retrodeck_roms.clone();
+    let roms = over
+        .map(std::path::PathBuf::from)
+        .or_else(|| crate::pc::choices().into_iter().next())?;
+    if let Err(e) = std::fs::create_dir_all(&roms) {
+        tracing::warn!("no games folder at {}: {e}", roms.display());
+        return None;
+    }
+    Some(RetroDeck {
+        roms,
+        bios: None,
+        saves: None,
+        states: None,
+    })
+}
+
+#[cfg(not(any(target_os = "android", windows)))]
 pub fn retrodeck(state: &AppState) -> Option<RetroDeck> {
     let over = lock(&state.config).retrodeck_roms.clone();
     RetroDeck::detect(&home(), over.as_deref().map(std::path::Path::new))
@@ -213,7 +234,7 @@ pub async fn install_status(state: State<'_, AppState>, rom_id: i64) -> Res<Inst
     }
     let Some(rd) = retrodeck(&state) else {
         return Ok(InstallStatus::Unavailable {
-            reason: if cfg!(target_os = "android") {
+            reason: if cfg!(any(target_os = "android", windows)) {
                 NO_LIBRARY.into()
             } else {
                 "RetroDECK was not found (is the SD card inserted?)".into()
@@ -238,32 +259,74 @@ pub(crate) fn unavailable(rd: &RetroDeck, json: &serde_json::Value) -> Option<St
         return windows_problem();
     }
     if !cfg!(target_os = "android") && launcher::switch::is_switch_2(fs, slug) {
+        if cfg!(windows) {
+            return Some("Switch 2 games aren't supported on Windows yet".into());
+        }
         return (!launcher::lichii::supported())
             .then(|| "Switch 2 games need Lichii, on a Steam Deck or Linux PC".into());
     }
-    // On Android the system's folder is made on the first download.
-    let supported = if cfg!(target_os = "android") {
+    // On Android and Windows the system's folder is made on the first download.
+    let supported = if cfg!(windows) {
+        launcher::systems::folder_where(fs, slug, sync::windows::supported).is_some()
+    } else if cfg!(target_os = "android") {
         launcher::systems::folder_name(fs, slug).is_some()
     } else {
         launcher::systems::folder_for(&rd.roms, fs, slug).is_some()
     };
     (!supported).then(|| {
         let name = json["platform_display_name"].as_str().unwrap_or(fs);
-        format!("RetroDECK doesn't support {name}")
+        if cfg!(windows) {
+            format!("Romulus knows no emulator for {name} on Windows yet")
+        } else {
+            format!("RetroDECK doesn't support {name}")
+        }
     })
 }
 
-/// RetroDECK's `bios` folder.
-pub(crate) fn bios_folder(rd: &RetroDeck) -> std::path::PathBuf {
-    rd.bios
-        .clone()
-        .unwrap_or_else(|| rd.roms.parent().unwrap_or(&rd.roms).join("bios"))
+/// Where the BIOS files of the system in folder `system` go: RetroDECK's `bios` folder, or
+/// on Windows the emulator's own.
+pub(crate) fn bios_folder(state: &AppState, system: &str) -> Option<std::path::PathBuf> {
+    if let Some(at) = crate::pc::places(state) {
+        let system = launcher::systems::folder_where(system, system, sync::windows::supported);
+        return Some(at.bios(system.as_deref().unwrap_or_default()));
+    }
+    let rd = retrodeck(state)?;
+    Some(
+        rd.bios
+            .clone()
+            .unwrap_or_else(|| rd.roms.parent().unwrap_or(&rd.roms).join("bios")),
+    )
+}
+
+/// Where the emulators keep their settings and saves.
+pub(crate) fn emulator_dirs(state: &AppState) -> Option<sync::layout::Dirs> {
+    if let Some(at) = crate::pc::places(state) {
+        return Some(at.dirs());
+    }
+    let rd = retrodeck(state)?;
+    let saves = rd.saves.unwrap_or_else(|| rd.roms.with_file_name("saves"));
+    Some(sync::layout::Dirs::retrodeck(&home(), saves))
+}
+
+/// Eden's keys and firmware folders.
+pub(crate) fn eden(state: &AppState) -> launcher::switch::Eden {
+    match crate::pc::places(state) {
+        Some(at) => {
+            let d = at.dirs();
+            let ini = std::fs::read_to_string(&d.eden_config).unwrap_or_default();
+            launcher::switch::Eden::read(&ini, &d.eden_data)
+        }
+        None => launcher::switch::Eden::retrodeck(&home()),
+    }
 }
 
 /// Why Windows games can't run here, if they can't.
 fn windows_problem() -> Option<String> {
     if cfg!(target_os = "android") {
         return Some("Windows games need Proton, on a Steam Deck or Linux PC".into());
+    }
+    if cfg!(windows) {
+        return None;
     }
     launcher::proton::find(&home()).is_empty().then(|| {
         "Windows games need Proton: install \"Proton Experimental\" from Steam's library".into()
@@ -345,12 +408,31 @@ struct DiscInstall {
     title: String,
 }
 
+/// `exe` with `args`, in its own folder.
+fn program(exe: &std::path::Path, args: Vec<String>) -> launcher::proton::Launch {
+    launcher::proton::Launch {
+        program: exe.to_string_lossy().into_owned(),
+        args,
+        env: Vec::new(),
+        dir: exe.parent().map(Into::into).unwrap_or_default(),
+    }
+}
+
 /// What Play does for a Windows game: run it, or install it from its discs first.
 fn windows_run(
     state: &AppState,
     cache: &Mutex<Cache>,
     inst: &Installed,
 ) -> Res<(Option<launcher::proton::Launch>, Option<DiscInstall>)> {
+    if cfg!(windows) {
+        if !inst.discs.is_empty() {
+            return Err(format!(
+                "This game comes on installer discs, which Romulus can't set up on Windows yet. Run {} yourself",
+                inst.launch.display()
+            ));
+        }
+        return Ok((Some(program(&inst.launch, Vec::new())), None));
+    }
     let chosen = lock(&state.config).proton.clone();
     let home = home();
     let found = launcher::proton::find(&home);
@@ -416,7 +498,7 @@ pub async fn windows_screen(state: State<'_, AppState>, rom_id: i64) -> Res<Opti
     let (_, cache) = session_parts(&state).await?;
     let windows = record(&cache, rom_id)
         .is_some_and(|r| launcher::proton::is_install(&r.system_dir) && r.launch.is_file());
-    if cfg!(target_os = "android") || !windows {
+    if cfg!(any(target_os = "android", windows)) || !windows {
         return Ok(None);
     }
     Ok(Some(WindowsScreen {
@@ -572,6 +654,16 @@ async fn run_download(app: &AppHandle, rom_id: i64, cancel: &AtomicBool) -> Down
                 launcher::switch::SYSTEM_2.to_string()
             }
             Some(f) => f,
+            None if cfg!(windows) => {
+                let f = launcher::systems::folder_where(
+                    &files.platform_fs_slug,
+                    &slug,
+                    sync::windows::supported,
+                )
+                .ok_or_else(|| launcher::Error::NoSystemFolder(slug.clone()))?;
+                std::fs::create_dir_all(rd.roms.join(&f))?;
+                f
+            }
             // RetroDECK makes a folder for every system it runs; on Android the ROMs
             // folder starts empty, so make the system's folder (ES-DE's name).
             None if cfg!(target_os = "android") => {
@@ -1004,6 +1096,8 @@ struct GameEnv {
     emu: sync::emulator::Emulator,
     /// ES-DE's command for it.
     command: String,
+    /// On Windows: the emulator's program, which Romulus starts itself.
+    program: Option<std::path::PathBuf>,
     /// The emulators' folders.
     dirs: sync::layout::Dirs,
     /// RomM's data for the game.
@@ -1018,7 +1112,7 @@ fn game_env(state: &AppState, cache: &Mutex<Cache>, inst: &Installed) -> Result<
     let rd_home = rd
         .roms
         .parent()
-        .ok_or("unexpected RetroDECK folder")?
+        .ok_or("unexpected games folder")?
         .to_path_buf();
     let system = inst
         .system_dir
@@ -1032,17 +1126,23 @@ fn game_env(state: &AppState, cache: &Mutex<Cache>, inst: &Installed) -> Result<
         .map_err(|_| "unexpected game path")?
         .to_string_lossy()
         .replace('\\', "/");
-    let (emu, command) = if system == launcher::switch::SYSTEM_2 {
+    let on_windows = crate::pc::places(state);
+    let mut program = None;
+    let (emu, command) = if let Some(at) = &on_windows {
+        let r = sync::windows::resolve(at, &system)?;
+        program = Some(r.program);
+        (r.emulator, r.command)
+    } else if system == launcher::switch::SYSTEM_2 {
         (sync::emulator::Emulator::Lichii, String::new())
     } else {
         let es = sync::emulator::EsDe::retrodeck(&home(), &rd_home);
         sync::emulator::resolve_command(&es, &system, &game_rel)
             .ok_or("RetroDECK has no emulator for this system")?
     };
-    let dirs = sync::layout::Dirs::retrodeck(
-        &home(),
-        rd.saves.clone().unwrap_or_else(|| rd_home.join("saves")),
-    );
+    let dirs = match on_windows {
+        Some(at) => at.dirs(),
+        None => emulator_dirs(state).ok_or(NO_LIBRARY)?,
+    };
     let json = lock(cache)
         .rom(inst.rom_id)
         .ok()
@@ -1052,6 +1152,7 @@ fn game_env(state: &AppState, cache: &Mutex<Cache>, inst: &Installed) -> Result<
     Ok(GameEnv {
         emu,
         command,
+        program,
         dirs,
         json,
     })
@@ -1256,7 +1357,21 @@ pub async fn play_rom(
     // Switch: RetroDECK has no Switch emulator of its own; say so before it fails. Eden
     // is started directly (RetroDECK 0.10.10b can't find it), so it needs its keys first.
     let mut eden_launcher = None;
+    if cfg!(windows)
+        && inst
+            .system_dir
+            .file_name()
+            .is_some_and(|n| n == launcher::switch::SYSTEM)
+    {
+        if let Err(e) = crate::bios::ensure_switch(&state).await {
+            tracing::warn!("could not get Switch keys and firmware from RomM: {e}");
+        }
+        if let Some(why) = launcher::switch::keys_problem(&eden(&state)) {
+            return Err(why);
+        }
+    }
     if !android
+        && !cfg!(windows)
         && inst
             .system_dir
             .file_name()
@@ -1323,6 +1438,13 @@ pub async fn play_rom(
         windows_run(&state, &cache, &inst)?
     } else {
         (None, None)
+    };
+    // Windows: say what is missing before anything happens.
+    let direct = if cfg!(windows) && proton.is_none() {
+        let env = game_env(&state, &cache, &inst)?;
+        env.program.map(|p| (p, env.command, env.emu.label()))
+    } else {
+        None
     };
     if state.playing.swap(true, Ordering::SeqCst) {
         return Err("a game is already running".into());
@@ -1526,7 +1648,13 @@ pub async fn play_rom(
             let _ = app.emit("game", event);
             return;
         }
-        let result = if let Some(p) = &proton {
+        let result = if let Some((exe, command, _)) = &direct {
+            let command = resume.as_ref().map_or(command, |r| &r.command);
+            let game = launcher::ps3::boot_target(&inst.system_dir, &inst.launch)
+                .unwrap_or_else(|| inst.launch.clone());
+            let args = sync::windows::argv(command, exe, &game);
+            launcher::play_proton(&program(exe, args)).await
+        } else if let Some(p) = &proton {
             launcher::play_proton(p).await
         } else if let Some(l) = &lichii {
             launcher::play_lichii(l).await
@@ -1583,10 +1711,11 @@ pub async fn play_rom(
                         reasons,
                         message: format!(
                             "{} exited at once ({last})",
-                            if proton.is_some() {
-                                "Proton"
-                            } else {
-                                "RetroDECK"
+                            match &direct {
+                                Some((_, _, name)) => name.as_str(),
+                                None if cfg!(windows) => "The game",
+                                None if proton.is_some() => "Proton",
+                                None => "RetroDECK",
                             }
                         ),
                     },
@@ -1875,7 +2004,7 @@ fn ps2_card(
         return None;
     }
     let ini = std::fs::read_to_string(&env.dirs.pcsx2_ini).ok()?;
-    sync::ps2card::shared_card(&ini, &env.dirs.pcsx2_cards()).map(|_| env.dirs)
+    sync::ps2card::shared_card(&ini, &env.dirs.pcsx2_cards).map(|_| env.dirs)
 }
 
 /// Copy the saves on PCSX2's memory card file to a new card that keeps each game's apart,
@@ -1894,7 +2023,7 @@ pub async fn split_ps2_card(state: State<'_, AppState>, rom_id: i64) -> Res<sync
         .join("backups/pcsx2-card")
         .join(format!("{}-before-split", sync::run::stamp()));
     let r = tokio::task::spawn_blocking(move || {
-        sync::ps2card::split(&dirs.pcsx2_ini, &dirs.pcsx2_cards(), &backup)
+        sync::ps2card::split(&dirs.pcsx2_ini, &dirs.pcsx2_cards, &backup)
     })
     .await;
     state.playing.store(false, Ordering::SeqCst);

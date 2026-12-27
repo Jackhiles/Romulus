@@ -51,7 +51,7 @@ fn chosen(state: &AppState) -> bool {
 /// What is installed, read from disk (no network).
 #[tauri::command]
 pub fn eden_status(state: State<'_, AppState>) -> EdenStatus {
-    let supported = !cfg!(target_os = "android") && retrodeck(&state).is_some();
+    let supported = !cfg!(any(target_os = "android", windows)) && retrodeck(&state).is_some();
     let h = home();
     let s = eden::status(&h);
     let paths = launcher::switch::Eden::retrodeck(&h);

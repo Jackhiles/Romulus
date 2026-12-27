@@ -73,3 +73,38 @@ jobs:
           path: |
             Romulus-android.apk
             Romulus-android.apk.sha256
+
+  windows:
+    # The Windows installer, as an artifact (the release workflow publishes it).
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci && npm run build
+        working-directory: ui
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: Build the installer
+        run: |
+          ui/node_modules/.bin/tauri build --bundles nsis
+          cp target/release/bundle/nsis/*-setup.exe Romulus-x86_64-setup.exe
+          sha256sum Romulus-x86_64-setup.exe > Romulus-x86_64-setup.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Romulus-windows
+          path: |
+            Romulus-x86_64-setup.exe
+            Romulus-x86_64-setup.exe.sha256

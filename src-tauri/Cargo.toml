@@ -40,9 +40,11 @@ rand = "0.9"
 crc32fast = "1"
 libc = "0.2"
 
-# Desktop only: native controller input and the old keyring credentials.
+# Desktop only: native controller input (and, on Linux, the old keyring credentials).
 [target.'cfg(not(target_os = "android"))'.dependencies]
 gilrs = "0.11"
+
+[target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
 
 [target.'cfg(target_os = "android")'.dependencies]

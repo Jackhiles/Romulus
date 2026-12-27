@@ -20,8 +20,8 @@ pub struct Secrets {
     file: PathBuf,
 }
 
-/// Where version 0.1.0 kept credentials. Android never had a keyring.
-#[cfg(not(target_os = "android"))]
+/// Where version 0.1.0 kept credentials. Only Linux ever used the keyring.
+#[cfg(target_os = "linux")]
 mod legacy {
     use crate::app::APP_ID;
 
@@ -38,7 +38,7 @@ mod legacy {
     }
 }
 
-#[cfg(target_os = "android")]
+#[cfg(not(target_os = "linux"))]
 mod legacy {
     pub fn get(_account: &str) -> Option<String> {
         None

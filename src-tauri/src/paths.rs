@@ -5,6 +5,9 @@
 //! - cache:   `~/.cache/romulus/covers/`
 //! - logs:    `~/.local/state/romulus/logs/`
 //!
+//! On Windows config and data are in `%APPDATA%\romulus`, the cache and logs in
+//! `%LOCALAPPDATA%\romulus-cache`.
+//!
 //! On Android the app's private folders are used instead ([`Paths::from_app`]).
 
 use crate::app::APP_ID;
@@ -24,6 +27,16 @@ impl Paths {
         let config = dirs::config_dir().unwrap_or_else(|| home.join(".config"));
         let data = dirs::data_dir().unwrap_or_else(|| home.join(".local/share"));
         let cache = dirs::cache_dir().unwrap_or_else(|| home.join(".cache"));
+        // `%LOCALAPPDATA%\Romulus` is where the Windows installer puts the program.
+        if cfg!(windows) {
+            let local = cache.join(format!("{APP_ID}-cache"));
+            return Self {
+                config_dir: config.join(APP_ID),
+                data_dir: data.join(APP_ID),
+                log_dir: local.join("logs"),
+                cache_dir: local,
+            };
+        }
         let state = dirs::state_dir().unwrap_or_else(|| home.join(".local/state"));
         Self {
             config_dir: config.join(APP_ID),

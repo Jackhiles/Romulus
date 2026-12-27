@@ -27,6 +27,8 @@ pub const ASSET_NAME: &str = "Romulus-x86_64.AppImage";
 pub const FLATPAK_ASSET: &str = "Romulus-x86_64.flatpak";
 /// Release asset the Android app updates from.
 pub const ANDROID_ASSET: &str = "Romulus-android.apk";
+/// Release asset the Windows app updates from (its installer).
+pub const WINDOWS_ASSET: &str = "Romulus-x86_64-setup.exe";
 /// Smallest plausible AppImage; anything smaller is an error page or a cut-off download.
 const MIN_SIZE: u64 = 1024 * 1024;
 
@@ -111,6 +113,8 @@ pub fn is_flatpak() -> bool {
 pub fn asset_name() -> &'static str {
     if cfg!(target_os = "android") {
         ANDROID_ASSET
+    } else if cfg!(windows) {
+        WINDOWS_ASSET
     } else if is_flatpak() {
         FLATPAK_ASSET
     } else {
@@ -132,6 +136,9 @@ pub fn updatable() -> std::result::Result<(), &'static str> {
         Ok(())
     } else if is_dev_build() {
         Err("development build")
+    } else if cfg!(windows) {
+        // The app downloads the installer and runs it.
+        Ok(())
     } else if !is_appimage() {
         Err("not running as an AppImage or Flatpak")
     } else {

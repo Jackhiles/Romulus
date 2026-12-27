@@ -52,6 +52,13 @@ pub fn folder_name(fs_slug: &str, slug: &str) -> Option<String> {
     candidates(fs_slug, slug).next().map(str::to_string)
 }
 
+/// The first of a platform's folder names that `ok` accepts.
+pub fn folder_where(fs_slug: &str, slug: &str, ok: impl Fn(&str) -> bool) -> Option<String> {
+    candidates(fs_slug, slug)
+        .find(|c| ok(c))
+        .map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

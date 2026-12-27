@@ -2,7 +2,7 @@ name: Release
 
 # Push a tag like v0.2.0 (matching the version in Cargo.toml) to publish a release, or one
 # like v0.2.0-test1 for a pre-release test build. The app's updater (crates/updater)
-# downloads the AppImage, Flatpak or Android APK named below (and its .sha256) from the
+# downloads the AppImage, Flatpak, Windows installer or Android APK named below (and its .sha256) from the
 # latest non-pre-release.
 #
 # It can also be started by hand (Actions → Release → Run workflow) with a tag name; the
@@ -115,6 +115,56 @@ jobs:
           path: |
             Romulus-android.apk
             Romulus-android.apk.sha256
+
+  windows:
+    # The Windows installer, as an artifact (the release workflow publishes it).
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci && npm run build
+        working-directory: ui
+      - name: Test
+        run: cargo test --workspace
+      - name: Build the installer
+        run: |
+          ui/node_modules/.bin/tauri build --bundles nsis
+          cp target/release/bundle/nsis/*-setup.exe Romulus-x86_64-setup.exe
+          sha256sum Romulus-x86_64-setup.exe > Romulus-x86_64-setup.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Romulus-windows
+          path: |
+            Romulus-x86_64-setup.exe
+            Romulus-x86_64-setup.exe.sha256
+
+  windows-release:
+    needs: [appimage, windows]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Romulus-windows
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          files: |
+            Romulus-x86_64-setup.exe
+            Romulus-x86_64-setup.exe.sha256
+          prerelease: ${{ contains(env.TAG, '-') }}
 
   android-release:
     needs: [appimage, android]

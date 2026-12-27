@@ -97,6 +97,15 @@ pub struct StorageInfo {
 
 #[tauri::command]
 pub fn storage_access(app: AppHandle, state: State<'_, AppState>) -> StorageInfo {
+    if cfg!(windows) {
+        let show = |p: PathBuf| p.to_string_lossy().into_owned();
+        return StorageInfo {
+            android: false,
+            granted: true,
+            roms: crate::games::retrodeck(&state).map(|r| show(r.roms)),
+            choices: crate::pc::choices().into_iter().map(show).collect(),
+        };
+    }
     if !cfg!(target_os = "android") {
         return StorageInfo {
             android: false,
@@ -139,10 +148,18 @@ pub fn request_storage_access(app: AppHandle) -> Result<(), String> {
 /// Use `path` (one of [`StorageInfo::choices`]) for new downloads.
 #[tauri::command]
 pub fn set_roms_folder(state: State<'_, AppState>, path: String) -> Result<(), String> {
-    if !cfg!(target_os = "android") {
-        return Err("only used on Android".into());
-    }
     let p = PathBuf::from(&path);
+    if cfg!(windows) {
+        if !crate::pc::choices().contains(&p) {
+            return Err("not a folder Romulus can use".into());
+        }
+        lock(&state.config).retrodeck_roms = Some(path);
+        state.save_config();
+        return Ok(());
+    }
+    if !cfg!(target_os = "android") {
+        return Err("only used on Android and Windows".into());
+    }
     if !roms_candidates().contains(&p) {
         return Err("not a folder Romulus can use".into());
     }

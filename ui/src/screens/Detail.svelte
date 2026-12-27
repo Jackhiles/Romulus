@@ -35,7 +35,7 @@
   } from '../lib/api'
   import { gameLine } from '../lib/friendList'
   import { friends } from '../lib/friends.svelte'
-  import { DEVICE } from '../lib/app'
+  import { DEVICE, WINDOWS } from '../lib/app'
   import { device, progressText, removed, saveMessage, startDownload } from '../lib/play.svelte'
   import { saveBadge } from '../lib/saveStatus'
   import { screenshots } from '../lib/details.svelte'
@@ -650,7 +650,7 @@
 {#if confirmRemove && rom}
   <Confirm
     title="Remove from this {here()}?"
-    message={`${rom.title} will be deleted from ${look.desktop ? 'your games folder' : 'the SD card'}. Your saves and save states stay, and you can download it again any time.`}
+    message={`${rom.title} will be deleted from ${look.desktop || WINDOWS ? 'your games folder' : 'the SD card'}. Your saves and save states stay, and you can download it again any time.`}
     confirm="Remove"
     onconfirm={remove}
     oncancel={() => (confirmRemove = false)}

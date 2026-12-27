@@ -11,11 +11,18 @@ pub struct Dirs {
     /// RetroDECK's `saves` folder.
     pub saves: PathBuf,
     pub retroarch_cfg: PathBuf,
+    /// RetroArch's core info files (they have the names cores sort saves by).
+    pub retroarch_info: PathBuf,
     pub pcsx2_ini: PathBuf,
+    /// PCSX2's memory cards and states, unless its settings say otherwise.
+    pub pcsx2_cards: PathBuf,
+    pub pcsx2_states: PathBuf,
     /// PPSSPP's memory stick (holds `PSP/SAVEDATA`).
     pub ppsspp_memstick: PathBuf,
     /// DuckStation's user folder (`settings.ini`, `savestates`).
     pub duckstation: PathBuf,
+    /// Its memory cards, unless its settings say otherwise.
+    pub duckstation_cards: PathBuf,
     /// DuckStation's game database (`gamedb.yaml`), for its memory card names.
     pub duckstation_gamedb: PathBuf,
     pub dolphin_ini: PathBuf,
@@ -26,6 +33,8 @@ pub struct Dirs {
     pub vita3k_config: PathBuf,
     /// RPCS3's `vfs.yml` (where `dev_hdd0` is).
     pub rpcs3_vfs: PathBuf,
+    /// RPCS3's saves when `vfs.yml` doesn't say.
+    pub rpcs3_saves: PathBuf,
     /// Eden's `qt-config.ini` and data folder (keys, NAND) as RetroDECK runs it.
     pub eden_config: PathBuf,
     pub eden_data: PathBuf,
@@ -43,6 +52,11 @@ impl Dirs {
         let cfg = home.join(".var/app/net.retrodeck.retrodeck/config");
         let data = home.join(".var/app/net.retrodeck.retrodeck/data");
         Self {
+            retroarch_info: cfg.join("retroarch/cores"),
+            pcsx2_cards: saves.join("ps2/pcsx2/memcards"),
+            pcsx2_states: saves.with_file_name("states").join("ps2/pcsx2"),
+            duckstation_cards: saves.join("psx/duckstation/memcards"),
+            rpcs3_saves: saves.join("ps3/rpcs3"),
             saves,
             retroarch_cfg: cfg.join("retroarch/retroarch.cfg"),
             pcsx2_ini: cfg.join("PCSX2/inis/PCSX2.ini"),
@@ -67,21 +81,50 @@ impl Dirs {
         }
     }
 
-    /// Where RetroDECK's PCSX2 keeps its memory cards.
-    pub fn pcsx2_cards(&self) -> PathBuf {
-        self.saves.join("ps2/pcsx2/memcards")
-    }
-
     /// A path from an emulator's settings, as seen from outside the flatpak.
     pub fn host_path(&self, p: &str) -> PathBuf {
         if let Some(rest) = p.strip_prefix("/var/data/") {
             self.flatpak_data.join(rest)
         } else if let Some(rest) = p.strip_prefix("~/") {
             self.home.join(rest)
+        } else if let Some(rest) = p.strip_prefix(":\\").or(p.strip_prefix(":/")) {
+            // RetroArch's own folder, on Windows.
+            self.retroarch_cfg
+                .parent()
+                .unwrap_or(Path::new(""))
+                .join(rest)
         } else {
             PathBuf::from(p)
         }
     }
+}
+
+/// The folder RetroArch adds for the core when it sorts saves or states (`key`) by core
+/// name, if it does.
+pub(crate) fn core_folder(
+    cfg: &str,
+    key: &str,
+    by_content: &str,
+    dirs: &Dirs,
+    core: &str,
+) -> Result<Option<String>, String> {
+    let on = |k| cfg_value(cfg, k).as_deref() == Some("true");
+    if !on(key) {
+        return Ok(None);
+    }
+    if on(by_content) {
+        return Err(
+            "RetroArch sorts saves by both core and folder, which Romulus can't follow yet".into(),
+        );
+    }
+    std::fs::read_to_string(dirs.retroarch_info.join(format!("{core}_libretro.info")))
+        .ok()
+        .and_then(|t| cfg_value(&t, "corename"))
+        .filter(|n| !n.is_empty() && !n.contains(['/', '\\', ':']))
+        .map(Some)
+        .ok_or_else(|| {
+            "RetroArch sorts saves by core name, and this core's name isn't known (update RetroArch's core info files)".into()
+        })
 }
 
 /// A file inside RetroDECK's flatpak: the user installation, else the system one.
@@ -364,10 +407,7 @@ pub fn locate(
         Emulator::DuckStation => {
             let ini =
                 std::fs::read_to_string(dirs.duckstation.join("settings.ini")).unwrap_or_default();
-            let s = crate::duckstation::card_settings(
-                &ini,
-                &dirs.saves.join("psx/duckstation/memcards"),
-            );
+            let s = crate::duckstation::card_settings(&ini, &dirs.duckstation_cards);
             let serial = match (save_target, layout) {
                 (Some(t), Some("file-prefix")) if !t.is_empty() => Some(t),
                 _ => None,
@@ -388,11 +428,13 @@ pub fn locate(
         }
         Emulator::RetroArch { core } => {
             let cfg = std::fs::read_to_string(&dirs.retroarch_cfg).unwrap_or_default();
-            if cfg_value(&cfg, "sort_savefiles_enable").as_deref() == Some("true") {
-                return Err(
-                    "RetroArch sorts saves by core name, which Romulus can't follow yet".into(),
-                );
-            }
+            let by_core = core_folder(
+                &cfg,
+                "sort_savefiles_enable",
+                "sort_savefiles_by_content_enable",
+                dirs,
+                core,
+            )?;
             let mut dir = cfg_value(&cfg, "savefile_directory")
                 .filter(|d| !d.is_empty() && d != "default")
                 .map(|d| dirs.host_path(&d))
@@ -403,6 +445,9 @@ pub fn locate(
                     .and_then(|p| p.file_name())
                     .ok_or("game has no folder")?;
                 dir = dir.join(content_dir);
+            }
+            if let Some(name) = by_core {
+                dir = dir.join(name);
             }
             let stem = launch
                 .file_stem()
@@ -416,7 +461,7 @@ pub fn locate(
             if ini_value(&ini, "MemoryCards", "Slot1_Enable").as_deref() == Some("false") {
                 return Err("PCSX2's memory card slot 1 is off".into());
             }
-            let card = pcsx2_card(&ini, &dirs.pcsx2_cards());
+            let card = pcsx2_card(&ini, &dirs.pcsx2_cards);
             if !card.is_dir() {
                 return Err(
                     "PCSX2 keeps all games on one memory card file; saves sync once each game has its own"
@@ -488,10 +533,15 @@ pub fn locate(
         }
         Emulator::Cemu => {
             let xml = std::fs::read_to_string(&dirs.cemu_settings).unwrap_or_default();
-            let mlc = xml_value(&xml, "mlc_path").ok_or("Cemu's MLC folder isn't set")?;
+            // Cemu's own folder, when its settings name none.
+            let own = dirs.cemu_settings.with_file_name("mlc01");
+            let mlc = xml_value(&xml, "mlc_path")
+                .map(|m| dirs.host_path(&m))
+                .or_else(|| own.is_dir().then_some(own))
+                .ok_or("Cemu's MLC folder isn't set")?;
             let title = title_id(save_target, layout)
                 .ok_or("RomM doesn't know this Wii U game's title ID")?;
-            let dir = dirs.host_path(&mlc).join("usr/save/00050000").join(title);
+            let dir = mlc.join("usr/save/00050000").join(title);
             Ok(zipped(SaveSpec::Folder { dir }, emu))
         }
         Emulator::Vita3k => {
@@ -526,7 +576,7 @@ pub fn locate(
                 .ok()
                 .and_then(|t| rpcs3_hdd0(&t))
                 .map(|p| dirs.host_path(&p).join("home/00000001/savedata"))
-                .unwrap_or_else(|| dirs.saves.join("ps3/rpcs3"));
+                .unwrap_or_else(|| dirs.rpcs3_saves.clone());
             Ok(zipped(
                 SaveSpec::CardFolders {
                     card_dir: savedata,
@@ -579,6 +629,11 @@ mod tests {
         std::fs::write(d.join("PCSX2.ini"), pcsx2).unwrap();
         Dirs {
             saves: d.join("saves"),
+            retroarch_info: d.join("info"),
+            pcsx2_cards: d.join("saves/ps2/pcsx2/memcards"),
+            pcsx2_states: d.join("states/ps2/pcsx2"),
+            duckstation_cards: d.join("saves/psx/duckstation/memcards"),
+            rpcs3_saves: d.join("saves/ps3/rpcs3"),
             retroarch_cfg: d.join("retroarch.cfg"),
             pcsx2_ini: d.join("PCSX2.ini"),
             ppsspp_memstick: d.join("ppsspp"),

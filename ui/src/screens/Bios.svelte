@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { WINDOWS } from '../lib/app'
   // BIOS files from RomM, per system: what is on the Deck, and A to get what's missing.
   import { onDestroy } from 'svelte'
   import Footer from '../components/Footer.svelte'
@@ -75,7 +76,7 @@
   })
 </script>
 
-<Header title="BIOS" subtitle="From RomM into RetroDECK's bios folder" />
+<Header title="BIOS" subtitle={WINDOWS ? "From RomM into your emulators' folders" : "From RomM into RetroDECK's bios folder"} />
 <main>
   {#if error}
     <p class="empty">{error}</p>

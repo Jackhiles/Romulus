@@ -118,13 +118,15 @@ pub fn locate(
     };
     let target = save_target.filter(|t| !t.is_empty());
     match emu {
-        Emulator::RetroArch { .. } => {
+        Emulator::RetroArch { core } => {
             let cfg = std::fs::read_to_string(&dirs.retroarch_cfg).unwrap_or_default();
-            if cfg_value(&cfg, "sort_savestates_enable").as_deref() == Some("true") {
-                return Err(
-                    "RetroArch sorts states by core name, which Romulus can't follow yet".into(),
-                );
-            }
+            let by_core = crate::layout::core_folder(
+                &cfg,
+                "sort_savestates_enable",
+                "sort_savestates_by_content_enable",
+                dirs,
+                core,
+            )?;
             let dir = if cfg_value(&cfg, "savestates_in_content_dir").as_deref() == Some("true") {
                 launch.parent().ok_or("game has no folder")?.to_path_buf()
             } else {
@@ -140,6 +142,9 @@ pub fn locate(
                             .ok_or("game has no folder")?,
                     );
                 }
+                if let Some(name) = by_core {
+                    d = d.join(name);
+                }
                 d
             };
             let stem = launch
@@ -154,7 +159,7 @@ pub fn locate(
             let dir = ini_value(&ini, "Folders", "SaveStates")
                 .filter(|p| Path::new(p).is_absolute())
                 .map(PathBuf::from)
-                .unwrap_or_else(|| states_root(dirs).join("ps2/pcsx2"));
+                .unwrap_or_else(|| dirs.pcsx2_states.clone());
             let serial = ps2_serial(target).ok_or("RomM doesn't know this game's PS2 serial")?;
             set(dir, affix(format!("{serial} ("), ".p2s"))
         }
@@ -795,6 +800,11 @@ mod tests {
         .unwrap();
         let dirs = Dirs {
             saves: PathBuf::from("/sd/retrodeck/saves"),
+            retroarch_info: PathBuf::from("/x"),
+            pcsx2_cards: PathBuf::from("/x"),
+            pcsx2_states: PathBuf::from("/x"),
+            duckstation_cards: PathBuf::from("/x"),
+            rpcs3_saves: PathBuf::from("/x"),
             retroarch_cfg: cfg,
             pcsx2_ini: ini,
             ppsspp_memstick: PathBuf::from("/cfg/ppsspp"),

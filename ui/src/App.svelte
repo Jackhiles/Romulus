@@ -18,7 +18,7 @@
   import Manual from './screens/Manual.svelte'
   import Storage from './screens/Storage.svelte'
   import Games from './screens/Games.svelte'
-  import { ANDROID } from './lib/app'
+  import { ANDROID, WINDOWS } from './lib/app'
   import Platforms from './screens/Platforms.svelte'
   import Search from './screens/Search.svelte'
   import AchievementsScreen from './screens/Achievements.svelte'
@@ -94,7 +94,7 @@
       if (access?.read_only.length) {
         const names = access.read_only.map((f) => f.name).join(', ')
         toast(
-          `Romulus can't write to RetroDECK's ${names} folder${access.read_only.length === 1 ? '' : 's'}${access.flatpak ? ' (the Flatpak has no access)' : ''}. See Settings → Library & account → Folder access.`,
+          `Romulus can't write to ${WINDOWS ? 'its' : "RetroDECK's"} ${names} folder${access.read_only.length === 1 ? '' : 's'}${access.flatpak ? ' (the Flatpak has no access)' : ''}. See Settings → Library & account → Folder access.`,
           'error',
           10000,
         )

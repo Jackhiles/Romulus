@@ -36,6 +36,14 @@ export interface StorageInfo {
   choices: string[]
 }
 
+/** Emulators on a Windows PC. */
+export interface PcEmulators {
+  found: string[]
+  missing: string[]
+  /** Where ones that need no installer can go. */
+  folder: string
+}
+
 export interface Platform {
   id: number
   slug: string
@@ -264,6 +272,8 @@ export const api = {
   folderAccess: () => invoke<FolderAccess>('folder_access'),
   storageAccess: () => invoke<StorageInfo>('storage_access'),
   requestStorageAccess: () => invoke<void>('request_storage_access'),
+  /** Null anywhere but on Windows. */
+  pcEmulators: () => invoke<PcEmulators | null>('pc_emulators'),
   setRomsFolder: (path: string) => invoke<void>('set_roms_folder', { path }),
   systemStatus: () => invoke<SystemStatus>('system_status'),
   quit: () => invoke<void>('quit'),

@@ -2,7 +2,6 @@
 //! missing files. Placement and checks are in `launcher::bios` (Switch keys and firmware,
 //! which go to Eden and Lichii, in `launcher::switch`).
 
-use crate::games::retrodeck;
 use crate::state::{AppState, lock};
 use launcher::bios::{self, BiosState};
 use serde::Serialize;
@@ -41,7 +40,7 @@ async fn parts(
 }
 
 /// Switch keys and firmware go to Eden (Switch 2: Lichii), not RetroDECK's `bios` folder.
-fn switch_emulator(slug: &str) -> Option<launcher::switch::Eden> {
+fn switch_emulator(state: &AppState, slug: &str) -> Option<launcher::switch::Eden> {
     use launcher::switch::{Eden, SYSTEM, SYSTEM_2};
     // Android: the player's own emulator app keeps its keys; Romulus doesn't place them.
     if cfg!(target_os = "android") {
@@ -49,41 +48,53 @@ fn switch_emulator(slug: &str) -> Option<launcher::switch::Eden> {
     }
     let home = crate::games::home();
     match slug {
-        SYSTEM => Some(Eden::retrodeck(&home)),
-        SYSTEM_2 => Some(Eden::lichii(&home)),
+        SYSTEM => Some(crate::games::eden(state)),
+        SYSTEM_2 if !cfg!(windows) => Some(Eden::lichii(&home)),
         _ => None,
     }
 }
 
-fn check(root: &std::path::Path, slug: &str, fw: &romm_api::Firmware) -> BiosState {
-    if let Some(eden) = switch_emulator(slug) {
+fn check(
+    state: &AppState,
+    root: &std::path::Path,
+    slug: &str,
+    fw: &romm_api::Firmware,
+) -> BiosState {
+    if let Some(eden) = switch_emulator(state, slug) {
         return launcher::switch::check(&eden, fw);
     }
     bios::check(root, slug, fw)
 }
 
 fn install(
+    state: &AppState,
     root: &std::path::Path,
     slug: &str,
     fw: &romm_api::Firmware,
     bytes: &[u8],
 ) -> launcher::Result<std::path::PathBuf> {
-    if let Some(eden) = switch_emulator(slug) {
+    if let Some(eden) = switch_emulator(state, slug) {
         return launcher::switch::install(&eden, fw, bytes);
     }
     bios::install(root, slug, fw, bytes)
 }
 
-fn bios_root(state: &AppState) -> Res<std::path::PathBuf> {
-    let rd = retrodeck(state).ok_or("RetroDECK was not found (is the SD card inserted?)")?;
-    Ok(crate::games::bios_folder(&rd))
+fn bios_root(state: &AppState, slug: &str) -> Res<std::path::PathBuf> {
+    crate::games::bios_folder(state, slug).ok_or_else(|| {
+        if cfg!(windows) {
+            crate::games::NO_LIBRARY.into()
+        } else {
+            "RetroDECK was not found (is the SD card inserted?)".into()
+        }
+    })
 }
 
 /// BIOS per system, from RomM, compared with the device.
 #[tauri::command]
 pub async fn bios_status(state: State<'_, AppState>) -> Res<Vec<BiosSystem>> {
     let (client, cache) = parts(&state).await?;
-    let root = bios_root(&state)?;
+    // Per system: on Windows each emulator has its own folder.
+    let mut roots: BTreeMap<String, std::path::PathBuf> = BTreeMap::new();
     let all = client.firmware(None).await.map_err(|e| e.to_string())?;
     let platforms = lock(&cache).platforms_all().map_err(|e| e.to_string())?;
     let mut by: BTreeMap<String, BiosSystem> = BTreeMap::new();
@@ -91,15 +102,19 @@ pub async fn bios_status(state: State<'_, AppState>) -> Res<Vec<BiosSystem>> {
         let Some(p) = platforms.iter().find(|p| p.id == fw.platform_id) else {
             continue;
         };
+        if !roots.contains_key(&p.slug) {
+            roots.insert(p.slug.clone(), bios_root(&state, &p.slug)?);
+        }
+        let root = &roots[&p.slug];
         let sys = by.entry(p.name.clone()).or_insert_with(|| BiosSystem {
             platform_id: p.id,
             name: p.name.clone(),
             slug: p.slug.clone(),
-            supported: switch_emulator(&p.slug).is_some()
-                || bios::target_dir(&root, &p.slug).is_some(),
+            supported: switch_emulator(&state, &p.slug).is_some()
+                || bios::target_dir(root, &p.slug).is_some(),
             files: Vec::new(),
         });
-        let st = check(&root, &p.slug, &fw);
+        let st = check(&state, root, &p.slug, &fw);
         sys.files.push(BiosFile {
             id: fw.id,
             name: fw.file_name,
@@ -125,7 +140,6 @@ pub struct BiosResult {
 #[tauri::command]
 pub async fn download_bios(state: State<'_, AppState>, platform_id: i64) -> Res<BiosResult> {
     let (client, cache) = parts(&state).await?;
-    let root = bios_root(&state)?;
     let slug = lock(&cache)
         .platforms_all()
         .map_err(|e| e.to_string())?
@@ -133,11 +147,13 @@ pub async fn download_bios(state: State<'_, AppState>, platform_id: i64) -> Res<
         .find(|p| p.id == platform_id)
         .map(|p| p.slug)
         .ok_or("unknown system")?;
-    download_missing(&client, &root, platform_id, &slug).await
+    let root = bios_root(&state, &slug)?;
+    download_missing(&state, &client, &root, platform_id, &slug).await
 }
 
 /// Place `platform_id`'s missing files as BIOS of the system `slug`.
 async fn download_missing(
+    state: &AppState,
     client: &romm_api::Client,
     root: &std::path::Path,
     platform_id: i64,
@@ -159,11 +175,11 @@ async fn download_missing(
     });
     for fw in files {
         // Checked again for each file: one zip can make others present.
-        if check(root, slug, &fw) != BiosState::Missing {
+        if check(state, root, slug, &fw) != BiosState::Missing {
             continue;
         }
         let r = match client.download_firmware(&fw).await {
-            Ok(bytes) => install(root, slug, &fw, &bytes)
+            Ok(bytes) => install(state, root, slug, &fw, &bytes)
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             Err(e) => Err(e.to_string()),
@@ -185,7 +201,7 @@ pub async fn ensure_switch(state: &AppState) -> Res<u32> {
     if cfg!(target_os = "android") {
         return Ok(0);
     }
-    let eden = launcher::switch::Eden::retrodeck(&crate::games::home());
+    let eden = crate::games::eden(state);
     if launcher::switch::has_keys(&eden) && eden.has_firmware() {
         return Ok(0);
     }
@@ -198,8 +214,8 @@ pub async fn ensure_switch(state: &AppState) -> Res<u32> {
     let Some(platform) = platform else {
         return Ok(0);
     };
-    let root = bios_root(state)?;
-    let r = download_missing(&client, &root, platform.id, &platform.slug).await?;
+    let root = bios_root(state, &platform.slug)?;
+    let r = download_missing(state, &client, &root, platform.id, &platform.slug).await?;
     if r.installed > 0 {
         tracing::info!(
             "placed {} Switch keys/firmware files from RomM",
@@ -261,7 +277,14 @@ async fn switch_files_from_romm(state: &AppState, slug: &str) -> Res<u32> {
     let Some(platform) = platform else {
         return Ok(0);
     };
-    let root = bios_root(state)?;
-    let r = download_missing(&client, &root, platform.id, launcher::switch::SYSTEM_2).await?;
+    let root = bios_root(state, &platform.slug)?;
+    let r = download_missing(
+        state,
+        &client,
+        &root,
+        platform.id,
+        launcher::switch::SYSTEM_2,
+    )
+    .await?;
     Ok(r.installed)
 }
