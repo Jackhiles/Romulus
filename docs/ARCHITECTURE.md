@@ -242,7 +242,30 @@ emulator name `lichii`. On Android the player's own emulator app runs the games.
 
 Built in `crates/sync` for RetroArch battery saves and PCSX2 folder memory cards (see the
 crate docs and `docs/DECK_FINDINGS.md`). Slot `autosave`, the same naming as
-decky-romm-sync. Save states, BIOS and other standalone emulators are still to do.
+decky-romm-sync. Save states, BIOS and other standalone emulators came later.
+
+- `sync::pick`: saves in RomM's other slots. Using one backs up the device's save, puts it in
+  place and leaves the record without a local fingerprint, so the next sync uploads it into
+  `autosave` instead of reporting a conflict.
+- `sync::ps2card`: reads a PCSX2 memory card file and copies its saves to a new folder card
+  (`Romulus.ps2`), which syncs per game. The old card is only read; it and `PCSX2.ini` are
+  copied to `backups/pcsx2-card/` first.
+- `sync::resume`: Continue. RetroDECK takes an ES-DE command with `-e`, so it gets the game's
+  own command plus the emulator's option for loading a state. RetroArch only loads states
+  named `<game>.state<N>.entry` at start, so it gets a copy with N = 9901, removed after the
+  game. A state that comes from RomM keeps its time, so that the newest can be told. The save
+  is copied to `backups/<rom>/<stamp>-before-continue` first.
+
+## Keep ready, friends' history and failed starts
+
+- `src-tauri/src/ready.rs` queues missing games of the chosen lists after each library sync.
+  It leaves 5 GB free, skips finished games and games the player removed (cache meta
+  `keep_ready_removed`, cleared by downloading the game again), and never removes anything.
+- `friend_log` (cache table) holds what friends were seen playing: RomM has no endpoint for
+  other users' history, only `GET /activity`. Checked every minute, every five during a game.
+- `launcher::trouble` has the rules for why a game closed right away; `src-tauri/src/trouble.rs`
+  collects the clues (the emulator's output, missing BIOS or game files). A run under 12
+  seconds that ended normally is only reported when a rule matches.
 
 
 - Pure, fully tested conflict engine:

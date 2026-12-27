@@ -146,7 +146,8 @@ meta), so the "More like this" row shows offline once seen.
 | Notifications | `GET /notifications` | Newest first: `{id, kind, level, title, body, read_at, created_at}` |
 | Mark read | `POST /notifications/read` `{ids}` | `ids: null` marks all |
 
-Friends who are playing are checked every minute while no game is running here; one who
+Friends who are playing are checked every minute (every five while a game runs here, only to
+note it in `friend_log`: `GET /play-sessions` has just the caller's own history); one who
 starts a game shows as a toast (Settings → Library & account → Friend pop-ups). Those
 already playing when Romulus opens only show in the list.
 

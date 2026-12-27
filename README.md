@@ -20,7 +20,14 @@ layouts) has your play stats from every device, who is playing right now and Rom
 notifications; while you play, RomM shows the game as being played. Friends with an
 account on your RomM server show on the home screen while they play, with a pop-up when
 one starts a game; Settings → Library & account turns the pop-ups off, or hides what you
-are playing. Switch 2 games run in
+are playing. Activity → **Friends** also lists what they played in the last four weeks and
+compares play time, as far as this device saw it (RomM only shares who is playing right
+now). **Continue** (Select on a game's page) starts a game from its newest save state, also
+one made on another device; it works with RetroArch, PCSX2, DuckStation, PPSSPP and Dolphin.
+**Keep ready** (Settings → Library & account) downloads the games in lists you choose (Now
+playing, Backlog, Favourites, a RomM collection) by itself while they fit, and Storage can
+remove the ones you marked finished. When a game closes right after it was started, Romulus
+says what probably went wrong and offers the fix. Switch 2 games run in
 Lichii, an experimental emulator that Settings → Saves, BIOS & emulators → **Switch 2
 emulator** installs; it uses the same keys and firmware as the Switch. Windows games (RomM's
 "PC (Microsoft Windows)" platform) download into a `windows` folder beside RetroDECK's
@@ -107,7 +114,9 @@ uninstall Romulus once and install the new APK. Downloaded games stay; sign in a
 | RT (systems screen) | Surprise me: a random game (Select on its page picks another) |
 | LT (systems screen) | Discover: flick through random games. A opens one, Y keeps it (adds it to Favourites), X skips, Select picks from the whole library, this Deck or games never played here |
 | Y (game page) | RetroAchievements list (and a note if RetroDECK's emulators aren't signed in to RetroAchievements, or are signed in as a different account than RomM's) |
-| ☰ (Start, game page) | Game menu: save states (pick one from this device, RomM or a backup to put in its slot), Favourite, Now playing, Backlog, status (finished, completed 100%, ...), your rating and the manual, all saved on RomM |
+| ⧉ (Select, game page) | Continue from the newest save state (your save is backed up first) |
+| ⧉ (Select, Storage) | Remove the games you marked finished in RomM (their saves stay) |
+| ☰ (Start, game page) | Game menu: Continue, save states (pick one from this device, RomM or a backup to put in its slot), saves on RomM (use one from any slot), separate PS2 saves (when PCSX2 keeps all games on one memory card file), Favourite, Now playing, Backlog, status (finished, completed 100%, ...), your rating and the manual, all saved on RomM |
 | X → Select several games (game lists) | Tick games with A (⧉ for all or none), also across systems, then X downloads them together |
 | ☰ (Start, in a collection) | Download every game in it (after checking they fit) |
 | ☰ (Start) | Settings |
