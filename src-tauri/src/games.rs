@@ -1684,6 +1684,7 @@ pub async fn play_rom(
             st.playing.store(false, Ordering::SeqCst);
             crate::steam_input::update(&app);
             if let Some(w) = app.get_webview_window("main") {
+                #[cfg(not(target_os = "android"))]
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }
@@ -1739,6 +1740,7 @@ pub async fn play_rom(
         let web_gamepad = lock(&st.config).web_gamepad;
         st.input_paused.store(web_gamepad, Ordering::Relaxed);
         if let Some(w) = app.get_webview_window("main") {
+            #[cfg(not(target_os = "android"))]
             let _ = w.unminimize();
             let _ = w.set_focus();
         }
