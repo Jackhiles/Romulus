@@ -276,6 +276,17 @@ export const api = {
   folderAccess: () => invoke<FolderAccess>('folder_access'),
   storageAccess: () => invoke<StorageInfo>('storage_access'),
   requestStorageAccess: () => invoke<void>('request_storage_access'),
+  /** Play a Wii U or 3DS game on two screens from Gaming Mode, by way of Desktop Mode. */
+  twoScreens: {
+    ready: (romId: number) => invoke<boolean>('two_screens_ready', { romId }),
+    /** Ends Romulus when it works; rejects when it didn't. */
+    switch: (romId: number) => invoke<void>('two_screens_switch', { romId }),
+    /** The game Romulus was started for, asked once. */
+    pending: () => invoke<number | null>('two_screens_pending'),
+    check: () => invoke<void>('two_screens_check'),
+    return: () => invoke<void>('two_screens_return'),
+    stay: () => invoke<void>('two_screens_stay'),
+  },
   /** Can a second display be used here, and how many displays are there? */
   displays: () => invoke<{ supported: boolean; count: number }>('displays'),
   /** Null anywhere but on Windows. */

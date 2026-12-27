@@ -45,14 +45,32 @@ const SCRIPTING: (&str, &str) = ("/Scripting", "org.kde.kwin.Scripting");
 
 /// Start placing windows. The script is written to `file`, which KWin reads.
 pub async fn start(file: &Path, swap: bool) -> Result<(), String> {
-    std::fs::write(file, script(swap, std::process::id())).map_err(|e| e.to_string())?;
-    // One left from a run that was cut short would keep the new one from loading.
-    stop().await;
+    load(file, &script(swap, std::process::id()), PLUGIN).await
+}
+
+const CLOSE: &str = r#"// Closes the windows of RetroDECK's emulators.
+const all = workspace.windowList()
+for (let i = 0; i < all.length; i++) {
+  const w = all[i]
+  if (w.pid !== __PID__ && /retrodeck|cemu|azahar/i.test(String(w.resourceClass))) w.closeWindow()
+}
+"#;
+
+/// Ask Cemu or Azahar to close, like their windows' close button.
+pub async fn close_games(file: &Path) -> Result<(), String> {
+    let js = CLOSE.replace("__PID__", &std::process::id().to_string());
+    load(file, &js, "romulus-close").await
+}
+
+async fn load(file: &Path, script: &str, plugin: &str) -> Result<(), String> {
+    std::fs::write(file, script).map_err(|e| e.to_string())?;
+    // One left from before would keep the new one from loading.
+    unload(plugin).await;
     let name = file.to_string_lossy();
     let reply = kwin(
         SCRIPTING.0,
         SCRIPTING.1,
-        &["loadScript", "ss", &name, PLUGIN],
+        &["loadScript", "ss", &name, plugin],
     )
     .await?;
     // "i 3": the script's number, negative when it could not be loaded.
@@ -72,7 +90,11 @@ pub async fn start(file: &Path, swap: bool) -> Result<(), String> {
 
 /// Stop placing windows.
 pub async fn stop() {
-    let _ = kwin(SCRIPTING.0, SCRIPTING.1, &["unloadScript", "s", PLUGIN]).await;
+    unload(PLUGIN).await;
+}
+
+async fn unload(plugin: &str) {
+    let _ = kwin(SCRIPTING.0, SCRIPTING.1, &["unloadScript", "s", plugin]).await;
 }
 
 /// An emulator that can show its second screen in a window of its own.

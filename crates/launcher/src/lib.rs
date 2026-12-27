@@ -40,6 +40,8 @@ pub mod switch;
 pub mod systems;
 pub mod trouble;
 #[cfg(feature = "desktop")]
+pub mod two_screens;
+#[cfg(feature = "desktop")]
 pub mod vita;
 pub mod winsaves;
 

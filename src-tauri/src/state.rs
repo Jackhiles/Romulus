@@ -34,6 +34,12 @@ pub struct AppState {
     pub downloads: Mutex<std::collections::HashMap<i64, Arc<AtomicBool>>>,
     /// A game is running.
     pub playing: AtomicBool,
+    /// Its emulator is open (`playing` lasts until the save is synced).
+    pub game_open: AtomicBool,
+    /// Romulus runs in Desktop Mode only to play one game on two screens (two_screens.rs).
+    pub two_screens: Arc<AtomicBool>,
+    /// A controller is connected.
+    pub pad_connected: Arc<AtomicBool>,
     /// Downloads waiting their turn, in order.
     pub queue: Mutex<std::collections::VecDeque<i64>>,
     /// A download worker is running.
@@ -74,6 +80,9 @@ impl AppState {
             pending_update: Mutex::new(None),
             downloads: Mutex::new(Default::default()),
             playing: AtomicBool::new(false),
+            game_open: AtomicBool::new(false),
+            two_screens: Arc::default(),
+            pad_connected: Arc::default(),
             queue: Mutex::new(Default::default()),
             download_worker: AtomicBool::new(false),
             active_download: Mutex::new(None),

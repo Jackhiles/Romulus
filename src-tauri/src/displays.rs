@@ -12,7 +12,7 @@ pub struct Displays {
     count: usize,
 }
 
-fn count(app: &AppHandle) -> usize {
+pub(crate) fn count(app: &AppHandle) -> usize {
     app.get_webview_window("main")
         .and_then(|w| w.available_monitors().ok())
         .map_or(0, |m| m.len())
@@ -55,7 +55,10 @@ pub async fn begin(
     use sync::emulator::Emulator;
     // Left by a run that was cut short.
     end(state).await;
-    let mode = lock(&state.config).second_display.clone();
+    let mut mode = lock(&state.config).second_display.clone();
+    if mode == "off" && state.two_screens.load(std::sync::atomic::Ordering::SeqCst) {
+        mode = "auto".into();
+    }
     if mode == "off" || !supported() || count(app) < 2 {
         return Use::default();
     }
@@ -84,6 +87,17 @@ pub async fn begin(
         }
     }
     used
+}
+
+/// Can this emulator show a second screen in a window of its own?
+#[cfg(target_os = "linux")]
+pub fn has_second(emu: &sync::emulator::Emulator) -> bool {
+    use sync::emulator::Emulator;
+    match emu {
+        Emulator::Cemu => true,
+        Emulator::Other { label } => label.starts_with("Azahar"),
+        _ => false,
+    }
 }
 
 /// The game is over: emulator settings back as they were.

@@ -75,6 +75,10 @@
   let resuming = $state(false)
   let confirmResume = $state(false)
   let confirmSplit = $state(false)
+  /** Offer "Play on two screens" (Gaming Mode with a second display). */
+  let twoReady = $state(false)
+  let confirmTwo = $state(false)
+  let switching = $state(false)
   let history = $state.raw<FriendGame[]>([])
   let similar = $state<Rom[]>([])
   /** Focused game in the "More like this" row; null while the page itself has focus. */
@@ -103,6 +107,7 @@
   const menuRows = $derived.by<MenuRow[]>(() => {
     const rows: MenuRow[] = []
     if (resume) rows.push({ label: 'Continue', value: `State from ${ago(resume.at)}`, run: goOn })
+    if (twoReady) rows.push({ label: 'Play on two screens', value: switching ? 'Switching…' : 'Start', run: () => (confirmTwo = !switching) })
     rows.push(
       { label: 'Favourite', value: fav ? 'Yes' : 'No', run: toggleFavourite, stay: true },
       { label: 'Now playing', value: user.now_playing ? 'Yes' : 'No', run: () => setUser({ now_playing: !user.now_playing }), stay: true },
@@ -244,7 +249,14 @@
     sync = null
     cloud = undefined
     resume = null
+    twoReady = false
     if (status?.state !== 'installed') return
+    api.twoScreens
+      .ready(want)
+      .then((r) => {
+        if (want === id) twoReady = r
+      })
+      .catch(() => {})
     if (!status.setup)
       games
         .resumePoint(want)
@@ -378,6 +390,19 @@
       toast(String(e), 'error', 6000)
     } finally {
       starting = false
+    }
+  }
+
+  async function playOnTwo() {
+    confirmTwo = false
+    switching = true
+    toast('Switching to Desktop Mode…', 'info', 20000)
+    try {
+      await api.twoScreens.switch(id)
+    } catch (e) {
+      toast(String(e), 'error', 9000)
+    } finally {
+      switching = false
     }
   }
 
@@ -633,6 +658,15 @@
       play(undefined, true)
     }}
     oncancel={() => (confirmResume = false)}
+  />
+{/if}
+{#if confirmTwo}
+  <Confirm
+    title="Play on two screens?"
+    message="The Deck switches to Desktop Mode, starts the game on the big display with its second screen on the Deck, and comes back when you quit. Hold View + Menu to quit the game. Anything else that is running closes."
+    confirm="Switch and play"
+    onconfirm={playOnTwo}
+    oncancel={() => (confirmTwo = false)}
   />
 {/if}
 {#if confirmSplit}

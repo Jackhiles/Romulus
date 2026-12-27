@@ -101,6 +101,12 @@ game the Deck shows its art, how long you have played and the achievements still
 *On, swapped* turns it around. This needs KDE Plasma 6, and Cemu or Azahar as the
 emulator (RetroDECK's default for both); DS games have no second window yet.
 
+From **Gaming Mode**, which can only use one display, the game's menu offers **Play on two
+screens** for Wii U and 3DS games when a display is connected (experimental: not yet tried on
+a Deck). The Deck switches to Desktop Mode, plays the game over both displays and comes back
+when you quit. Hold **View + Menu** to quit the game. Romulus has to be in your Steam library,
+since Steam only passes the controller to what it starts there.
+
 ## Android (handhelds like the Retroid Pocket, AYN Odin, Anbernic)
 
 1. Download `Romulus-android.apk` from the

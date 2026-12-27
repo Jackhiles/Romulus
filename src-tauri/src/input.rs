@@ -101,9 +101,32 @@ fn repeats(a: Action) -> bool {
     )
 }
 
+/// How long View + Menu must be held to quit a game on two screens.
+const QUIT_HOLD: Duration = Duration::from_millis(1500);
+
+/// View + Menu held long enough? `since` is when both went down; true once per hold.
+fn quit_held(held: &[Action], now: Instant, since: &mut Option<(Instant, bool)>) -> bool {
+    if !(held.contains(&Action::Start) && held.contains(&Action::Select)) {
+        *since = None;
+        return false;
+    }
+    let (t, fired) = since.get_or_insert((now, false));
+    if *fired || now.duration_since(*t) < QUIT_HOLD {
+        return false;
+    }
+    *fired = true;
+    true
+}
+
 /// Start the reader thread. While `paused` is set (a game is running, or the window is in
-/// the background) nothing is sent.
-pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>) {
+/// the background) nothing is sent; with `quit_combo`, View + Menu then quits the game.
+/// `connected` tells whether there is a controller.
+pub fn spawn(
+    app: AppHandle,
+    paused: Arc<AtomicBool>,
+    quit_combo: Arc<AtomicBool>,
+    connected: Arc<AtomicBool>,
+) {
     std::thread::Builder::new()
         .name("gamepad".into())
         .spawn(move || {
@@ -119,6 +142,7 @@ pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>) {
             }
             // When each held action was pressed, and when it last fired.
             let mut down: Vec<(Action, Instant, Instant)> = Vec::new();
+            let mut quit = None;
             loop {
                 while let Some(ev) = g.next_event() {
                     if let gilrs::EventType::Connected = ev.event {
@@ -127,7 +151,12 @@ pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>) {
                 }
                 let now = Instant::now();
                 let held_now = held(&g);
+                let any = g.gamepads().any(|(_, p)| p.is_connected());
+                connected.store(any, Ordering::Relaxed);
                 if paused.load(Ordering::Relaxed) {
+                    if quit_combo.load(Ordering::Relaxed) && quit_held(&held_now, now, &mut quit) {
+                        crate::two_screens::quit_game(app.clone());
+                    }
                     // Treat everything as already handled so nothing fires on resume.
                     down = held_now
                         .iter()
@@ -170,4 +199,24 @@ pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>) {
             }
         })
         .expect("spawn gamepad thread");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quitting_needs_both_buttons_held() {
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+        let both = [Action::Start, Action::Select, Action::Up];
+        let mut since = None;
+        assert!(!quit_held(&both, at(0), &mut since));
+        assert!(!quit_held(&both, at(1400), &mut since));
+        // Let go for a moment: starts over.
+        assert!(!quit_held(&[Action::Start], at(1450), &mut since));
+        assert!(!quit_held(&both, at(1600), &mut since));
+        assert!(quit_held(&both, at(3100), &mut since));
+        assert!(!quit_held(&both, at(9000), &mut since), "once per hold");
+    }
 }

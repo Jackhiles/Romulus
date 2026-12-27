@@ -24,6 +24,7 @@ mod state;
 mod steam;
 mod system;
 mod trouble;
+mod two_screens;
 
 use state::{AppState, lock};
 use tauri::Manager;
@@ -89,7 +90,12 @@ pub fn run() {
                 }
                 st.input_paused
                     .store(web_gamepad, std::sync::atomic::Ordering::Relaxed);
-                input::spawn(handle.clone(), st.input_paused.clone());
+                input::spawn(
+                    handle.clone(),
+                    st.input_paused.clone(),
+                    st.two_screens.clone(),
+                    st.pad_connected.clone(),
+                );
                 std::thread::spawn(steam::ensure_artwork);
             }
             #[cfg(target_os = "android")]
@@ -196,6 +202,12 @@ pub fn run() {
             games::use_state,
             pc::pc_emulators,
             displays::displays,
+            two_screens::two_screens_ready,
+            two_screens::two_screens_switch,
+            two_screens::two_screens_pending,
+            two_screens::two_screens_check,
+            two_screens::two_screens_return,
+            two_screens::two_screens_stay,
             games::resume_point,
             games::romm_saves,
             games::use_romm_save,

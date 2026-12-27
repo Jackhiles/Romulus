@@ -244,6 +244,21 @@ Tested in a virtual KWin (`kwin_wayland --virtual --output-count 2`) with both e
 
 `GameEvent::Started.companion` makes the UI show `Companion.svelte` instead of "Now playing".
 
+### From Gaming Mode (`launcher::two_screens`, `src-tauri/src/two_screens.rs`)
+
+gamescope drives one display. "Play on two screens" writes the game's id to
+`two-screens.json`, a one-time autostart entry and its script, then runs
+`steamos-session-select plasma`, as Steam's "Switch to Desktop" does. In Desktop Mode the
+script starts Romulus through its Steam shortcut (`steam://rungameid`, from `SteamGameId`),
+because Steam Input only serves what Steam started; after 90 s it starts Romulus directly.
+Romulus takes the job (older than 10 minutes: ignored), waits for two displays and a
+controller, and only then plays: without a controller the game could not be left. View + Menu
+held for 1.5 s closes the emulator's windows through KWin, then `flatpak kill` after 10 s.
+Afterwards `steamos-session-select gamescope`, or logging out of Plasma if that did nothing.
+
+Not yet verified on a Deck: the switch and the return on current SteamOS, Steam Input for the
+emulator's windows, and that Desktop Mode turns both displays on.
+
 ## Windows (`sync::windows`, `src-tauri/src/pc.rs`)
 
 Windows has no RetroDECK. `sync::windows` finds the installed emulators, picks one per system

@@ -1099,6 +1099,17 @@ struct GameEnv {
     json: serde_json::Value,
 }
 
+/// Can this game use two screens (see two_screens.rs)?
+#[cfg(target_os = "linux")]
+pub async fn has_second_screen(state: &State<'_, AppState>, rom_id: i64) -> bool {
+    let Ok((_, cache)) = session_parts(state).await else {
+        return false;
+    };
+    record(&cache, rom_id)
+        .and_then(|inst| game_env(state, &cache, &inst).ok())
+        .is_some_and(|env| crate::displays::has_second(&env.emu))
+}
+
 fn game_env(state: &AppState, cache: &Mutex<Cache>, inst: &Installed) -> Result<GameEnv, String> {
     if launcher::proton::is_install(&inst.system_dir) {
         return Err("Saves stay on this device; Romulus backs them up when you play".into());
@@ -1661,6 +1672,9 @@ pub async fn play_rom(
             let _ = app.emit("game", event);
             return;
         }
+        app.state::<AppState>()
+            .game_open
+            .store(true, Ordering::SeqCst);
         let result = if let Some((exe, command, _)) = &direct {
             let command = resume.as_ref().map_or(command, |r| &r.command);
             let game = launcher::ps3::boot_target(&inst.system_dir, &inst.launch)
@@ -1693,6 +1707,9 @@ pub async fn play_rom(
         } else {
             launcher::play(&inst.launch).await
         };
+        app.state::<AppState>()
+            .game_open
+            .store(false, Ordering::SeqCst);
         crate::displays::end(&app.state::<AppState>()).await;
         // Romulus' own copy of the state.
         if let Some(copy) = resume.take().and_then(|r| r.temporary)

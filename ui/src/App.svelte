@@ -1,9 +1,11 @@
 <script lang="ts">
   import { forgetLists } from './lib/collections'
   import { onMount } from 'svelte'
+  import TwoScreens from './components/TwoScreens.svelte'
+  import { resumeTwoScreens, twoScreens, twoScreensOver } from './lib/twoScreens.svelte'
   import Playing from './components/Playing.svelte'
   import Toasts from './components/Toasts.svelte'
-  import { api, syncSaves } from './lib/api'
+  import { api, onGame, syncSaves } from './lib/api'
   import { onAction, setWebGamepad } from './lib/input'
   import Shell from './components/desktop/Shell.svelte'
   import { applyLook, look, setPlace } from './lib/look.svelte'
@@ -70,6 +72,10 @@
     initLibrary(toSetup)
     initDevice()
     initFriends()
+    onGame((e) => {
+      if (e.stage === 'ended') twoScreensOver()
+      else if (e.stage === 'failed') twoScreensOver(e.reasons?.length ? `${e.message}. Play it in Gaming Mode to see how to fix it.` : e.message)
+    }).catch(() => {})
     try {
       const s = await api.status()
       server = s.server_url ?? ''
@@ -85,6 +91,7 @@
         reset({ name: 'platforms' })
         loadInstalled()
         refresh()
+        resumeTwoScreens()
       } else {
         toSetup()
       }
@@ -188,7 +195,8 @@
   {/if}
 </div>
 {#if device.playing !== null}<Playing title={device.playingTitle} syncing={device.syncing} preparing={device.preparing} romId={device.playing} companion={device.companion} />{/if}
-{#if device.trouble && device.playing === null}
+{#if twoScreens.romId !== null && device.playing === null}<TwoScreens />{/if}
+{#if device.trouble && device.playing === null && twoScreens.romId === null}
   <Trouble
     title={device.trouble.title}
     reasons={device.trouble.reasons}

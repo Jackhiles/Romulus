@@ -252,6 +252,12 @@ const handlers: Record<string, (a: any) => unknown> = {
     /Windows NT/.test(navigator.userAgent)
       ? { android: false, granted: true, roms: 'C:\\Users\\me\\Romulus\\roms', choices: ['C:\\Users\\me\\Romulus\\roms', 'D:\\Romulus\\roms'] }
       : { android: false, granted: true, roms: null, choices: [] },
+  two_screens_ready: () => location.search.includes('two'),
+  two_screens_pending: () => (location.search.includes('two=1') ? 1 : null),
+  two_screens_check: () => new Promise((r, x) => setTimeout(() => (location.search.includes('nopad') ? x('Steam gives Romulus no controller in Desktop Mode, so the game wasn\'t started.') : r(null)), 1500)),
+  two_screens_return: () => new Promise(() => {}),
+  two_screens_stay: () => null,
+  two_screens_switch: () => Promise.reject('The Deck didn\'t switch to Desktop Mode'),
   displays: () => ({ supported: true, count: 2 }),
   bios_status: () => [
     { platform_id: 1, name: 'PlayStation', slug: 'psx', supported: true, files: [
