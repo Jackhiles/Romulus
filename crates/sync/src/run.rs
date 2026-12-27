@@ -82,6 +82,44 @@ pub fn pick(saves: &[ServerSave], exts: &[&str]) -> Option<ServerSave> {
         .cloned()
 }
 
+/// Empty saves as emulators write them (see [`local::is_blank`]), by RomM's hash, which
+/// for a single file is its MD5: a PS1 card from SwanStation, and Mupen64Plus-Next's file.
+const BLANK_SAVES: &[&str] = &[
+    "793c7b1ac36f7dc52bbfe1b3fa3b09d2",
+    "dc7ce62eb63b8f5d8736435e5638e301",
+];
+
+/// Both sides of a game's save, empty ones left out: an empty memory card must never
+/// replace a real save, or hide an older one on RomM.
+struct Sides {
+    local: Option<Local>,
+    server: Option<ServerSave>,
+    /// RomM's newest save is an empty one, so uploading over it loses nothing.
+    newest_is_blank: bool,
+}
+
+fn sides(saves: &[ServerSave], game: &Located) -> Result<Sides> {
+    let local = local::read_save(&game.spec)?;
+    // An empty save here also tells which ones on RomM are empty.
+    let blank_here = match &local {
+        None => local::read(&game.spec)?.map(|l| l.hash),
+        Some(_) => None,
+    };
+    let (blank, real): (Vec<_>, Vec<_>) = saves.iter().cloned().partition(|s| {
+        s.content_hash
+            .as_deref()
+            .is_some_and(|h| BLANK_SAVES.contains(&h) || blank_here.as_deref() == Some(h))
+    });
+    let server = pick(&real, game.exts);
+    let newest_is_blank = pick(&blank, game.exts)
+        .is_some_and(|b| server.as_ref().is_none_or(|s| b.updated_at > s.updated_at));
+    Ok(Sides {
+        local,
+        server,
+        newest_is_blank,
+    })
+}
+
 fn record_of(local: Option<&Local>, server: Option<&ServerSave>) -> Record {
     Record {
         local_fp: local.map(|l| l.fp.clone()),
@@ -95,7 +133,7 @@ fn record_of(local: Option<&Local>, server: Option<&ServerSave>) -> Record {
 
 /// Has the save on the device changed since it was last in sync? (No network.)
 pub fn changed_locally(game: &Located, record: Option<&Record>) -> Result<bool> {
-    let now = local::read(&game.spec)?;
+    let now = local::read_save(&game.spec)?;
     Ok(match (now, record.and_then(|r| r.local_fp.as_deref())) {
         (Some(l), Some(fp)) => l.fp != fp,
         (Some(_), None) => true,
@@ -185,8 +223,11 @@ pub async fn before(
         )?;
     }
     let saves = ctx.client.saves(rom_id, ctx.device_id).await?;
-    let server = pick(&saves, game.exts);
-    let local = local::read(&game.spec)?;
+    let Sides {
+        local,
+        server,
+        newest_is_blank,
+    } = sides(&saves, game)?;
     let srv = server.as_ref().map(|s| engine::Server {
         id: s.id,
         hash: s.content_hash.clone(),
@@ -210,7 +251,7 @@ pub async fn before(
         }
         (Action::Upload, _) => {
             let l = local.as_ref().ok_or(Error::Inconsistent)?;
-            match upload(ctx, rom_id, game, l, false).await? {
+            match upload(ctx, rom_id, game, l, newest_is_blank).await? {
                 Some(r) => Ok(Outcome::Synced {
                     record: r,
                     changed: Some("uploaded"),
@@ -256,8 +297,7 @@ pub async fn check(
     record: Option<&Record>,
 ) -> Result<(Action, Option<String>)> {
     let saves = ctx.client.saves(rom_id, ctx.device_id).await?;
-    let server = pick(&saves, game.exts);
-    let local = local::read(&game.spec)?;
+    let Sides { local, server, .. } = sides(&saves, game)?;
     let srv = server.as_ref().map(|s| engine::Server {
         id: s.id,
         hash: s.content_hash.clone(),
@@ -273,7 +313,7 @@ pub async fn after(
     game: &Located,
     record: Option<&Record>,
 ) -> Result<Outcome> {
-    let Some(l) = local::read(&game.spec)? else {
+    let Some(l) = local::read_save(&game.spec)? else {
         return Ok(Outcome::Synced {
             record: record.cloned().unwrap_or_default(),
             changed: None,
@@ -286,7 +326,11 @@ pub async fn after(
         });
     }
     let saves = ctx.client.saves(rom_id, ctx.device_id).await?;
-    let server = pick(&saves, game.exts);
+    let Sides {
+        server,
+        newest_is_blank,
+        ..
+    } = sides(&saves, game)?;
     let srv = server.as_ref().map(|s| engine::Server {
         id: s.id,
         hash: s.content_hash.clone(),
@@ -296,7 +340,7 @@ pub async fn after(
             record: record_of(Some(&l), server.as_ref()),
             changed: None,
         }),
-        Action::Upload => match upload(ctx, rom_id, game, &l, false).await? {
+        Action::Upload => match upload(ctx, rom_id, game, &l, newest_is_blank).await? {
             Some(r) => Ok(Outcome::Synced {
                 record: r,
                 changed: Some("uploaded"),

@@ -109,6 +109,101 @@ async fn restores_newer_save_from_romm_with_a_backup() {
     assert_eq!(std::fs::read(&b[0]).unwrap(), b"OLD");
 }
 
+/// A PS1 card with nothing on it, and one with a save on it.
+fn cards() -> (Vec<u8>, Vec<u8>) {
+    let mut empty = vec![0u8; 0x2_0000];
+    empty[..2].copy_from_slice(b"MC");
+    let mut used = empty.clone();
+    used[128] = 0x51;
+    (empty, used)
+}
+
+#[tokio::test]
+async fn an_empty_card_never_hides_or_replaces_a_real_save() {
+    let (empty, used) = cards();
+    let s = MockServer::start().await;
+    // What happened to Metal Gear Solid: an empty card uploaded after the real save.
+    let list = json!([
+        save(2, &used, "2026-11-27T05:21:00"),
+        save(63, &empty, "2026-12-15T05:51:00")
+    ]);
+    mount_list(&s, list).await;
+    Mock::given(path("/api/saves/2/content"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(used.clone()))
+        .mount(&s)
+        .await;
+    Mock::given(path("/api/saves/2/downloaded"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(save(2, &used, "x")))
+        .mount(&s)
+        .await;
+    let c = client(&s).await;
+    let dir = tempfile::tempdir().unwrap();
+    let g = game(dir.path());
+    let b = dir.path().join("backups");
+    let ctx = Ctx {
+        client: &c,
+        device_id: Some("dev"),
+        backups: &b,
+    };
+    let file = dir.path().join("saves/psx/Game.srm");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, &empty).unwrap();
+    // The two empty cards were noted as in sync.
+    let hash = content_hash(&empty);
+    let rec = Record {
+        local_fp: Some(hash.clone()),
+        server_id: Some(63),
+        server_hash: Some(hash),
+        synced_at: None,
+    };
+    // Playing without saving uploads nothing (no upload is served).
+    after(&ctx, 7, &g, None).await.unwrap();
+    let got = check(&ctx, 7, &g, Some(&rec)).await.unwrap().0;
+    assert_eq!(got, Action::Download);
+
+    let Outcome::Synced { record, changed } = before(&ctx, 7, &g, Some(&rec), None).await.unwrap()
+    else {
+        panic!("asked about an empty card");
+    };
+    assert_eq!((changed, record.server_id), (Some("downloaded"), Some(2)));
+    assert_eq!(std::fs::read(&file).unwrap(), used);
+    assert_eq!(backups(dir.path()).len(), 1);
+}
+
+#[tokio::test]
+async fn a_real_save_goes_over_an_empty_one() {
+    let (_, used) = cards();
+    let s = MockServer::start().await;
+    // RomM only has an empty card (SwanStation's, known by its hash).
+    let mut blank = save(63, b"", "2026-12-15T05:51:00");
+    blank["content_hash"] = json!("793c7b1ac36f7dc52bbfe1b3fa3b09d2");
+    mount_list(&s, json!([blank])).await;
+    Mock::given(method("POST"))
+        .and(path("/api/saves"))
+        .and(query_param("overwrite", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(save(64, &used, "y")))
+        .expect(1)
+        .mount(&s)
+        .await;
+    let c = client(&s).await;
+    let dir = tempfile::tempdir().unwrap();
+    let g = game(dir.path());
+    let b = dir.path().join("backups");
+    let ctx = Ctx {
+        client: &c,
+        device_id: Some("dev"),
+        backups: &b,
+    };
+    assert_eq!(check(&ctx, 7, &g, None).await.unwrap().0, Action::Nothing);
+    let file = dir.path().join("saves/psx/Game.srm");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, &used).unwrap();
+    let Outcome::Synced { record, changed } = after(&ctx, 7, &g, None).await.unwrap() else {
+        panic!("a conflict with an empty card");
+    };
+    assert_eq!((changed, record.server_id), (Some("uploaded"), Some(64)));
+}
+
 #[tokio::test]
 async fn checks_without_changing_anything() {
     let s = MockServer::start().await;

@@ -1665,7 +1665,7 @@ pub async fn save_sync_status(
     Ok(Some(match save_location(&state, &cache, &inst) {
         Ok(l) => {
             let rec = load_record(&cache, rom_id);
-            let now = sync::local::read(&l.spec).ok().flatten();
+            let now = sync::local::read_save(&l.spec).ok().flatten();
             let synced_fp = rec.as_ref().and_then(|r| r.local_fp.as_deref());
             let pending = now
                 .as_ref()

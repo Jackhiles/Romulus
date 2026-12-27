@@ -141,6 +141,47 @@ pub fn read(spec: &SaveSpec) -> std::io::Result<Option<Local>> {
     }))
 }
 
+/// A PS1 memory card image (`.srm`, `.mcd`): 16 blocks of 8 KB.
+const PS1_CARD: usize = 0x2_0000;
+/// Mupen64Plus-Next's `.srm`: EEPROM (2 KB), four Controller Paks (32 KB each), SRAM
+/// (32 KB) and flash (128 KB).
+const N64_SRM: usize = 0x4_8800;
+
+/// Is this save file empty: what an emulator writes before a game has saved anything?
+/// Emulators leave one behind for every game that was only started.
+pub fn is_blank(b: &[u8]) -> bool {
+    let unused = |b: &[u8]| b.iter().all(|x| *x == 0) || b.iter().all(|x| *x == 0xFF);
+    if b.len() == PS1_CARD && b.starts_with(b"MC") {
+        // A formatted card: frames 1 to 15 say which blocks a game uses.
+        return (1..16).all(|i| !(0x51..=0x53).contains(&b[i * 128]));
+    }
+    if b.len() == N64_SRM {
+        let (eeprom, rest) = b.split_at(0x800);
+        let (paks, rest) = rest.split_at(4 * 0x8000);
+        let (sram, flash) = rest.split_at(0x8000);
+        // A formatted pak: its 16 notes start with the game's code.
+        let empty_pak = |p: &[u8]| {
+            p[0x300..0x500]
+                .chunks(32)
+                .all(|note| note[..4].iter().all(|x| *x == 0))
+        };
+        return [eeprom, sram, flash].into_iter().all(unused) && paks.chunks(0x8000).all(empty_pak);
+    }
+    unused(b)
+}
+
+/// The device's save, or None if there is none or it is empty ([`is_blank`]).
+pub fn read_save(spec: &SaveSpec) -> std::io::Result<Option<Local>> {
+    let save = read(spec)?;
+    if save.is_some()
+        && let SaveSpec::File { path } = spec
+        && is_blank(&std::fs::read(path)?)
+    {
+        return Ok(None);
+    }
+    Ok(save)
+}
+
 /// Last modification time of the save (for showing the user in a conflict).
 pub fn modified(spec: &SaveSpec) -> Option<std::time::SystemTime> {
     match spec {
@@ -626,5 +667,33 @@ mod tests {
             std::fs::read(cardd.join("BASLUS-21008Opt/katamari_save01")).unwrap(),
             b"save1"
         );
+    }
+
+    #[test]
+    fn empty_cards_are_not_saves() {
+        // A card as SwanStation formats it: "MC", and every block free (0xA0).
+        let mut ps1 = vec![0u8; PS1_CARD];
+        ps1[..2].copy_from_slice(b"MC");
+        for i in 1..16 {
+            ps1[i * 128] = 0xA0;
+        }
+        assert!(is_blank(&ps1));
+        ps1[128] = 0x51;
+        assert!(!is_blank(&ps1));
+
+        // Formatted Controller Paks have headers but no notes.
+        let mut n64 = vec![0u8; N64_SRM];
+        n64[0x800 + 0x20..0x800 + 0x40].fill(0x81);
+        n64[N64_SRM - 0x2_0000..].fill(0xFF);
+        assert!(is_blank(&n64));
+        let mut note = n64.clone();
+        note[0x800 + 0x300..0x800 + 0x304].copy_from_slice(b"NTQE");
+        assert!(!is_blank(&note));
+        let mut eeprom = n64.clone();
+        eeprom[5] = 1;
+        assert!(!is_blank(&eeprom));
+
+        assert!(is_blank(&[0xFF; 8192]) && is_blank(&[]));
+        assert!(!is_blank(b"SAVE"));
     }
 }
