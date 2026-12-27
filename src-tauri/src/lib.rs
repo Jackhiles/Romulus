@@ -12,6 +12,7 @@ mod logging;
 mod mobile;
 mod music;
 pub mod paths;
+mod ready;
 mod remote;
 mod secrets;
 mod social;
@@ -20,6 +21,7 @@ mod state;
 #[cfg_attr(target_os = "android", allow(dead_code))]
 mod steam;
 mod system;
+mod trouble;
 
 use state::{AppState, lock};
 use tauri::Manager;
@@ -123,6 +125,7 @@ pub fn run() {
             social::play_stats,
             social::activity,
             social::friends,
+            social::friend_history,
             social::notifications,
             social::mark_notifications_read,
             commands::collection,
@@ -189,6 +192,10 @@ pub fn run() {
             games::save_states,
             games::sync_saves,
             games::use_state,
+            games::resume_point,
+            games::romm_saves,
+            games::use_romm_save,
+            games::split_ps2_card,
             games::save_sync_status,
             games::save_cloud_check,
             commands::quit,

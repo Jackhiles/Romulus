@@ -39,6 +39,7 @@ const settings = {
   menu_sounds_volume: 50,
   friend_alerts: true,
   share_activity: true,
+  keep_ready: [] as string[],
   systems_view: 'carousel',
   games_view: {} as Record<string, string>,
   theme: 'default',
@@ -165,6 +166,21 @@ const handlers: Record<string, (a: any) => unknown> = {
   use_eden: () => {
     eden.chosen = true
   },
+  resume_point: () => ({ slot: 'Slot 1', at: Math.floor(Date.now() / 1000) - 7200, behind_save: !!(globalThis as { mockBehind?: boolean }).mockBehind }),
+  romm_saves: () => [
+    { id: 1, file_name: 'Game.srm', slot: 'autosave', emulator: 'retroarch-snes9x', at: 1798300000, size_bytes: 8192, current: true, problem: null },
+    { id: 2, file_name: 'Game.srm', slot: 'Slot 1', emulator: 'emulatorjs', at: 1797900000, size_bytes: 8192, current: false, problem: null },
+    { id: 3, file_name: 'Game.zip', slot: null, emulator: null, at: 1797000000, size_bytes: 120000, current: false, problem: 'it is for another emulator' },
+  ],
+  use_romm_save: () => null,
+  split_ps2_card: () => ({ saves: 7, skipped: [] }),
+  friend_history: ({ romId }) => {
+    const now = Math.floor(Date.now() / 1000)
+    return lib.roms
+      .slice(4, 9)
+      .map((r, i) => ({ user_id: (i % 3) + 2, username: ['Alex', 'Sam', 'Kim'][i % 3], rom_id: r.id, rom_name: r.title, platform: 'Arcade', started: now - 90000 * (i + 1) - 4000 * (i + 1), last_seen: now - 90000 * (i + 1), cover: r.cover_small, in_library: true }))
+      .filter((g) => romId == null || g.rom_id === romId)
+  },
   play_rom: ({ romId, choice }) => {
     // The first play of each game reports a save conflict, to preview the dialog.
     if (!choice && !conflicted.has(romId)) {
@@ -204,7 +220,7 @@ const handlers: Record<string, (a: any) => unknown> = {
     total_bytes: 1e12,
     games: lib.roms
       .filter((r) => installed.has(r.id))
-      .map((r, i) => ({ ...row(r), platform: 'Arcade', disk_bytes: 5e8 / (i + 1), installed_at: 1795800000, last_played: i ? null : 1795830000 })),
+      .map((r, i) => ({ ...row(r), platform: 'Arcade', disk_bytes: 5e8 / (i + 1), installed_at: 1795800000, last_played: i ? null : 1795830000, finished: i > 0 })),
   }),
   downloads: () => [...downloading.keys()].map((id, i) => ({ rom_id: id, title: lib.roms.find((r) => r.id === id)?.title ?? '?', platform: 'Arcade', state: i === 0 ? 'active' : 'queued', done: 1e8, total: 7e8 })),
   versions: () => [],
@@ -241,8 +257,8 @@ const handlers: Record<string, (a: any) => unknown> = {
     ] },
   ],
   download_bios: () => ({ installed: 1, failed: [] }),
-  save_cloud_check: () => ({ state: (globalThis as { mockCloud?: string }).mockCloud ?? 'synced', server_updated: null }),
-  save_sync_status: () => ({ syncs: true, emulator: 'retroarch-swanstation', note: null, synced_at: new Date(Date.now() - 300000).toISOString(), pending: false, has_save: true, states: 'Save states sync too', has_states: true }),
+  save_cloud_check: () => ({ elsewhere: 1, state: (globalThis as { mockCloud?: string }).mockCloud ?? 'synced', server_updated: null }),
+  save_sync_status: () => ({ syncs: true, emulator: 'retroarch-swanstation', note: null, synced_at: new Date(Date.now() - 300000).toISOString(), pending: false, has_save: true, states: 'Save states sync too', has_states: true, shared_card: true }),
   save_states: () => ({
     offline: false,
     versions: Array.from({ length: 14 }, (_, i) => ({
@@ -332,6 +348,9 @@ const handlers: Record<string, (a: any) => unknown> = {
   },
   'plugin:event|unlisten': () => null,
 }
+
+// For trying event-driven dialogs from the console.
+;(window as any).mockEmit = emit
 
 let cb = 1
 ;(window as any).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} }

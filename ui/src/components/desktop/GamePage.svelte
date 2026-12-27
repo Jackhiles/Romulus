@@ -26,6 +26,10 @@
     saves: SaveBadge | null
     saveWarning: string
     statesLine: string
+    friendLine: string
+    /** Empty: can't continue from a save state. */
+    resumeLabel: string
+    onresume: () => void
     ra: Achievements | null
     versions: Rom[]
     version: number
@@ -43,7 +47,7 @@
   }
   let {
     rom, platform, shots, shot = $bindable(), status, busy, progress, playLabel, fav, user, saves, saveWarning,
-    statesLine, ra, versions, version, similar, manual, onplay, oncancel, onremove, onfavourite, onmenu, onmanual,
+    statesLine, friendLine, resumeLabel, onresume, ra, versions, version, similar, manual, onplay, oncancel, onremove, onfavourite, onmenu, onmanual,
     onachievements, onversion, onsimilar,
   }: Props = $props()
 
@@ -80,6 +84,7 @@
       <button class="act" onclick={oncancel}>{progress?.queued ? 'Remove from queue' : 'Stop download'}</button>
     {:else}
       <button class="play" class:installed disabled={!status || status.state === 'unavailable'} onclick={onplay}>{playLabel}</button>
+      {#if resumeLabel}<button class="act" title="Start from the newest save state" onclick={onresume}>{resumeLabel}</button>{/if}
     {/if}
     {#if status?.state === 'unavailable'}<span class="muted">{status.reason}</span>{/if}
     {#if saves}
@@ -115,6 +120,7 @@
       {#if saves?.detail}<p class="note">{saves.detail}</p>{/if}
       {#if saveWarning}<p class="note warn">{saveWarning}</p>{/if}
       {#if statesLine}<p class="note">{statesLine}</p>{/if}
+      {#if friendLine}<p class="note">{friendLine}</p>{/if}
       {#if summary}<p class="summary">{summary}</p>{/if}
       {#if shots.length > 1}
         <div class="shots">

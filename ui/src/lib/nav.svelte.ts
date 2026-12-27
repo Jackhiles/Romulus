@@ -38,6 +38,7 @@ export type Screen = Saved &
     | { name: 'downloads' }
     | { name: 'backups' }
     | { name: 'states'; romId: number; title: string }
+    | { name: 'saves'; romId: number; title: string }
     | { name: 'achievements'; romId: number; title: string }
     | { name: 'activity'; tab?: ActivityTab }
   )
@@ -46,7 +47,7 @@ export type Screen = Saved &
 export type ActivityTab = 'play' | 'now' | 'news'
 
 /** Settings sub-pages; none is the main menu. */
-export type SettingsPage = 'library' | 'appearance' | 'sound' | 'saves' | 'switch' | 'switch2' | 'system'
+export type SettingsPage = 'library' | 'ready' | 'appearance' | 'sound' | 'saves' | 'switch' | 'switch2' | 'system'
 
 export const nav = $state({ stack: [] as Screen[] })
 

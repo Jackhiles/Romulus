@@ -96,6 +96,8 @@ export interface Settings {
   friend_alerts: boolean
   /** Let others on the RomM server see what is being played. */
   share_activity: boolean
+  /** Lists whose games are downloaded by themselves: playing, backlog, favourites, collection:ID, smart:ID. */
+  keep_ready: string[]
   systems_view: SystemsView
   games_view: Record<string, GamesView>
   theme: Theme
@@ -181,6 +183,19 @@ export interface Activity {
   friend: boolean
 }
 
+/** A game a friend was seen playing while Romulus was open here. Times in unix seconds. */
+export interface FriendGame {
+  user_id: number
+  username: string
+  rom_id: number
+  rom_name: string
+  platform: string
+  started: number
+  last_seen: number
+  cover: string | null
+  in_library: boolean
+}
+
 export interface RommNotification {
   id: number
   kind: string
@@ -197,6 +212,8 @@ export const social = {
   activity: () => invoke<Activity[]>('activity'),
   /** Friends playing, as last checked. */
   friends: () => invoke<Activity[]>('friends'),
+  /** What friends were seen playing in the last four weeks, latest first. */
+  friendHistory: (romId?: number) => invoke<FriendGame[]>('friend_history', { romId: romId ?? null }),
   notifications: () => invoke<RommNotification[]>('notifications'),
   markRead: (ids: number[]) => invoke<void>('mark_notifications_read', { ids }),
 }
@@ -409,9 +426,19 @@ export type GameEvent =
   /** The emulator closed; the save is syncing before `ended`. */
   | { stage: 'exited'; rom_id: number }
   | { stage: 'ended'; rom_id: number; duration_ms: number; save: string | null; states?: number }
-  | { stage: 'failed'; rom_id: number; message: string }
+  | { stage: 'failed'; rom_id: number; message: string; reasons?: TroubleReason[] }
+  /** It ran and quit normally, but so soon that `reasons` probably stopped it. */
+  | { stage: 'trouble'; rom_id: number; reasons: TroubleReason[] }
   /** A Windows game's installer finished; Play starts the game now. */
   | { stage: 'installed'; rom_id: number }
+
+export type TroubleFix = 'bios' | 'folders' | 'storage' | 'redownload' | 'proton'
+
+/** Why a game probably didn't start, and what Romulus can do about it. */
+export interface TroubleReason {
+  text: string
+  fix: TroubleFix | null
+}
 
 export interface DownloadItem {
   rom_id: number
@@ -436,12 +463,46 @@ export interface SaveSyncStatus {
   states?: string | null
   /** Its save states can be listed and picked. */
   has_states?: boolean
+  /** PCSX2 keeps every game on one memory card file; `rommSaves.splitCard` fixes that. */
+  shared_card?: boolean
 }
 
 /** A game's save compared with RomM's; nothing is transferred. */
 export interface CloudSave {
   state: 'none' | 'synced' | 'upload' | 'download' | 'conflict'
   server_updated: string | null
+  /** Usable saves on RomM in slots Romulus doesn't sync. */
+  elsewhere?: number
+}
+
+/** One of RomM's saves for a game. */
+export interface RommSave {
+  id: number
+  file_name: string
+  slot: string | null
+  emulator: string | null
+  /** Unix seconds. */
+  at: number | null
+  size_bytes: number
+  /** The same as the save on the device. */
+  current: boolean
+  /** Why it can't be used here. */
+  problem: string | null
+}
+
+export const rommSaves = {
+  list: (romId: number) => invoke<RommSave[]>('romm_saves', { romId }),
+  use: (romId: number, saveId: number) => invoke<void>('use_romm_save', { romId, saveId }),
+  splitCard: (romId: number) => invoke<{ saves: number; skipped: string[] }>('split_ps2_card', { romId }),
+}
+
+/** The save state Continue starts from. */
+export interface ResumePoint {
+  slot: string
+  /** Unix seconds. */
+  at: number
+  /** The save on the device is newer than the state. */
+  behind_save: boolean
 }
 
 /** Where a version of a save state is. */
@@ -571,6 +632,8 @@ export interface InstalledGame extends Rom {
   disk_bytes: number
   installed_at: number
   last_played: number | null
+  /** Marked finished, completed or given up in RomM. */
+  finished: boolean
 }
 
 export interface Storage {
@@ -601,7 +664,11 @@ export const games = {
   cancel: (romId: number) => invoke<void>('cancel_download', { romId }),
   downloads: () => invoke<DownloadItem[]>('downloads'),
   remove: (romId: number) => invoke<void>('remove_rom', { romId }),
-  play: (romId: number, choice?: SaveChoice) => invoke<PlayStart>('play_rom', { romId, choice: choice ?? null }),
+  /** `resume`: from its newest save state. */
+  play: (romId: number, choice?: SaveChoice, resume = false) =>
+    invoke<PlayStart>('play_rom', { romId, choice: choice ?? null, resume }),
+  /** Null when the game can't be continued from a save state. */
+  resumePoint: (romId: number) => invoke<ResumePoint | null>('resume_point', { romId }),
   /** Rejects when RomM can't be reached; null when this game's saves don't sync. */
   saveCloudCheck: (romId: number) => invoke<CloudSave | null>('save_cloud_check', { romId }),
   saveSyncStatus: (romId: number) => invoke<SaveSyncStatus | null>('save_sync_status', { romId }),

@@ -1,7 +1,7 @@
 <script lang="ts">
   // What Romulus downloaded onto this Deck and how much room is left. Games are listed
   // largest first (Y: least recently played first); X removes the focused game's files
-  // (never its saves), A opens its page.
+  // (never its saves), A opens its page, Select removes every game marked finished in RomM.
   import { onDestroy } from 'svelte'
   import Confirm from '../components/Confirm.svelte'
   import Footer from '../components/Footer.svelte'
@@ -21,6 +21,8 @@
   let byAge = $state(false)
   let confirm = $state<InstalledGame | null>(null)
   let rows = $state(1)
+  let confirmDone = $state(false)
+  let clearing = $state(false)
 
   async function load() {
     try {
@@ -54,8 +56,32 @@
     }
   }
 
+  const done = $derived((data?.games ?? []).filter((g) => g.finished))
+  const doneBytes = $derived(done.reduce((s, g) => s + g.disk_bytes, 0))
+
+  async function removeDone() {
+    confirmDone = false
+    if (clearing) return
+    clearing = true
+    let n = 0
+    let freed = 0
+    for (const g of [...done]) {
+      try {
+        await games.remove(g.id)
+        removed(g.id)
+        n++
+        freed += g.disk_bytes
+      } catch (e) {
+        toast(`${g.title}: ${e}`, 'error', 6000)
+      }
+    }
+    clearing = false
+    if (n) toast(`${n} finished game${n === 1 ? '' : 's'} removed (${size(freed)} freed). Saves were not touched.`, 'info', 5000)
+    load()
+  }
+
   const off = onAction(({ action }) => {
-    if (confirm) return false
+    if (confirm || confirmDone) return false
     const g = list[index]
     const last = Math.max(list.length - 1, 0)
     switch (action) {
@@ -73,6 +99,9 @@
       case 'a':
         if (g) push({ name: 'detail', romId: g.id, siblings: list.map((x) => x.id) })
         return true
+      case 'select':
+        if (done.length) confirmDone = true
+        return true
       case 'y':
         byAge = !byAge
         index = 0
@@ -88,6 +117,7 @@
           ['a', 'Details'],
           ['x', 'Remove'],
           ['y', byAge ? 'Largest first' : 'Least played first'],
+          ...(done.length ? ([['select', 'Remove finished']] as [Action, string][]) : []),
           ['b', 'Back'],
         ]
       : [['b', 'Back']],
@@ -127,7 +157,7 @@
           {#snippet row(g: InstalledGame, _i: number, focused: boolean)}
             <div class="row" class:focused>
               <span class="t">{g.title}</span>
-              <span class="p">{g.platform}</span>
+              <span class="p">{g.platform}{g.finished ? ' · finished' : ''}</span>
               <span class="when">{g.last_played ? `played ${ago(g.last_played)}` : 'never played'}</span>
               <span class="s">{size(g.disk_bytes)}</span>
             </div>
@@ -138,6 +168,15 @@
   {/if}
 </main>
 <Footer {hints} />
+{#if confirmDone}
+  <Confirm
+    title="Remove {done.length} finished game{done.length === 1 ? '' : 's'}?"
+    message="{done.slice(0, 4).map((g) => g.title).join(', ')}{done.length > 4 ? ` and ${done.length - 4} more` : ''}: {size(doneBytes)} in all. You marked them finished, completed or given up in RomM. Saves and states stay, and you can download them again."
+    confirm="Remove"
+    onconfirm={removeDone}
+    oncancel={() => (confirmDone = false)}
+  />
+{/if}
 {#if confirm}
   <Confirm
     title="Remove {confirm.title}?"

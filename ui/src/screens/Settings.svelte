@@ -9,12 +9,12 @@
   import Backdrop from '../components/Backdrop.svelte'
   import Footer from '../components/Footer.svelte'
   import Header from '../components/Header.svelte'
-  import { api, onEdenProgress, onLichiiProgress, onUpdateProgress, type EdenStatus, type LichiiStatus, type ProtonStatus, type Release, type FolderAccess, type Settings, type Status, type StorageInfo } from '../lib/api'
+  import { api, onEdenProgress, onLichiiProgress, onUpdateProgress, type EdenStatus, type LichiiStatus, type ProtonStatus, type Release, type FolderAccess, type Settings, type Status, type RommCollection, type StorageInfo, collections } from '../lib/api'
   import { ANDROID } from '../lib/app'
   import { ago, size } from '../lib/format'
   import { onAction, setWebGamepad, type Action } from '../lib/input'
   import { library, refresh } from '../lib/library.svelte'
-  import { ACCENTS, CLOCKS, THEMES, UI_MODES, UI_SCALES, applyLook, cycle, look } from '../lib/look.svelte'
+  import { ACCENTS, CLOCKS, THEMES, UI_MODES, UI_SCALES, applyLook, cycle, here, look } from '../lib/look.svelte'
   import { applySounds } from '../lib/sounds'
   import { back, push, type Screen, type SettingsPage } from '../lib/nav.svelte'
   import { downloadCount } from '../lib/play.svelte'
@@ -52,6 +52,7 @@
 
   const TITLES: Record<SettingsPage, string> = {
     library: 'Library & account',
+    ready: 'Keep ready',
     appearance: 'Appearance',
     sound: 'Sound',
     saves: 'Saves, BIOS & emulators',
@@ -81,6 +82,30 @@
     ])
   }
   load()
+
+  let lists = $state.raw<RommCollection[]>([])
+  if (page === 'ready')
+    collections
+      .list()
+      .then((l) => (lists = l.filter((c) => !c.is_favorite)))
+      .catch(() => {})
+
+  function readyRows(s: Settings): Row[] {
+    const row = (id: string, label: string, note?: string): Row => ({
+      kind: 'toggle',
+      label,
+      note,
+      on: s.keep_ready.includes(id),
+      set: (on) => patch({ keep_ready: on ? [...s.keep_ready, id] : s.keep_ready.filter((x) => x !== id) }),
+    })
+    return [
+      row('playing', 'Now playing', `New games in a list you switch on are downloaded to this ${here()} by themselves, while they fit`),
+      row('backlog', 'Backlog'),
+      row('favourites', 'Favourites', 'Finished games are skipped, and a game you remove stays removed'),
+      ...lists.map((c) => row(`${c.smart ? 'smart' : 'collection'}:${c.id}`, c.name, `${c.rom_ids.length} games`)),
+      { kind: 'link', label: 'Storage', note: 'Free space, and removing finished games', run: () => push({ name: 'storage' }) },
+    ]
+  }
 
   let proton = $state<ProtonStatus | null>(null)
   if (page === 'saves' && !ANDROID)
@@ -370,6 +395,14 @@
         label: 'Downloads',
         note: downloadCount() ? `${downloadCount()} running or waiting` : 'None running',
         run: () => push({ name: 'downloads' }),
+      },
+      {
+        kind: 'link',
+        label: TITLES.ready,
+        note: s.keep_ready.length
+          ? `Downloads new games from ${s.keep_ready.length} ${s.keep_ready.length === 1 ? 'list' : 'lists'} by itself`
+          : 'Download the games in lists you choose, by itself',
+        run: sub('ready'),
       },
       {
         kind: 'toggle',
@@ -685,6 +718,9 @@
     switch (page) {
       case 'library':
         rows = libraryRows(status, settings)
+        break
+      case 'ready':
+        rows = readyRows(settings)
         break
       case 'appearance':
         rows = appearanceRows(settings)

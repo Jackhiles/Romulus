@@ -67,17 +67,20 @@ fn rfc3339(t: std::time::SystemTime) -> Option<String> {
         .ok()
 }
 
+/// Does the save have one of the file extensions the emulator uses?
+pub(crate) fn compatible(s: &ServerSave, exts: &[&str]) -> bool {
+    s.file_name
+        .rsplit('.')
+        .next()
+        .is_some_and(|e| exts.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
 /// The newest save on RomM in our slot with a compatible format.
 pub fn pick(saves: &[ServerSave], exts: &[&str]) -> Option<ServerSave> {
     saves
         .iter()
         .filter(|s| s.slot.as_deref() == Some(SLOT))
-        .filter(|s| {
-            s.file_name
-                .rsplit('.')
-                .next()
-                .is_some_and(|e| exts.iter().any(|x| e.eq_ignore_ascii_case(x)))
-        })
+        .filter(|s| compatible(s, exts))
         .max_by(|a, b| a.updated_at.cmp(&b.updated_at).then(a.id.cmp(&b.id)))
         .cloned()
 }
@@ -89,27 +92,34 @@ const BLANK_SAVES: &[&str] = &[
     "dc7ce62eb63b8f5d8736435e5638e301",
 ];
 
+/// Is this save on RomM an empty one? `blank_here`: the hash of an empty save on the
+/// device, which tells which others are.
+pub(crate) fn is_empty_save(s: &ServerSave, blank_here: Option<&str>) -> bool {
+    s.content_hash
+        .as_deref()
+        .is_some_and(|h| BLANK_SAVES.contains(&h) || blank_here == Some(h))
+}
+
 /// Both sides of a game's save, empty ones left out: an empty memory card must never
 /// replace a real save, or hide an older one on RomM.
-struct Sides {
+pub(crate) struct Sides {
     local: Option<Local>,
-    server: Option<ServerSave>,
+    pub(crate) server: Option<ServerSave>,
     /// RomM's newest save is an empty one, so uploading over it loses nothing.
     newest_is_blank: bool,
 }
 
-fn sides(saves: &[ServerSave], game: &Located) -> Result<Sides> {
+pub(crate) fn sides(saves: &[ServerSave], game: &Located) -> Result<Sides> {
     let local = local::read_save(&game.spec)?;
     // An empty save here also tells which ones on RomM are empty.
     let blank_here = match &local {
         None => local::read(&game.spec)?.map(|l| l.hash),
         Some(_) => None,
     };
-    let (blank, real): (Vec<_>, Vec<_>) = saves.iter().cloned().partition(|s| {
-        s.content_hash
-            .as_deref()
-            .is_some_and(|h| BLANK_SAVES.contains(&h) || blank_here.as_deref() == Some(h))
-    });
+    let (blank, real): (Vec<_>, Vec<_>) = saves
+        .iter()
+        .cloned()
+        .partition(|s| is_empty_save(s, blank_here.as_deref()));
     let server = pick(&real, game.exts);
     let newest_is_blank = pick(&blank, game.exts)
         .is_some_and(|b| server.as_ref().is_none_or(|s| b.updated_at > s.updated_at));
@@ -120,7 +130,7 @@ fn sides(saves: &[ServerSave], game: &Located) -> Result<Sides> {
     })
 }
 
-fn record_of(local: Option<&Local>, server: Option<&ServerSave>) -> Record {
+pub(crate) fn record_of(local: Option<&Local>, server: Option<&ServerSave>) -> Record {
     Record {
         local_fp: local.map(|l| l.fp.clone()),
         server_id: server.map(|s| s.id),
@@ -164,6 +174,13 @@ async fn download(
     }
     let bytes = ctx.client.download_save(server.id, ctx.device_id).await?;
     local::apply(&game.spec, &bytes)?;
+    // When it was saved, not when it arrived: Continue compares it with save states.
+    if let (local::SaveSpec::File { path }, Some(t)) =
+        (&game.spec, crate::states::server_time(&server.updated_at))
+        && let Err(e) = crate::states::set_time(path, t)
+    {
+        tracing::debug!("could not set the save's time: {e}");
+    }
     let hash = local::content_hash(&bytes);
     if let Some(d) = ctx.device_id
         && let Err(e) = ctx.client.confirm_save_download(server.id, d, &hash).await
@@ -175,12 +192,13 @@ async fn download(
     Ok(record_of(now.as_ref(), Some(server)))
 }
 
-/// Upload the Deck's save. Ok(None) means RomM refused (another device uploaded since).
+/// Upload the Deck's save over `newest`, RomM's newest. Ok(None) means RomM refused (another device uploaded since).
 async fn upload(
     ctx: &Ctx<'_>,
     rom_id: i64,
     game: &Located,
     l: &Local,
+    newest: Option<&ServerSave>,
     overwrite: bool,
 ) -> Result<Option<Record>> {
     let Some(bytes) = local::pack(&game.spec)? else {
@@ -199,6 +217,13 @@ async fn upload(
     match ctx.client.upload_save(&up).await {
         Ok(s) => {
             tracing::info!("uploaded save for rom {rom_id} as {}", s.file_name);
+            // RomM may answer with an older version it already had with this content. The
+            // newest one is still what this save was put over: remember that one, or the
+            // next sync would take it for a change and bring it back.
+            let s = match newest {
+                Some(n) if n.updated_at > s.updated_at => n.clone(),
+                _ => s,
+            };
             Ok(Some(record_of(Some(l), Some(&s))))
         }
         Err(e) if e.is_conflict() => Ok(None),
@@ -251,7 +276,7 @@ pub async fn before(
         }
         (Action::Upload, _) => {
             let l = local.as_ref().ok_or(Error::Inconsistent)?;
-            match upload(ctx, rom_id, game, l, newest_is_blank).await? {
+            match upload(ctx, rom_id, game, l, server.as_ref(), newest_is_blank).await? {
                 Some(r) => Ok(Outcome::Synced {
                     record: r,
                     changed: Some("uploaded"),
@@ -278,7 +303,7 @@ pub async fn before(
                 std::fs::create_dir_all(&dir)?;
                 std::fs::write(dir.join(&s.file_name), bytes)?;
             }
-            let r = upload(ctx, rom_id, game, l, true)
+            let r = upload(ctx, rom_id, game, l, server.as_ref(), true)
                 .await?
                 .ok_or(Error::Inconsistent)?;
             Ok(Outcome::Synced {
@@ -289,13 +314,24 @@ pub async fn before(
     }
 }
 
-/// What syncing would do right now, and when RomM's save was uploaded. Changes nothing.
+/// What [`check`] found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Checked {
+    /// What syncing would do right now.
+    pub action: Action,
+    /// When RomM's save was uploaded.
+    pub server_updated: Option<String>,
+    /// Usable saves on RomM in slots Romulus doesn't sync.
+    pub elsewhere: usize,
+}
+
+/// Compare the two sides. Changes nothing.
 pub async fn check(
     ctx: &Ctx<'_>,
     rom_id: i64,
     game: &Located,
     record: Option<&Record>,
-) -> Result<(Action, Option<String>)> {
+) -> Result<Checked> {
     let saves = ctx.client.saves(rom_id, ctx.device_id).await?;
     let Sides { local, server, .. } = sides(&saves, game)?;
     let srv = server.as_ref().map(|s| engine::Server {
@@ -303,7 +339,11 @@ pub async fn check(
         hash: s.content_hash.clone(),
     });
     let action = engine::decide(local.as_ref(), srv.as_ref(), record);
-    Ok((action, server.map(|s| s.updated_at)))
+    Ok(Checked {
+        action,
+        server_updated: server.map(|s| s.updated_at),
+        elsewhere: crate::pick::elsewhere(&saves, game)?,
+    })
 }
 
 /// After playing: upload what changed. A conflict is left for the next [`before`].
@@ -340,16 +380,18 @@ pub async fn after(
             record: record_of(Some(&l), server.as_ref()),
             changed: None,
         }),
-        Action::Upload => match upload(ctx, rom_id, game, &l, newest_is_blank).await? {
-            Some(r) => Ok(Outcome::Synced {
-                record: r,
-                changed: Some("uploaded"),
-            }),
-            None => Ok(Outcome::Conflict(conflict(
-                game,
-                server.as_ref().ok_or(Error::Inconsistent)?,
-            ))),
-        },
+        Action::Upload => {
+            match upload(ctx, rom_id, game, &l, server.as_ref(), newest_is_blank).await? {
+                Some(r) => Ok(Outcome::Synced {
+                    record: r,
+                    changed: Some("uploaded"),
+                }),
+                None => Ok(Outcome::Conflict(conflict(
+                    game,
+                    server.as_ref().ok_or(Error::Inconsistent)?,
+                ))),
+            }
+        }
         // Local changed and RomM changed too (another device played meanwhile).
         _ => match server.as_ref() {
             Some(s) => Ok(Outcome::Conflict(conflict(game, s))),

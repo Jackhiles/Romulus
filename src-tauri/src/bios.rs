@@ -76,9 +76,7 @@ fn install(
 
 fn bios_root(state: &AppState) -> Res<std::path::PathBuf> {
     let rd = retrodeck(state).ok_or("RetroDECK was not found (is the SD card inserted?)")?;
-    Ok(rd
-        .bios
-        .unwrap_or_else(|| rd.roms.parent().unwrap_or(&rd.roms).join("bios")))
+    Ok(crate::games::bios_folder(&rd))
 }
 
 /// BIOS per system, from RomM, compared with the device.

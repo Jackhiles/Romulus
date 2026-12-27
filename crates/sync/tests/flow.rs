@@ -6,7 +6,8 @@ use serde_json::json;
 use sync::engine::Action;
 use sync::layout::Located;
 use sync::local::{SaveSpec, content_hash};
-use sync::{Choice, Ctx, Outcome, Record, after, before, check};
+use sync::pick::{use_save, versions};
+use sync::{Checked, Choice, Ctx, Outcome, Record, after, before, check};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -158,7 +159,7 @@ async fn an_empty_card_never_hides_or_replaces_a_real_save() {
     };
     // Playing without saving uploads nothing (no upload is served).
     after(&ctx, 7, &g, None).await.unwrap();
-    let got = check(&ctx, 7, &g, Some(&rec)).await.unwrap().0;
+    let got = check(&ctx, 7, &g, Some(&rec)).await.unwrap().action;
     assert_eq!(got, Action::Download);
 
     let Outcome::Synced { record, changed } = before(&ctx, 7, &g, Some(&rec), None).await.unwrap()
@@ -194,7 +195,10 @@ async fn a_real_save_goes_over_an_empty_one() {
         device_id: Some("dev"),
         backups: &b,
     };
-    assert_eq!(check(&ctx, 7, &g, None).await.unwrap().0, Action::Nothing);
+    assert_eq!(
+        check(&ctx, 7, &g, None).await.unwrap().action,
+        Action::Nothing
+    );
     let file = dir.path().join("saves/psx/Game.srm");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, &used).unwrap();
@@ -202,6 +206,14 @@ async fn a_real_save_goes_over_an_empty_one() {
         panic!("a conflict with an empty card");
     };
     assert_eq!((changed, record.server_id), (Some("uploaded"), Some(64)));
+}
+
+fn checked(action: Action, server_updated: Option<String>) -> Checked {
+    Checked {
+        action,
+        server_updated,
+        elsewhere: 0,
+    }
 }
 
 #[tokio::test]
@@ -220,16 +232,16 @@ async fn checks_without_changing_anything() {
     };
     let at = Some("2026-11-27T10:00:00".to_string());
     let got = check(&ctx, 7, &g, None).await.unwrap();
-    assert_eq!(got, (Action::Download, at.clone()));
+    assert_eq!(got, checked(Action::Download, at.clone()));
 
     let path = dir.path().join("saves/psx/Game.srm");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, b"SERVER").unwrap();
     let got = check(&ctx, 7, &g, None).await.unwrap();
-    assert_eq!(got, (Action::InSync, at.clone()));
+    assert_eq!(got, checked(Action::InSync, at.clone()));
     std::fs::write(&path, b"MINE").unwrap();
     let got = check(&ctx, 7, &g, None).await.unwrap();
-    assert_eq!(got, (Action::Conflict, at));
+    assert_eq!(got, checked(Action::Conflict, at));
     assert_eq!(std::fs::read(&path).unwrap(), b"MINE");
     assert!(backups(dir.path()).is_empty());
 }
@@ -472,4 +484,88 @@ async fn states_sync_by_file_and_ignore_other_emulators() {
     let b = backups(d.path());
     assert_eq!(b.len(), 1);
     assert_eq!(std::fs::read(&b[0]).unwrap(), b"OLD1");
+}
+
+/// A save uploaded by hand has another slot, or none.
+fn in_slot(mut save: serde_json::Value, slot: Option<&str>) -> serde_json::Value {
+    save["slot"] = json!(slot);
+    save
+}
+
+#[tokio::test]
+async fn a_save_from_another_slot_can_be_used() {
+    let s = MockServer::start().await;
+    let mut foreign = in_slot(save(6, b"ZIP", "2026-11-28T10:00:00"), None);
+    foreign["file_name"] = json!("Game.sav");
+    mount_list(
+        &s,
+        json!([
+            save(4, b"OURS", "2026-11-27T10:00:00"),
+            in_slot(save(3, b"OLD UPLOAD", "2026-11-20T10:00:00"), None),
+            in_slot(save(5, b"OURS", "2026-11-27T10:00:01"), Some("copy")),
+            foreign,
+        ]),
+    )
+    .await;
+    Mock::given(path("/api/saves/3/content"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"OLD UPLOAD".to_vec()))
+        .mount(&s)
+        .await;
+    // RomM recognises the content and answers with the version it has.
+    Mock::given(method("POST"))
+        .and(path("/api/saves"))
+        .and(query_param("overwrite", "false"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(save(
+            3,
+            b"OLD UPLOAD",
+            "2026-11-20T10:00:00",
+        )))
+        .expect(1)
+        .mount(&s)
+        .await;
+    let c = client(&s).await;
+    let d = tempfile::tempdir().unwrap();
+    let g = game(d.path());
+    let file = d.path().join("saves/psx/Game.srm");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, b"OURS").unwrap();
+    let ctx = Ctx {
+        client: &c,
+        device_id: Some("dev"),
+        backups: &d.path().join("backups"),
+    };
+    // Only save 3 is news: 5 is the same save again, 6 is for something else.
+    let got = check(&ctx, 7, &g, None).await.unwrap();
+    assert_eq!((got.action, got.elsewhere), (Action::InSync, 1));
+    let list = versions(&c.saves(7, None).await.unwrap(), &g).unwrap();
+    let shown: Vec<_> = list
+        .iter()
+        .map(|v| (v.id, v.current, v.problem.is_some()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (6, false, true),
+            (5, true, false),
+            (4, true, false),
+            (3, false, false)
+        ]
+    );
+
+    assert!(use_save(&ctx, 7, &g, 6).await.is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"OURS");
+    let rec = use_save(&ctx, 7, &g, 3).await.unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"OLD UPLOAD");
+    let b = backups(d.path());
+    assert_eq!(b.len(), 1);
+    assert_eq!(std::fs::read(&b[0]).unwrap(), b"OURS");
+    // It goes up without asking, and RomM's newer save doesn't come back afterwards.
+    let Outcome::Synced { record, changed } = before(&ctx, 7, &g, Some(&rec), None).await.unwrap()
+    else {
+        panic!("asked about a choice already made")
+    };
+    assert_eq!(changed, Some("uploaded"));
+    let got = check(&ctx, 7, &g, Some(&record)).await.unwrap();
+    assert_eq!(got.action, Action::InSync);
+    assert_eq!(std::fs::read(&file).unwrap(), b"OLD UPLOAD");
 }

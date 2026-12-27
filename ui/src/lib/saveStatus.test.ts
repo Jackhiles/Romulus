@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CloudSave, SaveSyncStatus } from './api'
-import { saveBadge } from './saveStatus'
+import { saveBadge, slotName } from './saveStatus'
 
 const base: SaveSyncStatus = {
   syncs: true, emulator: 'retroarch-mupen64plus_next', note: null, synced_at: '2026-12-27T00:00:00Z', pending: false, has_save: true,
@@ -28,6 +28,14 @@ describe('saveBadge', () => {
 
   it('claims no last sync when there is no save on the device', () => {
     expect(saveBadge({ ...base, has_save: false }, 'offline', o).detail).toBe("RomM can't be reached.")
+  })
+
+  it('mentions saves in other slots', () => {
+    const some = (state: CloudSave['state'], elsewhere: number) => saveBadge(base, { ...cloud(state), elsewhere }, o).detail
+    expect(some('none', 2)).toBe('RomM has 2 more saves in other slots.')
+    expect(some('synced', 1)).toBe('Last synced 5 min ago · RomM has 1 more save in other slots.')
+    expect(some('synced', 0)).toBe('Last synced 5 min ago')
+    expect([slotName(null), slotName('autosave'), slotName('Slot 1')]).toEqual(['No slot', 'Autosave', 'Slot 1'])
   })
 
   it('says why a game does not sync', () => {

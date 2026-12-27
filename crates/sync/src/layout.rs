@@ -67,6 +67,11 @@ impl Dirs {
         }
     }
 
+    /// Where RetroDECK's PCSX2 keeps its memory cards.
+    pub fn pcsx2_cards(&self) -> PathBuf {
+        self.saves.join("ps2/pcsx2/memcards")
+    }
+
     /// A path from an emulator's settings, as seen from outside the flatpak.
     pub fn host_path(&self, p: &str) -> PathBuf {
         if let Some(rest) = p.strip_prefix("/var/data/") {
@@ -170,6 +175,17 @@ pub fn ensure_card_formatted(card: &Path, backup_dir: &Path) -> std::io::Result<
     std::fs::rename(&tmp, &sb)?;
     tracing::info!("formatted PCSX2 folder card {}", card.display());
     Ok(true)
+}
+
+/// PCSX2's memory card in slot 1, a file or a folder.
+pub(crate) fn pcsx2_card(ini: &str, default_cards: &Path) -> PathBuf {
+    ini_value(ini, "Folders", "MemoryCards")
+        .filter(|p| Path::new(p).is_absolute())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| default_cards.to_path_buf())
+        .join(
+            ini_value(ini, "MemoryCards", "Slot1_Filename").unwrap_or_else(|| "Mcd001.ps2".into()),
+        )
 }
 
 /// A superblock that exists, isn't empty, and isn't valid.
@@ -400,17 +416,10 @@ pub fn locate(
             if ini_value(&ini, "MemoryCards", "Slot1_Enable").as_deref() == Some("false") {
                 return Err("PCSX2's memory card slot 1 is off".into());
             }
-            let cards = ini_value(&ini, "Folders", "MemoryCards")
-                .filter(|p| Path::new(p).is_absolute())
-                .map(PathBuf::from)
-                .unwrap_or_else(|| dirs.saves.join("ps2/pcsx2/memcards"));
-            let card = cards.join(
-                ini_value(&ini, "MemoryCards", "Slot1_Filename")
-                    .unwrap_or_else(|| "Mcd001.ps2".into()),
-            );
+            let card = pcsx2_card(&ini, &dirs.pcsx2_cards());
             if !card.is_dir() {
                 return Err(
-                    "PCSX2 uses a single-file memory card; per-game sync needs a folder card"
+                    "PCSX2 keeps all games on one memory card file; saves sync once each game has its own"
                         .into(),
                 );
             }

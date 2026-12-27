@@ -212,15 +212,83 @@ pub fn friends(state: State<'_, AppState>) -> Vec<Activity> {
     lock(&state.friends).clone()
 }
 
+/// Remember what friends are playing: RomM only tells while they do.
+async fn log_friends(st: &AppState, playing: &[Activity]) {
+    let Ok((_, cache)) = crate::games::session_parts(st).await else {
+        return;
+    };
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+    let c = lock(&cache);
+    for a in playing.iter().filter(|a| a.friend) {
+        let e = &a.entry;
+        let play = library_cache::FriendPlay {
+            user_id: e.user_id,
+            username: e.username.clone(),
+            rom_id: e.rom_id,
+            rom_name: e.rom_name.clone(),
+            platform: e.platform_name.clone(),
+            started: parse_time(&e.started_at).map_or(now, |t| t.unix_timestamp()),
+            last_seen: now,
+        };
+        if let Err(e) = c.log_friend(&play, now) {
+            tracing::warn!("could not note what a friend plays: {e}");
+        }
+    }
+}
+
+/// A game a friend was seen playing, with its cover if it is in the library.
+#[derive(Serialize)]
+pub struct FriendGame {
+    #[serde(flatten)]
+    play: library_cache::FriendPlay,
+    cover: Option<String>,
+    in_library: bool,
+}
+
+/// What friends were seen playing in the last four weeks, the latest first; `rom_id` for
+/// one game only. Only what this device saw while Romulus was open: RomM doesn't share
+/// other people's play history.
+#[tauri::command]
+pub async fn friend_history(
+    state: State<'_, AppState>,
+    rom_id: Option<i64>,
+) -> Res<Vec<FriendGame>> {
+    let (_, cache) = crate::games::session_parts(&state).await?;
+    let since = OffsetDateTime::now_utc().unix_timestamp() - 28 * 86_400;
+    let c = lock(&cache);
+    let plays = c.friend_plays(since, rom_id).map_err(|e| e.to_string())?;
+    Ok(plays
+        .into_iter()
+        .map(|play| {
+            let rom = c.rom(play.rom_id).ok().flatten();
+            FriendGame {
+                in_library: rom.is_some(),
+                cover: rom.and_then(|(r, _)| r.cover_small),
+                play,
+            }
+        })
+        .collect())
+}
+
 /// Keep the list of friends who are playing current, and say when one starts a game.
 async fn watch_friends(app: AppHandle) {
     let st = app.state::<AppState>();
     let mut watch = romm_api::FriendWatch::default();
     // Whose friends `watch` knows: a server and an account on it.
     let mut account = None;
+    let mut round = 0u32;
     loop {
-        // While a game runs nobody sees the list.
-        if !st.playing.load(Ordering::SeqCst) {
+        round += 1;
+        // While a game runs nobody sees the list: only what friends play is noted, less
+        // often.
+        if st.playing.load(Ordering::SeqCst) {
+            if round.is_multiple_of(5)
+                && let Ok(Ok(l)) =
+                    tokio::time::timeout(Duration::from_secs(20), playing_now(&st)).await
+            {
+                log_friends(&st, &l).await;
+            }
+        } else {
             let list = check_friends(&app, &mut watch, &mut account).await;
             *lock(&st.friends) = list.clone();
             let _ = app.emit("friends", list);
@@ -265,6 +333,7 @@ async fn check_friends(
         }
         *account = now_for;
     }
+    log_friends(&st, &all).await;
     let friends: Vec<Activity> = all.into_iter().filter(|a| a.friend).collect();
     let entries: Vec<_> = friends.iter().map(|a| a.entry.clone()).collect();
     let started = watch.update(&entries, OffsetDateTime::now_utc().unix_timestamp());

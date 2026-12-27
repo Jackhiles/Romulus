@@ -425,13 +425,14 @@ pub async fn put(
         }
     };
     let path = set.dir.join(name);
-    replace(ctx, rom_id, set, name, &bytes, "before-switch")?;
+    replace(ctx, rom_id, set, name, &bytes, "before-switch", None)?;
     tracing::info!("put another version of {} in its slot", path.display());
     Ok(())
 }
 
 /// Write a state into its slot, after backing up what is there (and its thumbnail, which
-/// no longer fits).
+/// no longer fits). `made`: when the state was made (unix seconds), if not just now, so
+/// that the newest state can be told.
 fn replace(
     ctx: &Ctx<'_>,
     rom_id: i64,
@@ -439,6 +440,7 @@ fn replace(
     name: &str,
     bytes: &[u8],
     reason: &str,
+    made: Option<i64>,
 ) -> Result<()> {
     let path = set.dir.join(name);
     if path.is_file() {
@@ -447,6 +449,9 @@ fn replace(
     std::fs::create_dir_all(&set.dir)?;
     let tmp = set.dir.join(format!("{name}.romulus-tmp"));
     std::fs::write(&tmp, bytes)?;
+    if let Some(t) = made {
+        set_time(&tmp, t)?;
+    }
     std::fs::rename(&tmp, &path)?;
     let shot = format!("{name}.png");
     if let Ok(png) = std::fs::read(set.dir.join(&shot)) {
@@ -465,11 +470,20 @@ fn now() -> Option<String> {
 }
 
 /// RomM's time ("2026-11-27T10:00:00" or with an offset) as unix seconds.
-fn server_time(t: &str) -> Option<i64> {
+pub(crate) fn server_time(t: &str) -> Option<i64> {
     OffsetDateTime::parse(t, &Rfc3339)
         .or_else(|_| OffsetDateTime::parse(&format!("{t}Z"), &Rfc3339))
         .ok()
         .map(|t| t.unix_timestamp())
+}
+
+pub(crate) fn set_time(p: &Path, unix: i64) -> std::io::Result<()> {
+    std::fs::File::options().write(true).open(p)?.set_modified(
+        OffsetDateTime::from_unix_timestamp(unix).map_or_else(
+            |_| std::time::SystemTime::now(),
+            std::time::SystemTime::from,
+        ),
+    )
 }
 
 fn local_time(p: &Path) -> Option<i64> {
@@ -571,7 +585,15 @@ pub async fn sync(
                     Some(b) => b,
                     None => ctx.client.download_state(srv.id).await?,
                 };
-                replace(ctx, rom_id, set, name, &bytes, "before-download")?;
+                replace(
+                    ctx,
+                    rom_id,
+                    set,
+                    name,
+                    &bytes,
+                    "before-download",
+                    server_time(&srv.updated_at),
+                )?;
                 tracing::info!("restored state {name} for rom {rom_id} from RomM");
                 sum.downloaded += 1;
                 StateRecord {

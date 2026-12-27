@@ -9,6 +9,9 @@
 //! - [`eden`]: where Eden keeps a Switch game's save.
 //! - [`disc`]: GameCube and Wii disc IDs, for Dolphin's save names.
 //! - [`states`]: save state files, synced one by one.
+//! - [`pick`]: using a save from another slot on RomM.
+//! - [`ps2card`]: splitting PCSX2's shared memory card file into per-game saves.
+//! - [`resume`]: starting a game from its newest save state.
 //! - [`android`]: where Android's emulators keep a game's save.
 //! - [`cheevos`]: whether the emulators are signed in to RetroAchievements.
 //!
@@ -23,11 +26,14 @@ pub mod emulator;
 pub mod engine;
 pub mod layout;
 pub mod local;
+pub mod pick;
+pub mod ps2card;
+pub mod resume;
 pub mod run;
 pub mod states;
 
 pub use engine::Record;
-pub use run::{Choice, ConflictInfo, Ctx, Outcome, after, before, changed_locally, check};
+pub use run::{Checked, Choice, ConflictInfo, Ctx, Outcome, after, before, changed_locally, check};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

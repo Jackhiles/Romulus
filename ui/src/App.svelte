@@ -11,7 +11,7 @@
   import { friends, initFriends } from './lib/friends.svelte'
   import { initLibrary, library, refresh } from './lib/library.svelte'
   import { back, current, nav, reset } from './lib/nav.svelte'
-  import { device, initDevice, loadInstalled } from './lib/play.svelte'
+  import { device, fixTrouble, initDevice, loadInstalled } from './lib/play.svelte'
   import { toast } from './lib/toast.svelte'
   import Detail from './screens/Detail.svelte'
   import Discover from './screens/Discover.svelte'
@@ -24,6 +24,8 @@
   import AchievementsScreen from './screens/Achievements.svelte'
   import Backups from './screens/Backups.svelte'
   import States from './screens/States.svelte'
+  import Saves from './screens/Saves.svelte'
+  import Trouble from './components/Trouble.svelte'
   import Bios from './screens/Bios.svelte'
   import Downloads from './screens/Downloads.svelte'
   import Activity from './screens/Activity.svelte'
@@ -161,6 +163,8 @@
         <Backups />
       {:else if top.name === 'states'}
         <States romId={top.romId} title={top.title} />
+      {:else if top.name === 'saves'}
+        <Saves romId={top.romId} title={top.title} />
       {:else if top.name === 'activity'}
         <Activity bind:entry={nav.stack[nav.stack.length - 1]} />
       {:else if top.name === 'downloads'}
@@ -184,4 +188,13 @@
   {/if}
 </div>
 {#if device.playing !== null}<Playing title={device.playingTitle} syncing={device.syncing} preparing={device.preparing} />{/if}
+{#if device.trouble && device.playing === null}
+  <Trouble
+    title={device.trouble.title}
+    reasons={device.trouble.reasons}
+    message={device.trouble.message}
+    onfix={fixTrouble}
+    onclose={() => (device.trouble = null)}
+  />
+{/if}
 <Toasts />

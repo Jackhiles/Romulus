@@ -20,6 +20,10 @@
     assetUrl,
     type Achievements,
     type CloudSave,
+    type FriendGame,
+    type ResumePoint,
+    rommSaves,
+    social,
     games,
     type InstallStatus,
     type Rom,
@@ -29,6 +33,8 @@
     type SaveConflict as Conflict,
     type WindowsScreen,
   } from '../lib/api'
+  import { gameLine } from '../lib/friendList'
+  import { friends } from '../lib/friends.svelte'
   import { DEVICE } from '../lib/app'
   import { device, progressText, removed, saveMessage, startDownload } from '../lib/play.svelte'
   import { saveBadge } from '../lib/saveStatus'
@@ -63,6 +69,13 @@
   let user = $state<RomUser>({ ...NO_USER })
   let menuOpen = $state(false)
   let winScreen = $state<WindowsScreen | null>(null)
+  /** The save state Continue would start from. */
+  let resume = $state<ResumePoint | null>(null)
+  /** Continue goes on after the save conflict is answered. */
+  let resuming = $state(false)
+  let confirmResume = $state(false)
+  let confirmSplit = $state(false)
+  let history = $state.raw<FriendGame[]>([])
   let similar = $state<Rom[]>([])
   /** Focused game in the "More like this" row; null while the page itself has focus. */
   let simIndex = $state<number | null>(null)
@@ -88,19 +101,27 @@
   )
 
   const menuRows = $derived.by<MenuRow[]>(() => {
-    const rows: MenuRow[] = [
+    const rows: MenuRow[] = []
+    if (resume) rows.push({ label: 'Continue', value: `State from ${ago(resume.at)}`, run: goOn })
+    rows.push(
       { label: 'Favourite', value: fav ? 'Yes' : 'No', run: toggleFavourite, stay: true },
       { label: 'Now playing', value: user.now_playing ? 'Yes' : 'No', run: () => setUser({ now_playing: !user.now_playing }), stay: true },
       { label: 'Backlog', value: user.backlogged ? 'Yes' : 'No', run: () => setUser({ backlogged: !user.backlogged }), stay: true },
       { label: 'Status', value: statusLabel(user.status), cycle: (d) => setUser({ status: nextStatus(user.status, d) }) },
       { label: 'Your rating', value: stars(user.rating), cycle: (d) => setUser({ rating: nextRating(user.rating, d) }) },
-    ]
+    )
     if (winScreen) rows.push({ label: 'Screen size', value: screenLabel(winScreen), cycle: cycleScreen })
     if (sync?.has_states && rom) {
       const title = rom.title
       const romId = id
       rows.push({ label: 'Save states', value: 'Choose', run: () => push({ name: 'states', romId, title }) })
     }
+    if (sync?.syncs && rom) {
+      const title = rom.title
+      const romId = id
+      rows.push({ label: 'Saves on RomM', value: 'Choose', run: () => push({ name: 'saves', romId, title }) })
+    }
+    if (sync?.shared_card) rows.push({ label: 'Separate PS2 saves', value: 'Set up', run: () => (confirmSplit = true) })
     if (manualPath && rom) {
       const title = rom.title
       const path = manualPath
@@ -222,7 +243,15 @@
     void device.revision
     sync = null
     cloud = undefined
+    resume = null
     if (status?.state !== 'installed') return
+    if (!status.setup)
+      games
+        .resumePoint(want)
+        .then((r) => {
+          if (want === id) resume = r
+        })
+        .catch(() => {})
     games
       .saveCloudCheck(want)
       .then((c) => {
@@ -238,6 +267,35 @@
       })
       .catch(() => {})
   })
+
+  $effect(() => {
+    const want = id
+    history = []
+    social
+      .friendHistory(want)
+      .then((h) => {
+        if (want === id) history = h
+      })
+      .catch(() => {})
+  })
+  const friendLine = $derived(gameLine(id, friends.playing, history, ago))
+
+  /** Give each PS2 game its own save, so they sync. */
+  async function splitCard() {
+    confirmSplit = false
+    try {
+      const r = await rommSaves.splitCard(id)
+      const kept = r.skipped.length ? ` ${r.skipped.length} couldn't be copied and stay on the old card.` : ''
+      toast(
+        `PS2 games have separate saves now${r.saves ? `; ${r.saves} copied` : ''}. The old memory card is still there.${kept}`,
+        r.skipped.length ? 'error' : 'info',
+        9000,
+      )
+      device.revision++
+    } catch (e) {
+      toast(String(e), 'error', 8000)
+    }
+  }
 
   // Re-check whenever an install changes (download finished, removed, ...).
   $effect(() => {
@@ -293,14 +351,22 @@
     }
   }
 
+  /** Continue from the newest save state. */
+  function goOn() {
+    if (!resume || starting || busy) return
+    if (resume.behind_save) confirmResume = true
+    else play(undefined, true)
+  }
+
   /** Start the game. Saves sync first; a conflict asks before anything is launched. */
-  async function play(choice?: SaveChoice) {
+  async function play(choice?: SaveChoice, fromState = false) {
     if (!rom || starting) return
     conflict = null
     starting = true
+    resuming = fromState
     device.playingTitle = rom.title
     try {
-      const r = await games.play(id, choice)
+      const r = await games.play(id, choice, fromState)
       if (r.state === 'conflict') conflict = r.info
       else {
         const m = saveMessage(r.save, 'before')
@@ -370,8 +436,9 @@
         if (rom) menuOpen = true
         return true
       case 'select':
-        // Opened by "Surprise me": another random game.
+        // Opened by "Surprise me": another random game. Continue is in the menu then.
         if (surprise) api.randomRom().then((r) => r && (id = r.id))
+        else goOn()
         return true
       case 'left':
       case 'right':
@@ -410,6 +477,7 @@
     if (versions.length > 1) h.push(['rt', 'Version'])
     if (similar.length) h.push(['down', 'More like this'])
     if (surprise) h.push(['select', 'Another'])
+    else if (resume) h.push(['select', 'Continue'])
     if (rom) h.push(['start', 'Menu'])
     h.push(['b', 'Back'])
     return h
@@ -433,6 +501,9 @@
       {saves}
       {saveWarning}
       statesLine={sync?.states ?? ''}
+      {friendLine}
+      resumeLabel={resume && !starting ? `Continue · ${ago(resume.at)}` : ''}
+      onresume={goOn}
       {ra}
       {versions}
       version={vIndex}
@@ -479,7 +550,7 @@
               onclick={primary}>{primaryLabel}</button
             >
             {#if status?.state === 'installed'}
-              <span class="on-device">On this {DEVICE}</span>
+              <span class="on-device">{resume ? `⧉ Continue from ${ago(resume.at)}` : `On this ${DEVICE}`}</span>
             {/if}
             {#if fav}<span class="fav">★ Favourite</span>{/if}
             {#each userTags(user) as t (t)}<span class="user-tag">{t}</span>{/each}
@@ -508,6 +579,7 @@
         </div>
         {#if saveWarning}<div class="sync-line warn">{saveWarning}</div>{/if}
         {#if sync?.states}<div class="sync-line">{sync.states}</div>{/if}
+        {#if friendLine}<div class="sync-line">{friendLine}</div>{/if}
         {#if ra}
           <div class="ra">
             <div class="ra-sum">
@@ -549,7 +621,28 @@
 {/if}
 {#if !look.desktop || pad.active}<Footer {hints} />{/if}
 {#if conflict && rom}
-  <SaveConflict title={rom.title} info={conflict} onchoose={(c) => play(c)} oncancel={() => (conflict = null)} />
+  <SaveConflict title={rom.title} info={conflict} onchoose={(c) => play(c, resuming)} oncancel={() => (conflict = null)} />
+{/if}
+{#if confirmResume && rom && resume}
+  <Confirm
+    title="Continue from an older moment?"
+    message={`This save state is from ${ago(resume.at)}, but the game's save is newer. Continuing goes back to the state, and saving in the game then replaces the newer save (Romulus keeps a backup). Play starts from your save instead.`}
+    confirm="Continue anyway"
+    onconfirm={() => {
+      confirmResume = false
+      play(undefined, true)
+    }}
+    oncancel={() => (confirmResume = false)}
+  />
+{/if}
+{#if confirmSplit}
+  <Confirm
+    title="Give every PS2 game its own save?"
+    message="PCSX2 keeps all games on one memory card file, which can't sync per game. Romulus copies the saves to a new card with a folder for each game and tells PCSX2 to use it. The old card is backed up and stays where it is. Close PCSX2 first if it is open."
+    confirm="Set up"
+    onconfirm={splitCard}
+    oncancel={() => (confirmSplit = false)}
+  />
 {/if}
 {#if menuOpen && rom}
   <Menu title={rom.title} rows={menuRows} onclose={() => (menuOpen = false)} />

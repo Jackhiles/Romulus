@@ -211,6 +211,11 @@ fn chosen_label(gamelist: &str, game_rel: &str) -> Option<String> {
 
 /// The emulator for `game_rel` (path relative to the system folder) in `system`.
 pub fn resolve(es: &EsDe, system: &str, game_rel: &str) -> Option<Emulator> {
+    resolve_command(es, system, game_rel).map(|(e, _)| e)
+}
+
+/// Like [`resolve`], with ES-DE's command for it (`%EMULATOR_PCSX2% -batch %ROM%`).
+pub fn resolve_command(es: &EsDe, system: &str, game_rel: &str) -> Option<(Emulator, String)> {
     let mut cmds = es
         .custom_systems
         .as_ref()
@@ -226,7 +231,7 @@ pub fn resolve(es: &EsDe, system: &str, game_rel: &str) -> Option<Emulator> {
     let (l, c) = label
         .and_then(|l| cmds.iter().find(|(cl, _)| *cl == l).cloned())
         .or_else(|| cmds.first().cloned())?;
-    Some(Emulator::from_command(&l, &c))
+    Some((Emulator::from_command(&l, &c), c))
 }
 
 #[cfg(test)]

@@ -32,6 +32,9 @@ pub struct Config {
     pub friend_alerts: bool,
     /// Tell RomM what is being played, so others on the server see it.
     pub share_activity: bool,
+    /// Lists whose games are downloaded by themselves (see ready.rs): `playing`, `backlog`,
+    /// `favourites`, `collection:<id>`, `smart:<id>`.
+    pub keep_ready: Vec<String>,
     /// Sync saves with RomM before and after playing.
     pub save_sync: bool,
     /// Android: save sync was switched on once, when it became available there.
@@ -86,6 +89,7 @@ impl Default for Config {
             fullscreen: true,
             cover_cache_mb: 4096,
             fast_renderer: true,
+            keep_ready: Vec::new(),
             save_sync: true,
             android_save_sync: false,
             state_sync: true,

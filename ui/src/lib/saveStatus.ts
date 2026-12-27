@@ -2,6 +2,12 @@
 // sentence that says what happens next.
 import type { CloudSave, SaveSyncStatus } from './api'
 
+/** RomM's name for a save slot, for people. */
+export function slotName(slot: string | null): string {
+  if (!slot) return 'No slot'
+  return slot === 'autosave' ? 'Autosave' : slot
+}
+
 export type SaveKind = 'ok' | 'up' | 'down' | 'warn' | 'none' | 'off' | 'busy'
 
 export interface SaveBadge {
@@ -47,7 +53,10 @@ export function saveBadge(
   }
   // Without RomM's answer these are only what was true last time.
   if (offline) return { kind: 'off', label: "Can't check", detail: [`RomM can't be reached.`, last].filter(Boolean).join(' ') }
-  if (state === 'none') return { kind: 'none', label: 'No save yet', detail: 'Your save uploads to RomM after you play.' }
+  const n = (cloud && !offline && (cloud as CloudSave).elsewhere) || 0
+  const more = n ? `RomM has ${n} more save${n === 1 ? '' : 's'} in other slots.` : ''
+  if (state === 'none')
+    return { kind: 'none', label: 'No save yet', detail: more || 'Your save uploads to RomM after you play.' }
   if (cloud === undefined) return { kind: 'busy', label: 'Checking', detail: last }
-  return { kind: 'ok', label: 'Up to date', detail: last || 'Your save is the same on RomM.' }
+  return { kind: 'ok', label: 'Up to date', detail: [last || 'Your save is the same on RomM.', more].filter(Boolean).join(' · ') }
 }

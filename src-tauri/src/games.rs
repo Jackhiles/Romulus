@@ -224,22 +224,22 @@ pub async fn install_status(state: State<'_, AppState>, rom_id: i64) -> Res<Inst
     let Some((_, json)) = row else {
         return Err("unknown game".into());
     };
+    Ok(match unavailable(&rd, &json) {
+        Some(reason) => InstallStatus::Unavailable { reason },
+        None => InstallStatus::NotInstalled,
+    })
+}
+
+/// Why a game (RomM's `json` for it) can't be installed here, if it can't.
+pub(crate) fn unavailable(rd: &RetroDeck, json: &serde_json::Value) -> Option<String> {
     let fs = json["platform_fs_slug"].as_str().unwrap_or_default();
     let slug = json["platform_slug"].as_str().unwrap_or_default();
     if launcher::proton::is_windows(fs, slug) {
-        return Ok(match windows_problem() {
-            Some(reason) => InstallStatus::Unavailable { reason },
-            None => InstallStatus::NotInstalled,
-        });
+        return windows_problem();
     }
     if !cfg!(target_os = "android") && launcher::switch::is_switch_2(fs, slug) {
-        return Ok(if launcher::lichii::supported() {
-            InstallStatus::NotInstalled
-        } else {
-            InstallStatus::Unavailable {
-                reason: "Switch 2 games need Lichii, on a Steam Deck or Linux PC".into(),
-            }
-        });
+        return (!launcher::lichii::supported())
+            .then(|| "Switch 2 games need Lichii, on a Steam Deck or Linux PC".into());
     }
     // On Android the system's folder is made on the first download.
     let supported = if cfg!(target_os = "android") {
@@ -247,13 +247,17 @@ pub async fn install_status(state: State<'_, AppState>, rom_id: i64) -> Res<Inst
     } else {
         launcher::systems::folder_for(&rd.roms, fs, slug).is_some()
     };
-    if !supported {
+    (!supported).then(|| {
         let name = json["platform_display_name"].as_str().unwrap_or(fs);
-        return Ok(InstallStatus::Unavailable {
-            reason: format!("RetroDECK doesn't support {name}"),
-        });
-    }
-    Ok(InstallStatus::NotInstalled)
+        format!("RetroDECK doesn't support {name}")
+    })
+}
+
+/// RetroDECK's `bios` folder.
+pub(crate) fn bios_folder(rd: &RetroDeck) -> std::path::PathBuf {
+    rd.bios
+        .clone()
+        .unwrap_or_else(|| rd.roms.parent().unwrap_or(&rd.roms).join("bios"))
 }
 
 /// Why Windows games can't run here, if they can't.
@@ -456,6 +460,7 @@ pub(crate) enum DownloadEvent {
 pub async fn download_rom(app: AppHandle, state: State<'_, AppState>, rom_id: i64) -> Res<()> {
     retrodeck(&state).ok_or(NO_LIBRARY)?;
     let (_, cache) = session_parts(&state).await?;
+    crate::ready::wanted(&cache, rom_id, true);
     enqueue(&app, &state, &cache, rom_id);
     Ok(())
 }
@@ -787,6 +792,7 @@ pub async fn remove_rom(state: State<'_, AppState>, rom_id: i64) -> Res<()> {
         .map_err(err)?
         .map_err(err)?;
     lock(&cache).remove_install(rom_id).map_err(err)?;
+    crate::ready::wanted(&cache, rom_id, false);
     tracing::info!("removed rom {rom_id} from the device");
     Ok(())
 }
@@ -845,6 +851,7 @@ pub async fn download_all(
     retrodeck(&state).ok_or(NO_LIBRARY)?;
     let (_, cache) = session_parts(&state).await?;
     for &id in &rom_ids {
+        crate::ready::wanted(&cache, id, true);
         enqueue(&app, &state, &cache, id);
     }
     tracing::info!("queued {} downloads", rom_ids.len());
@@ -896,9 +903,16 @@ enum GameEvent {
         save: Option<String>,
         states: usize,
     },
+    /// `reasons`: what probably went wrong, when something points to it.
     Failed {
         rom_id: i64,
         message: String,
+        reasons: Vec<launcher::trouble::Reason>,
+    },
+    /// The game ran and quit normally, but so soon that `reasons` probably stopped it.
+    Trouble {
+        rom_id: i64,
+        reasons: Vec<launcher::trouble::Reason>,
     },
     /// A Windows game's installer finished and the game was found, or an archive was
     /// unpacked: Play runs it now.
@@ -910,7 +924,11 @@ enum GameEvent {
 /// Run a Windows game's installer from its discs and remember what it installed.
 async fn install_windows(inst: &Installed, d: DiscInstall) -> GameEvent {
     let rom_id = inst.rom_id;
-    let failed = |message: String| GameEvent::Failed { rom_id, message };
+    let failed = |message: String| GameEvent::Failed {
+        rom_id,
+        message,
+        reasons: Vec::new(),
+    };
     let (session, new) =
         match launcher::install_from_discs(&d.proton, &d.steam, &d.prefix, &inst.discs, &d.setup)
             .await
@@ -981,12 +999,16 @@ pub enum PlayStart {
     Conflict { info: sync::ConflictInfo },
 }
 
-/// The emulator RetroDECK uses for a game, its folders, and RomM's data for the game.
-type GameEnv = (
-    sync::emulator::Emulator,
-    sync::layout::Dirs,
-    serde_json::Value,
-);
+/// How RetroDECK runs a game.
+struct GameEnv {
+    emu: sync::emulator::Emulator,
+    /// ES-DE's command for it.
+    command: String,
+    /// The emulators' folders.
+    dirs: sync::layout::Dirs,
+    /// RomM's data for the game.
+    json: serde_json::Value,
+}
 
 fn game_env(state: &AppState, cache: &Mutex<Cache>, inst: &Installed) -> Result<GameEnv, String> {
     if launcher::proton::is_install(&inst.system_dir) {
@@ -1010,11 +1032,11 @@ fn game_env(state: &AppState, cache: &Mutex<Cache>, inst: &Installed) -> Result<
         .map_err(|_| "unexpected game path")?
         .to_string_lossy()
         .replace('\\', "/");
-    let emu = if system == launcher::switch::SYSTEM_2 {
-        sync::emulator::Emulator::Lichii
+    let (emu, command) = if system == launcher::switch::SYSTEM_2 {
+        (sync::emulator::Emulator::Lichii, String::new())
     } else {
         let es = sync::emulator::EsDe::retrodeck(&home(), &rd_home);
-        sync::emulator::resolve(&es, &system, &game_rel)
+        sync::emulator::resolve_command(&es, &system, &game_rel)
             .ok_or("RetroDECK has no emulator for this system")?
     };
     let dirs = sync::layout::Dirs::retrodeck(
@@ -1027,7 +1049,12 @@ fn game_env(state: &AppState, cache: &Mutex<Cache>, inst: &Installed) -> Result<
         .flatten()
         .map(|(_, j)| j)
         .unwrap_or_default();
-    Ok((emu, dirs, json))
+    Ok(GameEnv {
+        emu,
+        command,
+        dirs,
+        json,
+    })
 }
 
 /// Where this game's save lives, or why it can't be synced.
@@ -1055,7 +1082,9 @@ fn save_location(
             json["save_target_layout"].as_str(),
         );
     }
-    let (emu, dirs, json) = game_env(state, cache, inst)?;
+    let GameEnv {
+        emu, dirs, json, ..
+    } = game_env(state, cache, inst)?;
     // RomM has no save target for Vita games; Vita3K names saves by the title ID.
     let local_target = match emu {
         sync::emulator::Emulator::Vita3k => {
@@ -1084,7 +1113,9 @@ fn state_location(
     cache: &Mutex<Cache>,
     inst: &Installed,
 ) -> Result<sync::states::StateSet, String> {
-    let (emu, dirs, json) = game_env(state, cache, inst)?;
+    let GameEnv {
+        emu, dirs, json, ..
+    } = game_env(state, cache, inst)?;
     sync::states::locate(&emu, &inst.launch, &dirs, json["save_target"].as_str())
 }
 
@@ -1185,7 +1216,27 @@ fn save_note(outcome: &sync::Result<sync::Outcome>) -> Option<String> {
     }
 }
 
+/// The command that starts a game from its newest save state.
+fn resume_command(
+    state: &AppState,
+    cache: &Mutex<Cache>,
+    inst: &Installed,
+    set: Option<&sync::states::StateSet>,
+) -> Res<sync::resume::Start> {
+    const NONE: &str = "there is no save state to continue from";
+    let set = set.ok_or(NONE)?;
+    let env = game_env(state, cache, inst)?;
+    if let Some(why) = sync::resume::problem(&env.emu, &env.dirs) {
+        return Err(why.into());
+    }
+    let (name, _) = sync::resume::newest(set).ok_or(NONE)?;
+    sync::resume::start(&env.emu, &env.command, set, &name)
+        .map_err(err)?
+        .ok_or_else(|| "this emulator can't start from a save state".into())
+}
+
 /// Start a downloaded game, syncing its save with RomM first and after it exits.
+/// `resume`: from its newest save state.
 /// Controller input to Romulus is paused while it runs. Events: `game`
 /// {stage: started | ended | failed}.
 #[tauri::command]
@@ -1194,6 +1245,7 @@ pub async fn play_rom(
     state: State<'_, AppState>,
     rom_id: i64,
     choice: Option<sync::Choice>,
+    resume: Option<bool>,
 ) -> Res<PlayStart> {
     let (client, cache) = session_parts(&state).await?;
     let inst = record(&cache, rom_id).ok_or("this game isn't on the device")?;
@@ -1209,7 +1261,7 @@ pub async fn play_rom(
             .system_dir
             .file_name()
             .is_some_and(|n| n == launcher::switch::SYSTEM)
-        && let Ok((emu, _, _)) = game_env(&state, &cache, &inst)
+        && let Ok(GameEnv { emu, .. }) = game_env(&state, &cache, &inst)
     {
         if let Some(why) = launcher::switch::launch_problem(&emu.label(), |n| {
             launcher::switch::component_installed(&home(), n)
@@ -1302,7 +1354,11 @@ pub async fn play_rom(
                 Ok(()) => GameEvent::Installed { rom_id },
                 Err(message) => {
                     tracing::warn!("could not unpack rom {rom_id}: {message}");
-                    GameEvent::Failed { rom_id, message }
+                    GameEvent::Failed {
+                        rom_id,
+                        message,
+                        reasons: Vec::new(),
+                    }
                 }
             };
             let _ = app.emit("game", event);
@@ -1392,6 +1448,38 @@ pub async fn play_rom(
         }
     }
 
+    let mut resume = if resume.unwrap_or(false) && !android {
+        // Also with state sync off: the states on the device are enough.
+        let set = states
+            .clone()
+            .or_else(|| state_location(&state, &cache, &inst).ok());
+        // Saving in the game after an older state replaces the save that is here now.
+        // Also with save sync off.
+        let kept = match save_location(&state, &cache, &inst) {
+            Ok(l) => sync::local::backup(
+                &l.spec,
+                &state
+                    .paths
+                    .data_dir
+                    .join("backups")
+                    .join(rom_id.to_string()),
+                &format!("{}-before-continue", sync::run::stamp()),
+            )
+            .map(|_| ())
+            .map_err(|e| format!("could not back up the save first: {e}")),
+            Err(_) => Ok(()),
+        };
+        match kept.and_then(|()| resume_command(&state, &cache, &inst, set.as_ref())) {
+            Ok(s) => Some(s),
+            Err(why) => {
+                state.playing.store(false, Ordering::SeqCst);
+                return Err(why);
+            }
+        }
+    } else {
+        None
+    };
+
     let warning = located.as_ref().and_then(|l| l.warning.clone());
     // Android: the emulator the player picks runs the game, and Romulus can't tell when it
     // ends: its save syncs when the player comes back (see `sync_saves`), without play time.
@@ -1456,9 +1544,17 @@ pub async fn play_rom(
             launcher::play_rpcs3(&target).await
         } else if let Some(eden) = &eden_launcher {
             launcher::play_eden(eden, &inst.launch).await
+        } else if let Some(r) = &resume {
+            launcher::play_with(&r.command, &inst.launch).await
         } else {
             launcher::play(&inst.launch).await
         };
+        // Romulus' own copy of the state.
+        if let Some(copy) = resume.take().and_then(|r| r.temporary)
+            && let Err(e) = std::fs::remove_file(&copy)
+        {
+            tracing::warn!("could not remove {}: {e}", copy.display());
+        }
         let st = app.state::<AppState>();
         let web_gamepad = lock(&st.config).web_gamepad;
         st.input_paused.store(web_gamepad, Ordering::Relaxed);
@@ -1479,10 +1575,12 @@ pub async fn play_rom(
                     .last()
                     .unwrap_or("no details")
                     .to_string();
+                let reasons = crate::trouble::look(&st, &inst, &s).await;
                 let _ = app.emit(
                     "game",
                     GameEvent::Failed {
                         rom_id,
+                        reasons,
                         message: format!(
                             "{} exited at once ({last})",
                             if proton.is_some() {
@@ -1572,6 +1670,12 @@ pub async fn play_rom(
                         states: states_uploaded,
                     },
                 );
+                if s.duration_ms < crate::trouble::TOO_SHORT_MS {
+                    let reasons = crate::trouble::look(&st, &inst, &s).await;
+                    if !reasons.is_empty() {
+                        let _ = app.emit("game", GameEvent::Trouble { rom_id, reasons });
+                    }
+                }
             }
             Err(e) => {
                 st.playing.store(false, Ordering::SeqCst);
@@ -1581,6 +1685,7 @@ pub async fn play_rom(
                     GameEvent::Failed {
                         rom_id,
                         message: e.to_string(),
+                        reasons: Vec::new(),
                     },
                 );
             }
@@ -1612,6 +1717,8 @@ pub struct SaveSyncStatus {
     states: Option<String>,
     /// Romulus knows where this game's save states are, so they can be picked.
     has_states: bool,
+    /// PCSX2 keeps every game on one memory card file; [`split_ps2_card`] fixes that.
+    shared_card: bool,
 }
 
 /// A sentence about this game's save states for the detail page.
@@ -1656,6 +1763,7 @@ pub async fn save_sync_status(
             has_save: false,
             states: None,
             has_states,
+            shared_card: false,
         }));
     }
     let Some(inst) = inst else {
@@ -1679,6 +1787,7 @@ pub async fn save_sync_status(
                 has_save: now.is_some(),
                 states,
                 has_states,
+                shared_card: false,
             }
         }
         Err(why) => SaveSyncStatus {
@@ -1690,6 +1799,7 @@ pub async fn save_sync_status(
             has_save: false,
             states,
             has_states,
+            shared_card: ps2_card(&state, &cache, &inst).is_some(),
         },
     }))
 }
@@ -1701,6 +1811,8 @@ pub struct CloudSave {
     state: &'static str,
     /// When RomM's save was uploaded, as RomM reports it.
     server_updated: Option<String>,
+    /// Usable saves on RomM in slots Romulus doesn't sync.
+    elsewhere: usize,
 }
 
 /// Compare this game's save with RomM's, for the detail page. Transfers nothing. None
@@ -1727,7 +1839,11 @@ pub async fn save_cloud_check(state: State<'_, AppState>, rom_id: i64) -> Res<Op
         backups: &state.paths.data_dir.join("backups"),
     };
     let rec = load_record(&cache, rom_id);
-    let (action, server_updated) = tokio::time::timeout(
+    let sync::Checked {
+        action,
+        server_updated,
+        elsewhere,
+    } = tokio::time::timeout(
         Duration::from_secs(15),
         sync::check(&ctx, rom_id, &game, rec.as_ref()),
     )
@@ -1744,6 +1860,149 @@ pub async fn save_cloud_check(state: State<'_, AppState>, rom_id: i64) -> Res<Op
             Action::Conflict => "conflict",
         },
         server_updated,
+        elsewhere,
+    }))
+}
+
+/// A PS2 game's PCSX2 folders, when PCSX2 keeps all games on one memory card file.
+fn ps2_card(
+    state: &AppState,
+    cache: &Mutex<Cache>,
+    inst: &Installed,
+) -> Option<sync::layout::Dirs> {
+    let env = game_env(state, cache, inst).ok()?;
+    if env.emu != sync::emulator::Emulator::Pcsx2 {
+        return None;
+    }
+    let ini = std::fs::read_to_string(&env.dirs.pcsx2_ini).ok()?;
+    sync::ps2card::shared_card(&ini, &env.dirs.pcsx2_cards()).map(|_| env.dirs)
+}
+
+/// Copy the saves on PCSX2's memory card file to a new card that keeps each game's apart,
+/// and use that one, so PS2 saves sync. The old card stays.
+#[tauri::command]
+pub async fn split_ps2_card(state: State<'_, AppState>, rom_id: i64) -> Res<sync::ps2card::Split> {
+    let (_, cache) = session_parts(&state).await?;
+    let inst = record(&cache, rom_id).ok_or("this game isn't on the device")?;
+    let dirs = ps2_card(&state, &cache, &inst).ok_or("PCSX2 isn't using a memory card file")?;
+    if state.playing.swap(true, Ordering::SeqCst) {
+        return Err("close the running game first".into());
+    }
+    let backup = state
+        .paths
+        .data_dir
+        .join("backups/pcsx2-card")
+        .join(format!("{}-before-split", sync::run::stamp()));
+    let r = tokio::task::spawn_blocking(move || {
+        sync::ps2card::split(&dirs.pcsx2_ini, &dirs.pcsx2_cards(), &backup)
+    })
+    .await;
+    state.playing.store(false, Ordering::SeqCst);
+    r.map_err(err)?.map_err(err)
+}
+
+/// Every save RomM has for a game, for picking one.
+#[tauri::command]
+pub async fn romm_saves(
+    state: State<'_, AppState>,
+    rom_id: i64,
+) -> Res<Vec<sync::pick::SaveVersion>> {
+    let (client, cache) = session_parts(&state).await?;
+    let inst = record(&cache, rom_id).ok_or("this game isn't on the device")?;
+    let game = save_location(&state, &cache, &inst)?;
+    let saves = tokio::time::timeout(Duration::from_secs(15), client.saves(rom_id, None))
+        .await
+        .map_err(|_| "RomM didn't answer")?
+        .map_err(err)?;
+    sync::pick::versions(&saves, &game).map_err(err)
+}
+
+/// Use one of RomM's saves (the one on the device is backed up first).
+#[tauri::command]
+pub async fn use_romm_save(state: State<'_, AppState>, rom_id: i64, save_id: i64) -> Res<()> {
+    let (client, cache) = session_parts(&state).await?;
+    let inst = record(&cache, rom_id).ok_or("this game isn't on the device")?;
+    let game = save_location(&state, &cache, &inst)?;
+    let device = client
+        .credentials()
+        .await
+        .and_then(|c| c.device_id().map(str::to_string));
+    if state.playing.swap(true, Ordering::SeqCst) {
+        return Err("close the running game first".into());
+    }
+    let ctx = sync::Ctx {
+        client: &client,
+        device_id: device.as_deref(),
+        backups: &state.paths.data_dir.join("backups"),
+    };
+    let r = sync::pick::use_save(&ctx, rom_id, &game, save_id).await;
+    if let Ok(rec) = &r {
+        store_record(&cache, rom_id, rec);
+    }
+    state.playing.store(false, Ordering::SeqCst);
+    r.map(|_| ()).map_err(err)
+}
+
+/// The save state Continue starts from.
+#[derive(Serialize)]
+pub struct ResumePoint {
+    slot: String,
+    /// Unix seconds.
+    at: i64,
+    /// The game's save on the device is newer: the state doesn't have what was saved since.
+    behind_save: bool,
+}
+
+/// Where Continue would start this game, or None when it can't.
+#[tauri::command]
+pub async fn resume_point(state: State<'_, AppState>, rom_id: i64) -> Res<Option<ResumePoint>> {
+    /// A save this much newer than the state isn't from the same moment.
+    const LATER: i64 = 300;
+    // The player picks the emulator there, and it only gets the game.
+    if cfg!(target_os = "android") {
+        return Ok(None);
+    }
+    let (client, cache) = session_parts(&state).await?;
+    let Some(inst) = record(&cache, rom_id) else {
+        return Ok(None);
+    };
+    let (Ok(env), Ok(set)) = (
+        game_env(&state, &cache, &inst),
+        state_location(&state, &cache, &inst),
+    ) else {
+        return Ok(None);
+    };
+    if sync::resume::problem(&env.emu, &env.dirs).is_some() {
+        return Ok(None);
+    }
+    // RomM's only count when Play brings them here first.
+    let server = if lock(&state.config).state_sync {
+        tokio::time::timeout(Duration::from_secs(10), client.states(rom_id))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let recs = load_state_records(&cache, rom_id);
+    let backups = state.paths.data_dir.join("backups");
+    let versions = sync::states::versions(&set, &recs, server, &backups, rom_id).map_err(err)?;
+    let Some((v, at)) = sync::resume::best(&versions).and_then(|v| Some((v, v.at?))) else {
+        return Ok(None);
+    };
+    let saved = save_location(&state, &cache, &inst)
+        .ok()
+        .and_then(|g| match &g.spec {
+            // Other kinds of saves don't keep their time when they come from RomM.
+            sync::local::SaveSpec::File { .. } => sync::local::modified(&g.spec),
+            _ => None,
+        })
+        .map(|t| time::OffsetDateTime::from(t).unix_timestamp());
+    Ok(Some(ResumePoint {
+        slot: v.slot.clone(),
+        at,
+        behind_save: saved.is_some_and(|t| t > at + LATER),
     }))
 }
 

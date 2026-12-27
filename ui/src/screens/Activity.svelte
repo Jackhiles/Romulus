@@ -6,8 +6,9 @@
   import Footer from '../components/Footer.svelte'
   import Header from '../components/Header.svelte'
   import VirtualList from '../components/VirtualList.svelte'
-  import { social, type Activity, type PlayStats, type RommNotification, type TopGame } from '../lib/api'
+  import { social, type FriendGame, type Activity, type PlayStats, type RommNotification, type TopGame } from '../lib/api'
   import { ago, playTime } from '../lib/format'
+  import { friendTimes, playedBefore } from '../lib/friendList'
   import { openPlayed } from '../lib/friends.svelte'
   import { onAction, type Action } from '../lib/input'
   import { push, type ActivityTab, type Screen } from '../lib/nav.svelte'
@@ -18,7 +19,7 @@
 
   const TABS: { id: ActivityTab; label: string }[] = [
     { id: 'play', label: 'Your play' },
-    { id: 'now', label: 'Playing now' },
+    { id: 'now', label: 'Friends' },
     { id: 'news', label: 'Notifications' },
   ]
   let tab = $state<ActivityTab>(untrack(() => e.tab) ?? 'play')
@@ -30,6 +31,7 @@
 
   let stats = $state<PlayStats | null>(null)
   let now = $state<Activity[] | null>(null)
+  let history = $state.raw<FriendGame[]>([])
   let nowError = $state<string | null>(null)
   let news = $state<RommNotification[] | null>(null)
 
@@ -41,6 +43,16 @@
         .catch((err) => toast(String(err), 'error'))
     if (t === 'now') {
       nowError = null
+      social
+        .friendHistory()
+        .then((h) => (history = h))
+        .catch(() => {})
+      // For comparing play time.
+      if (!stats)
+        social
+          .playStats()
+          .then((s) => (stats = s))
+          .catch(() => {})
       social
         .activity()
         .then((a) => (now = a))
@@ -64,7 +76,19 @@
     })
   })
 
-  const count = $derived(tab === 'play' ? (stats?.top.length ?? 0) : tab === 'now' ? (now?.length ?? 0) : (news?.length ?? 0))
+  type Seen = { live: Activity } | { live: null; past: FriendGame }
+  const people = $derived<Seen[]>([
+    ...(now ?? []).map((a) => ({ live: a })),
+    ...playedBefore(history, now ?? []).map((past) => ({ live: null, past })),
+  ])
+  const times = $derived.by(() => {
+    const them = friendTimes(history).filter((t) => t.ms >= 60_000)
+    if (!them.length || !stats) return []
+    const you = { username: 'You', ms: stats.weeks.slice(-4).reduce((a, b) => a + b, 0) }
+    return [you, ...them.slice(0, 4)]
+  })
+
+  const count = $derived(tab === 'play' ? (stats?.top.length ?? 0) : tab === 'now' ? people.length : (news?.length ?? 0))
   const unread = $derived(news?.filter((n) => !n.read_at).map((n) => n.id) ?? [])
 
   async function markAllRead() {
@@ -83,8 +107,8 @@
       const g = stats?.top[index]
       if (g) push({ name: 'detail', romId: g.id, siblings: stats!.top.map((x) => x.id) })
     } else if (tab === 'now') {
-      const a = now?.[index]
-      if (a) openPlayed(a)
+      const p = people[index]
+      if (p) openPlayed(p.live ?? p.past)
     }
   }
 
@@ -189,9 +213,18 @@
       </div>
     {/if}
   {:else if tab === 'now'}
-    {#if now && now.length}
-      <VirtualList items={now} bind:index bind:rows rowHeight={76}>
-        {#snippet row(a: Activity, _i: number, focused: boolean)}
+    {#if times.length}
+      <div class="times" title="Friends' time is what this device saw while Romulus was open">
+        <span class="k">Last 4 weeks</span>
+        {#each times as t (t.username)}<span><b>{t.username}</b> {playTime(t.ms, true)}</span>{/each}
+        <span class="k">friends: as seen from here</span>
+      </div>
+    {/if}
+    {#if now && people.length}
+      <VirtualList items={people} bind:index bind:rows rowHeight={76}>
+        {#snippet row(p: Seen, _i: number, focused: boolean)}
+          {#if p.live}
+          {@const a = p.live}
           <div class="item" class:focused>
             <div class="thumb"><Cover path={a.cover} title={a.rom_name} /></div>
             <div class="text">
@@ -202,6 +235,17 @@
             </div>
             <div class="side live">● {since(a.started_at).replace(' ago', '')}</div>
           </div>
+          {:else}
+            {@const g = p.past}
+            <div class="item" class:focused>
+              <div class="thumb"><Cover path={g.cover} title={g.rom_name} /></div>
+              <div class="text">
+                <div class="t">{g.rom_name}</div>
+                <div class="d">{g.username} · {g.platform}{g.last_seen - g.started >= 60 ? ` · for ${playTime((g.last_seen - g.started) * 1000)}` : ''}</div>
+              </div>
+              <div class="side">{ago(g.last_seen)}</div>
+            </div>
+          {/if}
         {/snippet}
       </VirtualList>
     {:else if now}
@@ -265,6 +309,19 @@
     padding: 0 24px;
     display: flex;
     flex-direction: column;
+  }
+  .times {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 22px;
+    padding: 0 24px 12px;
+    font-size: 15px;
+    color: var(--text-2);
+  }
+  .times .k {
+    font-size: 13px;
+    color: var(--muted);
   }
   .play {
     flex: 1;

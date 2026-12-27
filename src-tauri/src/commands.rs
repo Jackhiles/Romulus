@@ -523,6 +523,7 @@ pub async fn refresh_library(app: AppHandle, state: State<'_, AppState>) -> Res<
                 crate::achievements::refresh_progress(&client, &cache).await;
                 refresh_recommendations(&client, &cache).await;
                 crate::social::refresh_play_log(&client, &cache).await;
+                crate::ready::run(&app).await;
                 let _ = app.emit(
                     "refresh",
                     serde_json::json!({"stage": "done", "stats": stats}),
@@ -715,6 +716,7 @@ pub struct SettingsPatch {
     menu_sounds_volume: Option<u8>,
     friend_alerts: Option<bool>,
     share_activity: Option<bool>,
+    keep_ready: Option<Vec<String>>,
     theme: Option<String>,
     accent: Option<String>,
     ui_scale: Option<u16>,
@@ -801,6 +803,18 @@ pub fn update_settings(
         }
         if let Some(v) = patch.share_activity {
             cfg.share_activity = v;
+        }
+        if let Some(v) = patch.keep_ready {
+            if !v.iter().all(|l| crate::ready::valid(l)) {
+                return Err("unknown list".into());
+            }
+            // A list just switched on starts now, not at the next library sync.
+            let more = v.iter().any(|l| !cfg.keep_ready.contains(l));
+            cfg.keep_ready = v;
+            if more {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move { crate::ready::run(&app).await });
+            }
         }
         // Save states and music are desktop only (see mobile::adjust_config).
         let desktop = !cfg!(target_os = "android");

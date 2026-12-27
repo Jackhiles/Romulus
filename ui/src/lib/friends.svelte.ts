@@ -17,7 +17,7 @@ export function initFriends() {
 }
 
 /** Open the game someone is playing, in this library. */
-export function openPlayed(a: Activity) {
+export function openPlayed(a: Pick<Activity, 'rom_id' | 'rom_name' | 'in_library'>) {
   if (a.in_library) push({ name: 'detail', romId: a.rom_id })
   else toast(`${a.rom_name} isn't in your library.`)
 }
