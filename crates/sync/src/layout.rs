@@ -29,6 +29,7 @@ pub struct Dirs {
     /// Dolphin's user folder (`GC`, `Wii`, `StateSaves`).
     pub dolphin_user: PathBuf,
     pub cemu_settings: PathBuf,
+    pub azahar_settings: PathBuf,
     /// Vita3K's `config.yml` (its `pref-path` holds `ux0`).
     pub vita3k_config: PathBuf,
     /// RPCS3's `vfs.yml` (where `dev_hdd0` is).
@@ -70,6 +71,7 @@ impl Dirs {
             dolphin_ini: cfg.join("dolphin-emu/Dolphin.ini"),
             dolphin_user: data.join("dolphin-emu"),
             cemu_settings: cfg.join("Cemu/settings.xml"),
+            azahar_settings: cfg.join("azahar-emu/qt-config.ini"),
             vita3k_config: cfg.join("Vita3K/config.yml"),
             rpcs3_vfs: cfg.join("rpcs3/vfs.yml"),
             eden_config: cfg.join("eden/qt-config.ini"),
@@ -642,6 +644,7 @@ mod tests {
             dolphin_ini: d.join("Dolphin.ini"),
             dolphin_user: d.join("data/dolphin-emu"),
             cemu_settings: d.join("cemu.xml"),
+            azahar_settings: d.join("azahar.ini"),
             vita3k_config: d.join("vita3k.yml"),
             rpcs3_vfs: d.join("vfs.yml"),
             eden_config: d.join("qt-config.ini"),
@@ -651,6 +654,18 @@ mod tests {
             flatpak_data: d.join("data"),
             home: d.join("home"),
         }
+    }
+
+    #[test]
+    fn second_screen_settings_are_where_retrodeck_keeps_them() {
+        // As on a real Deck (docs/DECK_FINDINGS.md).
+        let app = Path::new("/home/deck/.var/app/net.retrodeck.retrodeck");
+        let d = Dirs::retrodeck(Path::new("/home/deck"), PathBuf::from("/saves"));
+        assert_eq!(d.cemu_settings, app.join("config/Cemu/settings.xml"));
+        assert_eq!(
+            d.azahar_settings,
+            app.join("config/azahar-emu/qt-config.ini")
+        );
     }
 
     #[test]

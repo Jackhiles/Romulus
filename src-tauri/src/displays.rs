@@ -73,10 +73,9 @@ pub async fn begin(
     };
     let second = emulator.and_then(|(emu, dirs)| match emu {
         Emulator::Cemu => Some((SecondWindow::Cemu, dirs.cemu_settings)),
-        Emulator::Other { label } if label.starts_with("Azahar") => Some((
-            SecondWindow::Azahar,
-            dirs.flatpak_data.join("config/azahar-emu/qt-config.ini"),
-        )),
+        Emulator::Other { label } if label.starts_with("Azahar") => {
+            Some((SecondWindow::Azahar, dirs.azahar_settings))
+        }
         _ => None,
     });
     if let Some((emu, settings)) = second {

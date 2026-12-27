@@ -815,6 +815,7 @@ mod tests {
             dolphin_ini: PathBuf::from("/x"),
             dolphin_user: PathBuf::from("/data/dolphin-emu"),
             cemu_settings: PathBuf::from("/x"),
+            azahar_settings: PathBuf::from("/x"),
             vita3k_config: PathBuf::from("/x"),
             rpcs3_vfs: PathBuf::from("/x"),
             eden_config: PathBuf::from("/x"),

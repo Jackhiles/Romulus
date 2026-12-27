@@ -373,6 +373,8 @@ impl Places {
             dolphin_ini: dolphin.join("Config/Dolphin.ini"),
             dolphin_user: dolphin,
             cemu_settings: cemu.join("settings.xml"),
+            // Only used for the second display, which needs Linux.
+            azahar_settings: PathBuf::new(),
             vita3k_config: self.roaming.join("Vita3K/Vita3K/config.yml"),
             rpcs3_vfs: rpcs3.join("config/vfs.yml"),
             rpcs3_saves: rpcs3.join("dev_hdd0/home/00000001/savedata"),
