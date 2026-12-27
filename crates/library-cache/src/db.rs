@@ -115,6 +115,20 @@ CREATE INDEX roms_last_played ON roms (id) WHERE json_extract(json, '$.rom_user.
 CREATE INDEX roms_covers ON roms (platform_id, updated_at DESC, id DESC, cover_small) WHERE cover_small IS NOT NULL;
 CREATE INDEX roms_groups ON roms (platform_id, id, fs_name, json_extract(json, '$.sibling_roms'), json_extract(json, '$.rom_user.is_main_sibling'));
 "#,
+    r#"
+-- What friends were seen playing. RomM only tells who is playing right now.
+CREATE TABLE friend_log (
+    user_id   INTEGER NOT NULL,
+    rom_id    INTEGER NOT NULL,
+    started   INTEGER NOT NULL,  -- unix seconds
+    last_seen INTEGER NOT NULL,
+    username  TEXT NOT NULL,
+    rom_name  TEXT NOT NULL,
+    platform  TEXT NOT NULL,
+    PRIMARY KEY (user_id, rom_id, started)
+);
+CREATE INDEX friend_log_seen ON friend_log (last_seen DESC);
+"#,
 ];
 
 /// What [`crate::group`] needs of a platform's games.
@@ -178,7 +192,25 @@ pub struct InstalledGame {
     pub installed_at: i64,
     /// Last started on this device or (per RomM) anywhere, unix seconds.
     pub last_played: Option<i64>,
+    /// The player marked it finished, completed or given up in RomM.
+    pub finished: bool,
 }
+
+/// A game a friend was seen playing.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FriendPlay {
+    pub user_id: i64,
+    pub username: String,
+    pub rom_id: i64,
+    pub rom_name: String,
+    pub platform: String,
+    /// Unix seconds.
+    pub started: i64,
+    pub last_seen: i64,
+}
+
+/// `rom_user.status` of a game the player is done with.
+pub const DONE: &str = "'finished', 'completed_100', 'retired', 'never_playing'";
 
 /// Lists of the user's RomM play status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -923,18 +955,76 @@ impl Cache {
         Ok(rows)
     }
 
+    /// Has the player marked this game as done with in RomM?
+    pub fn is_finished(&self, rom_id: i64) -> Result<bool> {
+        let sql = format!(
+            "SELECT COALESCE(json_extract(json, '$.rom_user.status') IN ({DONE}), 0)
+             FROM roms WHERE id = ?1"
+        );
+        Ok(self
+            .conn
+            .query_row(&sql, [rom_id], |r| r.get(0))
+            .optional()?
+            .unwrap_or(false))
+    }
+
+    /// Remember that a friend is playing at `now`. Sessions that a pause split (RomM
+    /// starts a new one when a few heartbeats are late) are one.
+    pub fn log_friend(&self, p: &FriendPlay, now: i64) -> Result<()> {
+        const GAP: i64 = 900;
+        let n = self.conn.execute(
+            "UPDATE friend_log SET last_seen = MAX(last_seen, ?3), username = ?4
+             WHERE rowid = (SELECT rowid FROM friend_log
+                            WHERE user_id = ?1 AND rom_id = ?2 AND (started = ?5 OR last_seen > ?3 - ?6)
+                            ORDER BY last_seen DESC LIMIT 1)",
+            params![p.user_id, p.rom_id, now, p.username, p.started, GAP],
+        )?;
+        if n == 0 {
+            self.conn.execute(
+                "INSERT INTO friend_log (user_id, rom_id, started, last_seen, username, rom_name, platform)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![p.user_id, p.rom_id, p.started.min(now), now, p.username, p.rom_name, p.platform],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// What friends were seen playing since `since`, the latest first; `rom_id` for one game.
+    pub fn friend_plays(&self, since: i64, rom_id: Option<i64>) -> Result<Vec<FriendPlay>> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT user_id, username, rom_id, rom_name, platform, started, last_seen
+             FROM friend_log WHERE last_seen >= ?1 AND (?2 IS NULL OR rom_id = ?2)
+             ORDER BY last_seen DESC, started DESC LIMIT 200",
+        )?;
+        let rows = st
+            .query_map(params![since, rom_id], |r| {
+                Ok(FriendPlay {
+                    user_id: r.get(0)?,
+                    username: r.get(1)?,
+                    rom_id: r.get(2)?,
+                    rom_name: r.get(3)?,
+                    platform: r.get(4)?,
+                    started: r.get(5)?,
+                    last_seen: r.get(6)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
     /// Downloaded games with their size on the device, largest first.
     pub fn installed_games(&self) -> Result<Vec<InstalledGame>> {
-        let sql = "SELECT roms.id, roms.platform_id, roms.title, roms.fs_name, roms.size_bytes,
+        let sql = &format!("SELECT roms.id, roms.platform_id, roms.title, roms.fs_name, roms.size_bytes,
                     roms.cover_small, roms.cover_large, roms.updated_at,
                     COALESCE(json_extract(roms.json, '$.platform_display_name'), ''),
                     installs.size_bytes, installs.installed_at,
                     NULLIF(MAX(COALESCE(played.last_played, 0),
-                        COALESCE(unixepoch(json_extract(roms.json, '$.rom_user.last_played')), 0)), 0)
+                        COALESCE(unixepoch(json_extract(roms.json, '$.rom_user.last_played')), 0)), 0),
+                    COALESCE(json_extract(roms.json, '$.rom_user.status') IN ({DONE}), 0)
              FROM installs
              JOIN roms ON roms.id = installs.rom_id
              LEFT JOIN played ON played.rom_id = roms.id
-             ORDER BY installs.size_bytes DESC, roms.sort_key";
+             ORDER BY installs.size_bytes DESC, roms.sort_key");
         let mut st = self.conn.prepare_cached(sql)?;
         let rows = st
             .query_map([], |r| {
@@ -944,6 +1034,7 @@ impl Cache {
                     disk_bytes: r.get::<_, i64>(9)?.max(0) as u64,
                     installed_at: r.get(10)?,
                     last_played: r.get(11)?,
+                    finished: r.get(12)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1868,5 +1959,35 @@ pub(crate) mod tests {
             Cache::open(&p).unwrap().meta("k").unwrap().as_deref(),
             Some("v")
         );
+    }
+
+    #[test]
+    fn friends_sessions_are_remembered_and_joined() {
+        let c = Cache::open_in_memory().unwrap();
+        let play = |user, rom, started| FriendPlay {
+            user_id: user,
+            username: "Alex".into(),
+            rom_id: rom,
+            rom_name: "Game".into(),
+            platform: "SNES".into(),
+            started,
+            last_seen: 0,
+        };
+        c.log_friend(&play(2, 9, 1000), 1060).unwrap();
+        c.log_friend(&play(2, 9, 1000), 4000).unwrap();
+        // A hiccup: RomM started a new session.
+        c.log_friend(&play(2, 9, 4100), 4160).unwrap();
+        c.log_friend(&play(3, 9, 4100), 4200).unwrap();
+        // The next day.
+        c.log_friend(&play(2, 9, 90_000), 90_600).unwrap();
+        let got: Vec<_> = c
+            .friend_plays(0, None)
+            .unwrap()
+            .iter()
+            .map(|p| (p.user_id, p.started, p.last_seen))
+            .collect();
+        assert_eq!(got, [(2, 90_000, 90_600), (3, 4100, 4200), (2, 1000, 4160)]);
+        assert_eq!(c.friend_plays(50_000, Some(9)).unwrap().len(), 1);
+        assert!(c.friend_plays(0, Some(8)).unwrap().is_empty());
     }
 }

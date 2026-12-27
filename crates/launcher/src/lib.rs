@@ -11,6 +11,7 @@
 //! - [`proton`]: Windows games, run with Steam's Proton.
 //! - [`sfo`]: reading `param.sfo` (PS3 and Vita title IDs).
 //! - [`switch`]: Switch keys, firmware and emulator checks for Eden and Lichii.
+//! - [`trouble`]: why a game closed right after it was started.
 //! - [`vita`]: PS Vita games, which Vita3K installs before RetroDECK can start them.
 //!
 //! Nothing here touches save data: installs only ever create and remove the ROM files
@@ -35,6 +36,7 @@ pub mod sfo;
 #[cfg(feature = "desktop")]
 pub mod switch;
 pub mod systems;
+pub mod trouble;
 #[cfg(feature = "desktop")]
 pub mod vita;
 pub mod winsaves;
@@ -46,7 +48,7 @@ pub use plan::{Plan, PlannedFile, plan};
 #[cfg(feature = "desktop")]
 pub use play::{
     Session, has_gamescope, install_from_discs, play, play_eden, play_lichii, play_proton,
-    play_rpcs3, play_vita,
+    play_rpcs3, play_vita, play_with,
 };
 pub use retrodeck::RetroDeck;
 

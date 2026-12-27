@@ -13,8 +13,8 @@ mod stats;
 
 pub use covers::CoverCache;
 pub use db::{
-    Cache, CollectionRow, DiscoverPool, InstalledGame, PlatformRow, QueuedSession, RomRow,
-    SortOrder, UserList,
+    Cache, CollectionRow, DiscoverPool, FriendPlay, InstalledGame, PlatformRow, QueuedSession,
+    RomRow, SortOrder, UserList,
 };
 pub use filter::{FilterOptions, RomFilter, Show};
 pub use refresh::{RefreshProgress, RefreshStats, refresh};

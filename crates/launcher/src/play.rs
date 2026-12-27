@@ -38,6 +38,13 @@ pub async fn play(game: &Path) -> Result<Session> {
     run("flatpak", &["run", FLATPAK_ID, &game]).await
 }
 
+/// Play `game` with a command of RetroDECK's own kind (ES-DE's, with `%ROM%` and the like)
+/// instead of the one it would pick.
+pub async fn play_with(command: &str, game: &Path) -> Result<Session> {
+    let game = game.to_string_lossy().into_owned();
+    run("flatpak", &["run", FLATPAK_ID, "-e", command, &game]).await
+}
+
 /// Vita3K's start script in the RetroDECK Flatpak (sets up its libraries, then runs
 /// Vita3K with the arguments it is given).
 const VITA3K_LAUNCHER: &str = "/app/retrodeck/components/vita3k/component_launcher.sh";
@@ -404,7 +411,7 @@ pub async fn run_in(
                     if l.contains("gameoverlayrenderer.so") {
                         continue;
                     }
-                    if last.len() == 12 {
+                    if last.len() == 40 {
                         last.pop_front();
                     }
                     last.push_back(l);
