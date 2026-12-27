@@ -156,8 +156,9 @@ pub async fn install(
         }
         let part = part_path(&pf.dest);
         let mut have = file_len(&part).unwrap_or(0);
-        if size > 0 && have > size {
-            // Bigger than the real file: not ours to continue.
+        if have > size {
+            // Bigger than the real file (or a file whose size RomM doesn't know): not
+            // ours to continue.
             tokio::fs::remove_file(&part).await?;
             have = 0;
         }
@@ -168,40 +169,47 @@ pub async fn install(
             .map(str::to_ascii_lowercase);
         let mut hasher = Sha1::new();
 
-        let dl = client.download_file(&pf.file, have).await?;
-        let mut out = if have > 0 && dl.partial {
+        if have > 0 && have == size {
+            // All of it arrived, but Romulus was stopped before putting it in place. There
+            // is nothing left to ask for: a Range past the end is refused with a 416.
             if want_sha1.is_some() {
                 hash_existing(&part, &mut hasher).await?;
             }
-            tokio::fs::OpenOptions::new()
-                .append(true)
-                .open(&part)
-                .await?
         } else {
-            // Fresh start (or the server ignored the Range request).
-            done -= have;
-            have = 0;
-            tokio::fs::File::create(&part).await?
-        };
+            let dl = client.download_file(&pf.file, have).await?;
+            let mut out = if have > 0 && dl.partial {
+                if want_sha1.is_some() {
+                    hash_existing(&part, &mut hasher).await?;
+                }
+                tokio::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&part)
+                    .await?
+            } else {
+                // Fresh start (or the server ignored the Range request).
+                done -= have;
+                have = 0;
+                tokio::fs::File::create(&part).await?
+            };
 
-        let mut stream = dl.response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            if cancel.load(Ordering::Relaxed) {
-                out.flush().await?;
-                return Err(Error::Cancelled);
+            let mut stream = dl.response.bytes_stream();
+            while let Some(chunk) = stream.next().await {
+                if cancel.load(Ordering::Relaxed) {
+                    out.flush().await?;
+                    return Err(Error::Cancelled);
+                }
+                let chunk = chunk.map_err(romm_api::Error::from)?;
+                if want_sha1.is_some() {
+                    hasher.update(&chunk);
+                }
+                out.write_all(&chunk).await?;
+                have += chunk.len() as u64;
+                done += chunk.len() as u64;
+                progress(done, total);
             }
-            let chunk = chunk.map_err(romm_api::Error::from)?;
-            if want_sha1.is_some() {
-                hasher.update(&chunk);
-            }
-            out.write_all(&chunk).await?;
-            have += chunk.len() as u64;
-            done += chunk.len() as u64;
-            progress(done, total);
+            out.flush().await?;
+            out.sync_all().await?;
         }
-        out.flush().await?;
-        out.sync_all().await?;
-        drop(out);
 
         let size_ok = size == 0 || have == size;
         let hash_ok = want_sha1
@@ -325,10 +333,13 @@ pub fn remove(inst: &Installed) -> Result<()> {
         let mut dirs: Vec<PathBuf> = inst
             .files
             .iter()
-            .filter_map(|f| f.parent().map(Path::to_path_buf))
+            // Every folder up to the game's, also those that only hold folders.
+            .flat_map(|f| f.ancestors().skip(1))
+            .filter(|d| d.starts_with(&inst.root))
+            .map(Path::to_path_buf)
             .collect();
         dirs.push(inst.root.clone());
-        dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+        dirs.sort_by_key(|d| (std::cmp::Reverse(d.components().count()), d.clone()));
         dirs.dedup();
         for d in dirs {
             if inside(&d) && d.starts_with(&inst.root) {
@@ -435,6 +446,56 @@ mod tests {
         remove(&inst).unwrap();
         assert!(!game_dir.exists());
         assert!(sys.exists());
+    }
+
+    #[tokio::test]
+    async fn finishes_a_file_that_was_fully_downloaded() {
+        // Nothing is served: like RomM's 416, any request would fail the install.
+        let s = MockServer::start().await;
+        let c = client(&s).await;
+        let dir = tempfile::tempdir().unwrap();
+        let sys = dir.path().join("psx");
+        std::fs::create_dir_all(sys.join("Game (USA)")).unwrap();
+        let data: &[u8] = b"0123456789abcdef";
+        let p = plan(&rom(vec![(1, "Game (USA).chd", data)]), &sys).unwrap();
+        let dest = p.files[0].dest.clone();
+
+        std::fs::write(part_path(&dest), data).unwrap();
+        install(&c, &p, &sys, &AtomicBool::new(false), |_, _| {})
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), data);
+        assert!(!part_path(&dest).exists());
+
+        // The right size but the wrong bytes: still checked, and thrown away.
+        std::fs::remove_file(&dest).unwrap();
+        std::fs::write(part_path(&dest), b"XXXXXXXXXXXXXXXX").unwrap();
+        let e = install(&c, &p, &sys, &AtomicBool::new(false), |_, _| {})
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::Corrupt(_)));
+        assert!(!dest.exists() && !part_path(&dest).exists());
+    }
+
+    #[test]
+    fn removes_folders_that_only_hold_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let sys = dir.path().join("ps3");
+        let root = sys.join("Game");
+        let trophy = root.join("PS3_GAME/TROPDIR/NPWR1/TROPHY.TRP");
+        std::fs::create_dir_all(trophy.parent().unwrap()).unwrap();
+        std::fs::write(&trophy, b"t").unwrap();
+        remove(&Installed {
+            rom_id: 1,
+            system_dir: sys.clone(),
+            root: root.clone(),
+            launch: trophy.clone(),
+            files: vec![trophy],
+            size_bytes: 1,
+            discs: vec![],
+        })
+        .unwrap();
+        assert!(!root.exists() && sys.exists());
     }
 
     #[tokio::test]
