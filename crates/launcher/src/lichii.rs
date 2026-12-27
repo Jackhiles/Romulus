@@ -183,8 +183,11 @@ pub fn launch(emulators: &Path, home: &Path, game: &Path) -> Option<Launch> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
     use sha2::{Digest, Sha256};
+    #[cfg(target_os = "linux")]
     use wiremock::matchers::path;
+    #[cfg(target_os = "linux")]
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn json(name: &str, digest: &str, url: &str) -> String {

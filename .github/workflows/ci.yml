@@ -94,10 +94,12 @@ jobs:
       - run: npm ci && npm run build
         working-directory: ui
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --keep-going --workspace --all-targets -- -D warnings
       - name: Test
-        run: cargo test --workspace
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --no-fail-fast
       - name: Build the installer
+        if: ${{ !cancelled() }}
         run: |
           ui/node_modules/.bin/tauri build --bundles nsis
           cp target/release/bundle/nsis/*-setup.exe Romulus-x86_64-setup.exe
