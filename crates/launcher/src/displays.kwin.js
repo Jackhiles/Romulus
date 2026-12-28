@@ -12,6 +12,8 @@
   const EMULATORS = /retroarch|azahar|citra|cemu|dolphin-emu|pcsx2|duckstation|ppsspp|rpcs3|eden|lichii|melonds|xemu|vita3k|primehack|mame/i
   // Azahar calls its second window just "Azahar" or "... | Secondary Window".
   const SECOND_WINDOW = /gamepad view|secondary window|^azahar$/i
+  // Vita3K's list of games ("Vita3K v0.2.1 ..."), open behind the game's own window.
+  const LIBRARY = /^vita3k\b/i
   const TOP_SCREEN = /top screen$/i
 
   const order = workspace.screenOrder && workspace.screenOrder.length ? workspace.screenOrder : workspace.screens
@@ -169,6 +171,12 @@
     const isSecond = SECOND_WINDOW.test(w.caption) && (known || retrodeck)
     if (!isSecond && !w.fullScreen && (!known || w.dialog)) return
     const id = String(w.internalId)
+    if (known && LIBRARY.test(w.caption)) {
+      // Or it covers the game, which opens after it.
+      if (w.fullScreen) w.fullScreen = false
+      if (w.output.name !== main.name) workspace.sendClientToScreen(w, main)
+      return
+    }
     if (isSecond) {
       delete games[id]
       put(w, second)

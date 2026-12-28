@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 const SCRIPT: &str = include_str!("displays.kwin.js");
 const PLUGIN: &str = "romulus-displays";
 const BROWSE_PLUGIN: &str = "romulus-top-screen";
+const CLOSE_PLUGIN: &str = "romulus-close";
 
 /// What the KWin script is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,7 +80,11 @@ for (let i = 0; i < all.length; i++) {
 /// Ask the game's windows to close, like their close button.
 pub async fn close_games(file: &Path) -> Result<(), String> {
     let js = CLOSE.replace("__PID__", &std::process::id().to_string());
-    load(file, &js, "romulus-close").await
+    load(file, &js, CLOSE_PLUGIN).await?;
+    // It has done its work once it has run.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    unload(CLOSE_PLUGIN).await;
+    Ok(())
 }
 
 async fn load(file: &Path, script: &str, plugin: &str) -> Result<(), String> {
@@ -94,18 +99,16 @@ async fn load(file: &Path, script: &str, plugin: &str) -> Result<(), String> {
     )
     .await?;
     // "i 3": the script's number, negative when it could not be loaded.
-    let id: i64 = reply
+    if !reply
         .strip_prefix("i ")
-        .and_then(|n| n.parse().ok())
-        .filter(|n| *n >= 0)
-        .ok_or_else(|| format!("KWin did not load the script ({reply})"))?;
-    kwin(
-        &format!("/Scripting/Script{id}"),
-        "org.kde.kwin.Script",
-        &["run"],
-    )
-    .await
-    .map(|_| ())
+        .and_then(|n| n.parse::<i64>().ok())
+        .is_some_and(|n| n >= 0)
+    {
+        return Err(format!("KWin did not load the script ({reply})"));
+    }
+    // Not `run` on /Scripting/Script<number>: the number is how many scripts there are, so
+    // after one was unloaded it can be another script's. This starts those not running yet.
+    kwin(SCRIPTING.0, SCRIPTING.1, &["start"]).await.map(|_| ())
 }
 
 /// Stop placing a game's windows.
