@@ -193,4 +193,22 @@ mod tests {
             Ok(_) => panic!("accepted"),
         }
     }
+
+    /// Shows a game in the status of whoever is signed in to Discord here, for some seconds:
+    /// `DISCORD_APP_ID=<id> cargo test -p discord shows_in_real -- --ignored`
+    #[test]
+    #[ignore = "changes the status in a running Discord"]
+    fn shows_in_real_discord() {
+        let id = std::env::var("DISCORD_APP_ID").unwrap();
+        let game = crate::Game {
+            name: "Mickey's Speedway USA".into(),
+            system: "Nintendo 64".into(),
+            cover: None,
+            started: 1_798_487_000,
+        };
+        let mut c = Connection::open(&id).unwrap();
+        c.set_activity(Some(&game.activity())).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        c.set_activity(None).unwrap();
+    }
 }
