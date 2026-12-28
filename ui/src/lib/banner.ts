@@ -3,6 +3,8 @@
 // that into WebGL. The chip has six "combiners" that mix textures and colours one after the
 // other: each material gets a shader written from its six.
 
+import type { Layout } from './channel'
+
 /** Numbers per corner, as crates/banner/src/scene.rs packs them. */
 const STRIDE = 22
 /** Bones one draw can have: the chip's limit. */
@@ -66,11 +68,17 @@ export interface Scene {
   ))[]
 }
 
-/** The scene and its large parts; null for an empty answer. */
-export function unpack(data: ArrayBuffer): { scene: Scene; blob: ArrayBuffer } | null {
+/** What was read of a game, a model or a flat picture, and its large parts. */
+export interface Unpacked {
+  scene: Scene | Layout
+  blob: ArrayBuffer
+}
+
+/** Null for an empty answer. */
+export function unpack(data: ArrayBuffer): Unpacked | null {
   if (data.byteLength < 8) return null
   const n = new DataView(data).getUint32(0, true)
-  const scene = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, n))) as Scene
+  const scene = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, n))) as Scene | Layout
   return { scene, blob: data.slice(4 + n) }
 }
 

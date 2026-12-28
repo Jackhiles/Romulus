@@ -250,9 +250,14 @@ The window takes no input. Closing the main window ends the app.
 **Banners.** `crates/banner` reads what a 3DS shows for a game on its menu from the game's file
 (ExeFS `banner`): the CGFX model with its textures and movement, and the CWAV tune as WAV. The
 common part and one language's are put together. `game_banner` sends it as one binary message
-(`Scene::encode`), empty when there is none (then the box is shown). `ui/src/lib/banner.ts` draws it
+(`Banner::picture`), empty when there is none (then the box is shown). `ui/src/lib/banner.ts` draws it
 with WebGL: each material's six texture combiners become a fragment shader. Lighting is only
-approximate, and all banners share one canvas. `banner_tune` plays the tune once, never over a
+approximate, and all banners share one canvas. A Wii game's `opening.bnr` is taken out of
+the disc by RetroDECK's `dolphin-tool` (`launcher::wii`, a quarter of a second) and kept in the
+cache folder `banners`; its layout (BRLYT, BRLAN, TPL) becomes a `Layout`, drawn by
+`ui/src/lib/channel.ts`, without texts and distortions and without the quarter that the Wii
+Menu's buttons cover. A Wii U game's `bootTvTex.tga` is a `Layout` of one picture, read from the
+ZArchive. `banner_tune` plays the tune once, never over a
 game's own music. `BANNER_GAMES=/folder BANNER_OUT=/folder cargo test -p banner -- --ignored`
 reads real games and keeps the results; `/?top&banner=<address of a .scene file>` shows one with
 the mock.

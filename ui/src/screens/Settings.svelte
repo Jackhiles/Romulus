@@ -520,7 +520,7 @@
       rows.push({
         kind: 'toggle',
         label: 'Console menu banners',
-        note: '3DS games on this device show their 3D model from the 3DS menu on the big display',
+        note: '3DS, Wii and Wii U games on this device look as in their console’s menu on the big display',
         on: s.banners,
         set: (on) => patch({ banners: on }),
       })
@@ -617,7 +617,7 @@
       rows.push({
         kind: 'toggle',
         label: 'Console menu tunes',
-        note: 'Plays a 3DS game’s short tune with its banner, at the music volume',
+        note: 'Plays a 3DS, Wii or Wii U game’s short tune with its banner, at the music volume',
         on: s.banner_tunes,
         set: (on) => patch({ banner_tunes: on }),
       })

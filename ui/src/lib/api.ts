@@ -100,7 +100,7 @@ export interface Settings {
   music_volume: number
   menu_sounds: boolean
   menu_sounds_volume: number
-  /** On two displays, 3DS games as on their console's menu, and the tune with it. */
+  /** On two displays, 3DS, Wii and Wii U games as on their console's menu, and the tune with it. */
   banners: boolean
   banner_tunes: boolean
   /** Say when a friend starts a game. */

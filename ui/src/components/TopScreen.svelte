@@ -6,7 +6,7 @@
   import { onDestroy } from 'svelte'
   import { fade } from 'svelte/transition'
   import { achievements, api, assetUrl, banner, onGame, type Achievements, type RomDetail } from '../lib/api'
-  import { unpack, type Scene } from '../lib/banner'
+  import { unpack, type Unpacked } from '../lib/banner'
   import { screenshots } from '../lib/details.svelte'
   import { hueOf } from '../lib/format'
   import { applyLook, look } from '../lib/look.svelte'
@@ -22,6 +22,8 @@
   const NEXT_PICTURE = 9000
   /** Its tune plays for a game that is looked at this long (ms). */
   const TUNE = 350
+  /** Longer than reading most of them takes (ms). */
+  const BOX = 700
   /** A game's own pictures replace the wall of covers after this long (ms). */
   const OWN_ART = 8000
   const COLUMNS = 8
@@ -37,7 +39,7 @@
   let progress = $state.raw<Achievements | null>(null)
   let playing = $state<number | null>(null)
   /** The game as on its console's menu; null: its box, undefined: not known yet. */
-  let model = $state.raw<{ scene: Scene; blob: ArrayBuffer } | null | undefined>(undefined)
+  let model = $state.raw<Unpacked | null | undefined>(undefined)
 
   const status = new TopStatus()
   const date = $derived(new Date(status.now).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }))
@@ -105,11 +107,14 @@
     }
     let alive = true
     let later: ReturnType<typeof setTimeout> | undefined
+    // The box meanwhile, if it takes long.
+    const box = setTimeout(() => (model = null), BOX)
     let tuned = false
     banner
       .scene(id)
       .then((d) => {
         if (!alive) return
+        clearTimeout(box)
         model = unpack(d)
         if (!model) return
         later = setTimeout(() => {
@@ -121,6 +126,7 @@
     return () => {
       alive = false
       clearTimeout(later)
+      clearTimeout(box)
       if (tuned) banner.tune(null).catch(() => {})
     }
   })

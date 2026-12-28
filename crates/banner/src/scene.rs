@@ -157,25 +157,33 @@ impl Scene {
     /// One message: the length of the JSON, the JSON, and from the next multiple of 4 the
     /// blob.
     pub fn encode(&self) -> Vec<u8> {
-        // Plain numbers and text: can't fail.
-        let mut json = serde_json::to_vec(self).unwrap_or_default();
-        while !json.len().is_multiple_of(4) {
-            json.push(b' ');
-        }
-        let mut out = Vec::with_capacity(4 + json.len() + self.blob.len());
-        out.extend((json.len() as u32).to_le_bytes());
-        out.extend(json);
-        out.extend(&self.blob);
-        out
+        pack(self, &self.blob)
     }
 
     /// Add to the blob; where it is.
     pub(crate) fn put(&mut self, d: impl IntoIterator<Item = u8>) -> usize {
-        while !self.blob.len().is_multiple_of(4) {
-            self.blob.push(0);
-        }
-        let at = self.blob.len();
-        self.blob.extend(d);
-        at
+        put(&mut self.blob, d)
     }
+}
+
+pub(crate) fn put(blob: &mut Vec<u8>, d: impl IntoIterator<Item = u8>) -> usize {
+    while !blob.len().is_multiple_of(4) {
+        blob.push(0);
+    }
+    let at = blob.len();
+    blob.extend(d);
+    at
+}
+
+pub(crate) fn pack(head: &impl Serialize, blob: &[u8]) -> Vec<u8> {
+    // Plain numbers and text: can't fail.
+    let mut json = serde_json::to_vec(head).unwrap_or_default();
+    while !json.len().is_multiple_of(4) {
+        json.push(b' ');
+    }
+    let mut out = Vec::with_capacity(4 + json.len() + blob.len());
+    out.extend((json.len() as u32).to_le_bytes());
+    out.extend(json);
+    out.extend(blob);
+    out
 }

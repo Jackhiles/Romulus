@@ -16,7 +16,7 @@ describe('unpack', () => {
     d.set(json, 4)
     d.set([7, 8, 9], 104)
     const u = unpack(d.buffer)!
-    expect(u.scene.draws).toEqual([])
+    expect((u.scene as Scene).draws).toEqual([])
     expect([...new Uint8Array(u.blob)]).toEqual([7, 8, 9])
   })
   it('knows a game without one', () => expect(unpack(new ArrayBuffer(0))).toBeNull())

@@ -1,11 +1,13 @@
 <script lang="ts">
-  // A game as its console's own menu shows it: the 3D model, turning a little and moving as
-  // it does there (lib/banner.ts).
+  // A game as its console's own menu shows it: a 3DS game's 3D model, turning a little and
+  // moving as it does there (lib/banner.ts), a Wii game's channel or a Wii U game's picture
+  // (lib/channel.ts).
   import { onMount } from 'svelte'
-  import { BannerView, bannerCanvas, type Scene } from '../lib/banner'
+  import { BannerView, bannerCanvas, type Scene, type Unpacked } from '../lib/banner'
+  import { ChannelView, type Layout } from '../lib/channel'
   import { look } from '../lib/look.svelte'
 
-  let { data, onfail }: { data: { scene: Scene; blob: ArrayBuffer }; onfail: () => void } = $props()
+  let { data, onfail }: { data: Unpacked; onfail: () => void } = $props()
 
   /** How far it turns to either side (radians), and how long there and back takes (s). */
   const TURN = 0.42
@@ -13,12 +15,22 @@
 
   let place: HTMLDivElement
 
+  /** Flat pictures: width by height. */
+  const flat = $derived('panes' in data.scene ? data.scene.size : null)
+  /** Without movement a channel is shown as it is once everything has come in. */
+  const still = (l: Layout) => (l.start ? l.start.frames / 60 : 0)
+
   onMount(() => {
-    let view: BannerView
+    let view: BannerView | ChannelView
+    /** Seconds. */
+    let rest = 0
     let canvas: HTMLCanvasElement
     try {
       canvas = bannerCanvas()
-      view = new BannerView(data, TURN)
+      if ('panes' in data.scene) {
+        rest = still(data.scene)
+        view = new ChannelView({ scene: data.scene, blob: data.blob })
+      } else view = new BannerView({ scene: data.scene as Scene, blob: data.blob }, TURN)
     } catch (e) {
       console.warn('banner:', e)
       onfail()
@@ -37,9 +49,9 @@
     const draw = (now: number) => {
       if (!mine()) return
       const t = Math.max(now - start, 0) / 1000
-      const still = look.reduce_motion
-      view.draw(still ? 0 : t, still ? -0.2 : -TURN * Math.cos((t * 2 * Math.PI) / ROUND))
-      if (!still) frame = requestAnimationFrame(draw)
+      const quiet = look.reduce_motion
+      view.draw(quiet ? rest : t, quiet ? -0.2 : -TURN * Math.cos((t * 2 * Math.PI) / ROUND))
+      if (!quiet) frame = requestAnimationFrame(draw)
     }
     draw(start)
     const resized = () => {
@@ -57,13 +69,25 @@
   })
 </script>
 
-<div bind:this={place}></div>
+<div bind:this={place} class:flat style:aspect-ratio={flat ? `${flat[0]} / ${flat[1]}` : null}></div>
 
 <style>
   div {
     width: 100%;
     height: 100%;
     animation: appear 420ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  .flat {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 92%;
+    height: auto;
+    border-radius: 3vh;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 0.5vh rgb(255 255 255 / 0.85),
+      0 3vh 7vh rgb(0 0 0 / 0.6);
   }
   div :global(canvas) {
     display: block;

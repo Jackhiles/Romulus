@@ -99,11 +99,13 @@ In the Deck's **Desktop Mode** with a display connected, turn on Settings → Ap
 handheld's. The Deck shows your games as large tiles that you flick through by touch or with the
 controller: tap one to select it, and again (or **A**) to start it. Systems, collections and
 tools have their own tabs, and **View** changes the tile size. The big display shows the
-selected game's box, facts and achievements in front of a wall of your covers. A 3DS game on
-this device shows the moving 3D model from the 3DS menu instead of its box and plays its short
-tune; Settings → Appearance → **Console menu banners** and Sound → **Console menu tunes** turn
-that off. They are read from the game's file, which must be a decrypted `.3ds`, `.cci`, `.cxi` or
-`.app`. Games open on the big display. Wii U games show the GamePad on the Deck's
+selected game's box, facts and achievements in front of a wall of your covers. 3DS, Wii
+and Wii U games on this device show what their console's own menu does instead of the box, and
+play its short tune: the moving 3D model of a 3DS game, the channel of a Wii game, the starting
+picture of a Wii U game. Settings → Appearance → **Console menu banners** and Sound → **Console menu tunes** turn
+that off. They are read from the game's file: a decrypted `.3ds`, `.cci`, `.cxi` or `.app`, any
+Wii disc image RetroDECK's Dolphin opens, or a `.wua` or unpacked Wii U game (`.wux` and `.wud`
+are encrypted). Games open on the big display. Wii U games show the GamePad on the Deck's
 own screen and 3DS games the touch screen, so you can use them by touch. DS games are split,
 the upper screen on the big display and the touch screen on the Deck, when the big display is
 arranged directly above the Deck's in the desktop's display settings. For every other

@@ -51,6 +51,8 @@ pub mod trouble;
 pub mod two_screens;
 #[cfg(feature = "desktop")]
 pub mod vita;
+#[cfg(feature = "desktop")]
+pub mod wii;
 pub mod winsaves;
 
 #[cfg(feature = "desktop")]

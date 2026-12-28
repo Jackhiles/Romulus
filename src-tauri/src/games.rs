@@ -6,7 +6,6 @@ use launcher::{Installed, RetroDeck};
 use library_cache::{Cache, QueuedSession};
 use romm_api::{Client, PlaySession};
 use serde::Serialize;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -84,12 +83,8 @@ pub(crate) fn is_installed(cache: &Mutex<Cache>, rom_id: i64) -> bool {
     record(cache, rom_id).is_some()
 }
 
-/// The file that starts the game, when it is on this device.
-pub(crate) fn launch_file(cache: &Mutex<Cache>, rom_id: i64) -> Option<PathBuf> {
-    record(cache, rom_id).map(|i| i.launch)
-}
-
-fn record(cache: &Mutex<Cache>, rom_id: i64) -> Option<Installed> {
+/// The game's install, when it is on this device.
+pub(crate) fn record(cache: &Mutex<Cache>, rom_id: i64) -> Option<Installed> {
     let json = lock(cache).install(rom_id).ok()??;
     serde_json::from_str(&json).ok()
 }

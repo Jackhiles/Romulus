@@ -1,24 +1,78 @@
 //! What the console's own menu shows for a game, for the big display (`TopScreen.svelte`):
-//! a 3DS game's model and tune, read from the game's file (`crates/banner`).
+//! a 3DS game's model and tune, a Wii game's channel or a Wii U game's picture and sound,
+//! read from the game's file (`crates/banner`).
 
 use crate::state::{AppState, lock};
+use banner::Banner;
+#[cfg(target_os = "linux")]
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::State;
 use tauri::ipc::Response;
 
-/// The game's file, when it is on this device and could have a banner.
-async fn file(state: &AppState, rom_id: i64) -> Option<PathBuf> {
+/// Where to read it.
+enum Source {
+    Game(PathBuf),
+    /// A Wii disc's `opening.bnr`.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Opening(PathBuf),
+}
+
+/// None when the game isn't on this device or can't have one.
+async fn source(state: &AppState, rom_id: i64) -> Option<Source> {
     let cache = state.session.read().await.as_ref()?.cache.clone();
-    crate::games::launch_file(&cache, rom_id).filter(|p| banner::supported(p))
+    let game = crate::games::record(&cache, rom_id)?;
+    if banner::supported(&game.launch) {
+        return Some(Source::Game(game.launch));
+    }
+    #[cfg(target_os = "linux")]
+    if launcher::wii::is_disc(&game.system_dir, &game.launch) {
+        let dir = state.paths.cache_dir.join("banners");
+        return opening(&dir, rom_id, &game.launch)
+            .await
+            .map(Source::Opening);
+    }
+    None
+}
+
+/// Taken out of the disc once and kept, until the game's file is another.
+#[cfg(target_os = "linux")]
+async fn opening(dir: &Path, rom_id: i64, game: &Path) -> Option<PathBuf> {
+    let changed = std::fs::metadata(game).and_then(|m| m.modified()).ok()?;
+    let changed = changed
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let kept = dir.join(format!("{rom_id}-{changed}.bnr"));
+    // One at a time, however fast someone moves through the games.
+    static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _busy = BUSY.lock().await;
+    if kept.is_file() {
+        return Some(kept);
+    }
+    match launcher::wii::opening(game, &kept).await {
+        Ok(()) => Some(kept),
+        Err(e) => {
+            tracing::debug!("no channel for {}: {e}", game.display());
+            None
+        }
+    }
 }
 
 async fn read<T: Send + 'static>(
-    file: PathBuf,
-    get: impl FnOnce(&banner::Banner) -> banner::Result<T> + Send + 'static,
+    source: Source,
+    get: impl FnOnce(&Banner) -> banner::Result<T> + Send + 'static,
 ) -> Option<T> {
+    let (Source::Game(file) | Source::Opening(file)) = &source;
     let name = file.display().to_string();
-    let read = move || banner::read(&file)?.map(|b| get(&b)).transpose();
+    let read = move || {
+        let found = match source {
+            Source::Game(f) => banner::read(&f)?,
+            Source::Opening(f) => Some(Banner::from_opening(&std::fs::read(f)?)?),
+        };
+        found.map(|b| get(&b)).transpose()
+    };
     match tauri::async_runtime::spawn_blocking(read).await {
         Ok(Ok(found)) => found,
         // Not worth a message: the box is shown instead.
@@ -33,12 +87,14 @@ async fn read<T: Send + 'static>(
     }
 }
 
-/// The model as `banner::Scene::encode` packs it; nothing when there is none.
+/// The model or picture as `Banner::picture` packs it; nothing when there is none.
 #[tauri::command]
 pub async fn game_banner(state: State<'_, AppState>, rom_id: i64) -> Result<Response, String> {
-    let on = lock(&state.config).banners;
-    let found = match file(&state, rom_id).await.filter(|_| on) {
-        Some(f) => read(f, |b| b.scene().map(|s| s.encode())).await,
+    if !lock(&state.config).banners {
+        return Ok(Response::new(Vec::new()));
+    }
+    let found = match source(&state, rom_id).await {
+        Some(s) => read(s, Banner::picture).await,
         None => None,
     };
     Ok(Response::new(found.unwrap_or_default()))
@@ -70,8 +126,8 @@ pub async fn banner_tune(state: State<'_, AppState>, rom_id: Option<i64>) -> Res
     if !on || !free() {
         return Ok(());
     }
-    if let Some(f) = file(&state, id).await
-        && let Some(tune) = read(f, banner::Banner::tune).await
+    if let Some(f) = source(&state, id).await
+        && let Some(tune) = read(f, Banner::tune).await
         && free()
     {
         state.music.tune(tune);
