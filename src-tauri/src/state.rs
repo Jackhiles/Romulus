@@ -37,7 +37,8 @@ pub struct AppState {
     /// Its emulator is open (`playing` lasts until the save is synced).
     pub game_open: AtomicBool,
     /// Romulus runs in Desktop Mode only to play one game on two screens (two_screens.rs).
-    pub two_screens: Arc<AtomicBool>,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub two_screens: AtomicBool,
     /// A controller is connected.
     pub pad_connected: Arc<AtomicBool>,
     /// Downloads waiting their turn, in order.
@@ -81,7 +82,7 @@ impl AppState {
             downloads: Mutex::new(Default::default()),
             playing: AtomicBool::new(false),
             game_open: AtomicBool::new(false),
-            two_screens: Arc::default(),
+            two_screens: AtomicBool::new(false),
             pad_connected: Arc::default(),
             queue: Mutex::new(Default::default()),
             download_worker: AtomicBool::new(false),
