@@ -35,6 +35,8 @@ pub struct Status {
     gaming_mode: bool,
     /// "linux" or "android": the UI hides what doesn't apply.
     platform: &'static str,
+    /// The running game can show in Discord.
+    discord: bool,
 }
 
 #[tauri::command]
@@ -67,6 +69,7 @@ pub async fn status(state: State<'_, AppState>) -> Res<Status> {
         in_steam: !cfg!(target_os = "android") && crate::steam::has_shortcut(),
         gaming_mode: !cfg!(target_os = "android") && crate::steam::in_gaming_mode(),
         platform: std::env::consts::OS,
+        discord: !cfg!(target_os = "android") && !app::DISCORD_APP_ID.is_empty(),
     })
 }
 
@@ -746,6 +749,7 @@ pub struct SettingsPatch {
     banner_tunes: Option<bool>,
     friend_alerts: Option<bool>,
     share_activity: Option<bool>,
+    discord: Option<bool>,
     keep_ready: Option<Vec<String>>,
     theme: Option<String>,
     accent: Option<String>,
@@ -859,6 +863,10 @@ pub fn update_settings(
         }
         if let Some(v) = patch.share_activity {
             cfg.share_activity = v;
+        }
+        if let Some(v) = patch.discord {
+            cfg.discord = v;
+            state.discord.set_enabled(v);
         }
         if let Some(v) = patch.keep_ready {
             if !v.iter().all(|l| crate::ready::valid(l)) {

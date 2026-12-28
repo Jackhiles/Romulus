@@ -40,6 +40,8 @@ pub struct Config {
     pub friend_alerts: bool,
     /// Tell RomM what is being played, so others on the server see it.
     pub share_activity: bool,
+    /// Show the running game in the user's Discord status.
+    pub discord: bool,
     /// Lists whose games are downloaded by themselves (see ready.rs): `playing`, `backlog`,
     /// `favourites`, `collection:<id>`, `smart:<id>`.
     pub keep_ready: Vec<String>,
@@ -114,6 +116,7 @@ impl Default for Config {
             banner_tunes: true,
             friend_alerts: true,
             share_activity: true,
+            discord: false,
             web_gamepad: false,
             last_run_version: None,
             retrodeck_roms: None,

@@ -360,6 +360,17 @@ decky-romm-sync. Save states, BIOS and other standalone emulators came later.
   game. A state that comes from RomM keeps its time, so that the newest can be told. The save
   is copied to `backups/<rom>/<stamp>-before-continue` first.
 
+## Discord status
+
+`crates/discord` talks to the Discord app on the same device over its local socket (a pipe on
+Windows): a handshake with `DISCORD_APP_ID` (`src-tauri/src/app.rs`), then `SET_ACTIVITY` with
+the game, system and start time. A thread connects only while a game runs and the setting
+`discord` is on, sends the status again every 30 seconds (Discord may start or restart
+meanwhile), and clears it and disconnects when the game ends. No sign-in is involved.
+Discord loads cover art itself, so only covers from public sites are sent (`COVER_HOSTS`),
+never an address of the user's RomM server or one with a query (ScreenScraper's can hold a
+login). Without an app ID the setting is hidden. Android has no such socket.
+
 ## Keep ready, friends' history and failed starts
 
 - `src-tauri/src/ready.rs` queues missing games of the chosen lists after each library sync.

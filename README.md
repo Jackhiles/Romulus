@@ -20,7 +20,8 @@ layouts) has your play stats from every device, who is playing right now and Rom
 notifications; while you play, RomM shows the game as being played. Friends with an
 account on your RomM server show on the home screen while they play, with a pop-up when
 one starts a game; Settings → Library & account turns the pop-ups off, or hides what you
-are playing. Activity → **Friends** also lists what they played in the last four weeks and
+are playing. The same page has **Show games in Discord** (off at first): your Discord status
+then shows the running game. Activity → **Friends** also lists what they played in the last four weeks and
 compares play time, as far as this device saw it (RomM only shares who is playing right
 now). **Continue** (Select on a game's page) starts a game from its newest save state, also
 one made on another device; it works with RetroArch, PCSX2, DuckStation, PPSSPP and Dolphin.

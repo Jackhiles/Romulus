@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["src-tauri", "src-tauri/plugins/android-host", "crates/romm-api", "crates/library-cache", "crates/updater", "crates/launcher", "crates/sync", "crates/music", "crates/banner"]
+members = ["src-tauri", "src-tauri/plugins/android-host", "crates/romm-api", "crates/library-cache", "crates/updater", "crates/launcher", "crates/sync", "crates/music", "crates/banner", "crates/discord"]
 # The PS Vita app has its own workspace (nightly toolchain, VitaSDK); see vita/README.md.
 exclude = ["vita"]
 
@@ -19,6 +19,7 @@ launcher = { path = "crates/launcher" }
 sync = { path = "crates/sync" }
 music = { path = "crates/music" }
 banner = { path = "crates/banner" }
+discord = { path = "crates/discord" }
 
 # Only what the library crates need on every platform (the PS Vita included); crates that
 # start processes or want the multi-threaded runtime add those features themselves.

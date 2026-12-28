@@ -28,6 +28,9 @@ finish-args:
   - --filesystem=/media
   - --filesystem=~/.var/app/net.retrodeck.retrodeck
   - --filesystem=/var/lib/flatpak/app/net.retrodeck.retrodeck:ro
+  # Discord status: Discord's socket, as a normal program and as a Flatpak.
+  - --filesystem=xdg-run/discord-ipc-0
+  - --filesystem=xdg-run/app/com.discordapp.Discord:create
   - --talk-name=org.freedesktop.Flatpak
   - --talk-name=org.freedesktop.secrets
 modules:

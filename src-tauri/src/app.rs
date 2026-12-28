@@ -9,6 +9,10 @@ pub const APP_ID: &str = "romulus";
 /// The app identifier (tauri.conf.json `identifier`, the Flatpak and Android app id).
 pub const APP_IDENTIFIER: &str = "io.github.jackhiles.romulus";
 pub const RELEASE_REPO: &str = "Jackhiles/Romulus";
+/// Romulus' application ID at Discord (https://discord.com/developers/applications); it is
+/// public, not a secret. The application's name there is what Discord shows. Empty: no
+/// Discord status, and no setting for it.
+pub const DISCORD_APP_ID: &str = "";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn user_agent() -> String {

@@ -60,6 +60,22 @@ pub fn heartbeat(app: AppHandle, client: Client, device: Option<String>, rom_id:
     });
 }
 
+/// Show the game in Discord, if the user wants that, until `state.discord` is told it ended.
+pub fn show_in_discord(st: &AppState, cache: &Mutex<Cache>, rom_id: i64) {
+    let (row, json) = match lock(cache).rom(rom_id) {
+        Ok(Some(r)) => r,
+        Ok(None) => return,
+        Err(e) => return tracing::warn!("no Discord status for rom {rom_id}: {e}"),
+    };
+    let field = |k: &str| json[k].as_str().unwrap_or_default().to_string();
+    st.discord.set_game(Some(discord::Game {
+        name: row.title,
+        system: field("platform_display_name"),
+        cover: Some(field("url_cover")),
+        started: OffsetDateTime::now_utc().unix_timestamp(),
+    }));
+}
+
 /// Add a session from this device to the play log.
 pub fn log_session(cache: &Mutex<Cache>, rom_id: i64, start: OffsetDateTime, duration_ms: u64) {
     if let Err(e) = lock(cache).log_play(rom_id, start.unix_timestamp(), duration_ms as i64, None) {

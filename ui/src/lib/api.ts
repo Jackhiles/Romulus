@@ -19,6 +19,8 @@ export interface Status {
   gaming_mode: boolean
   /** Rust's target OS: "linux", "android", ... */
   platform: string
+  /** The running game can show in Discord. */
+  discord: boolean
 }
 
 /** RetroDECK folders Romulus can't write to (a Flatpak without access to them). */
@@ -111,6 +113,7 @@ export interface Settings {
   friend_alerts: boolean
   /** Let others on the RomM server see what is being played. */
   share_activity: boolean
+  discord: boolean
   /** Lists whose games are downloaded by themselves: playing, backlog, favourites, collection:ID, smart:ID. */
   keep_ready: string[]
   systems_view: SystemsView

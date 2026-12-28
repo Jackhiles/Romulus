@@ -1697,6 +1697,7 @@ pub async fn play_rom(
     );
     if disc_install.is_none() {
         crate::social::heartbeat(app.clone(), client.clone(), device.clone(), rom_id);
+        crate::social::show_in_discord(&state, &cache, rom_id);
     }
 
     tauri::async_runtime::spawn(async move {
@@ -1753,6 +1754,7 @@ pub async fn play_rom(
         app.state::<AppState>()
             .game_open
             .store(false, Ordering::SeqCst);
+        app.state::<AppState>().discord.set_game(None);
         crate::panel::end();
         crate::displays::end(&app.state::<AppState>()).await;
         // Romulus' own copy of the state.

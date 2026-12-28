@@ -54,6 +54,7 @@ pub struct AppState {
     /// Friends playing right now, as last checked (see social.rs).
     pub friends: Mutex<Vec<crate::social::Activity>>,
     pub music: music::Player,
+    pub discord: discord::Presence,
     /// The game whose music is playing.
     pub music_for: Mutex<Option<i64>>,
     /// Plain HTTP client for GitHub (updater).
@@ -72,6 +73,13 @@ impl AppState {
             .connect_timeout(std::time::Duration::from_secs(15))
             .build()
             .unwrap_or_default();
+        // Discord on Android has nothing to connect to.
+        let discord_id = if cfg!(target_os = "android") {
+            ""
+        } else {
+            app::DISCORD_APP_ID
+        };
+        let discord = discord::Presence::new(discord_id, config.discord);
         let playing = Arc::new(AtomicBool::new(false));
         let away = Arc::new(AtomicBool::new(false));
         let quiet = {
@@ -99,6 +107,7 @@ impl AppState {
             remote_requests: Mutex::default(),
             friends: Mutex::default(),
             music: music::Player::new(music_volume, quiet),
+            discord,
             music_for: Mutex::new(None),
             http,
         }

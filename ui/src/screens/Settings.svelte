@@ -480,6 +480,17 @@
         on: s.share_activity,
         set: (on) => patch({ share_activity: on }),
       },
+      ...(status?.discord
+        ? [
+            {
+              kind: 'toggle',
+              label: 'Show games in Discord',
+              note: 'Your Discord status shows the game, its system and how long you’ve played',
+              on: s.discord,
+              set: (on) => patch({ discord: on }),
+            } satisfies Row,
+          ]
+        : []),
       { kind: 'link', label: 'Storage', note: 'Space used by downloaded games; free some up', run: () => push({ name: 'storage' }) },
     ]
     if (access?.read_only.length) {
