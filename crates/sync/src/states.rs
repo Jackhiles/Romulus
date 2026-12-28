@@ -448,8 +448,10 @@ fn replace(
     made: Option<i64>,
 ) -> Result<()> {
     let path = set.dir.join(name);
+    // One folder for the state and its thumbnail, also when the second changes in between.
+    let label = format!("{}-{reason}", stamp());
     if path.is_file() {
-        backup_file(ctx, rom_id, reason, name, &std::fs::read(&path)?)?;
+        backup_file(ctx, rom_id, &label, name, &std::fs::read(&path)?)?;
     }
     std::fs::create_dir_all(&set.dir)?;
     let tmp = set.dir.join(format!("{name}.romulus-tmp"));
@@ -460,7 +462,7 @@ fn replace(
     std::fs::rename(&tmp, &path)?;
     let shot = format!("{name}.png");
     if let Ok(png) = std::fs::read(set.dir.join(&shot)) {
-        backup_file(ctx, rom_id, reason, &shot, &png)?;
+        backup_file(ctx, rom_id, &label, &shot, &png)?;
         std::fs::remove_file(set.dir.join(&shot))?;
     }
     Ok(())
@@ -496,13 +498,13 @@ fn local_time(p: &Path) -> Option<i64> {
     Some(OffsetDateTime::from(t).unix_timestamp())
 }
 
-/// Copy a file into `<backups>/states/<rom>/<time>-<reason>/`.
-fn backup_file(ctx: &Ctx<'_>, rom_id: i64, reason: &str, name: &str, bytes: &[u8]) -> Result<()> {
+/// Copy a file into `<backups>/states/<rom>/<label>/`; the label is `<time>-<reason>`.
+fn backup_file(ctx: &Ctx<'_>, rom_id: i64, label: &str, name: &str, bytes: &[u8]) -> Result<()> {
     let dir = ctx
         .backups
         .join("states")
         .join(rom_id.to_string())
-        .join(format!("{}-{reason}", stamp()));
+        .join(label);
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join(name), bytes)?;
     Ok(())
@@ -612,7 +614,7 @@ pub async fn sync(
                 let bytes = std::fs::read(&path)?;
                 if let Some(old) = &server_bytes {
                     // RomM keeps it too, but keep the replaced version where restores are.
-                    backup_file(ctx, rom_id, "romm-version", name, old)?;
+                    backup_file(ctx, rom_id, &format!("{}-romm-version", stamp()), name, old)?;
                 }
                 let up = ctx
                     .client
