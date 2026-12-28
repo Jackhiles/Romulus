@@ -64,7 +64,8 @@ export function gameFacts(data: Record<string, any> | null | undefined): Facts {
     year,
     developer: first(m.developers) ?? first(m.companies) ?? first(m.publishers),
     genre: first(m.genres, 2),
-    players: typeof m.player_count === 'string' && m.player_count ? m.player_count : null,
+    // RomM has the word "null" for some games.
+    players: typeof m.player_count === 'string' && /\d/.test(m.player_count) ? m.player_count : null,
     rating: typeof r === 'number' && r > 0 ? Math.round(Math.min(r, 100) / 10) / 2 : null,
   }
 }

@@ -33,6 +33,7 @@ describe('gameFacts', () => {
   it('falls back and tolerates missing data', () => {
     expect(gameFacts({ metadatum: { companies: ['Sega'], first_release_date: 725760000 } }).developer).toBe('Sega')
     expect(gameFacts({ metadatum: { first_release_date: 725760000 } }).year).toBe('1992')
+    expect(gameFacts({ metadatum: { player_count: 'null' } }).players).toBeNull()
     expect(gameFacts(null)).toEqual({ year: null, developer: null, genre: null, players: null, rating: null })
   })
   it('hueOf is stable', () => {
