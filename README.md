@@ -177,6 +177,26 @@ rounded look in the spirit of handheld console home menus. It also sets the high
 colour, the UI size, the clock format, battery and network in the top bar, and **Reduce
 effects** (no screenshot backdrops or animations, for older hardware).
 
+## Sound packs
+
+Replace the menu sounds, add music to the menus, or both. In Settings → Sound, **Sound packs
+folder** opens the folder; make a folder in it for each pack, with sound files named after
+what they are for:
+
+| File | When it plays |
+|---|---|
+| `move` | The cursor moves |
+| `select` | Something is chosen |
+| `back` | Going back |
+| `tab` | Switching tabs or pages |
+| `error` | Something went wrong |
+| `launch` | A game starts |
+| `music` | Over and over in the menus |
+
+They can be `.wav`, `.ogg`, `.mp3` or `.flac` (`move.wav`, `music.mp3`), and what is missing
+keeps the built-in sound. Then choose it under **Sound pack**. The menu music makes way for
+running games, their own music and tunes, and other windows. Not on Android.
+
 ## Where files go
 
 | What | Where |
@@ -187,6 +207,7 @@ effects** (no screenshot backdrops or animations, for older hardware).
 | Logs | `~/.local/state/romulus/logs/` |
 | Save backups | `~/.local/share/romulus/backups/<game id>/` (every save Romulus replaces, and Windows games' saves each time you play; restore from Settings → Saves & BIOS → Save backups); replaced save states in `backups/states/<game id>/` |
 | Your own game music | `~/.local/share/romulus/music/` (a file named like the game, e.g. `Katamari Damacy.mp3`) |
+| Sound packs | `~/.local/share/romulus/sound-packs/` (a folder for each, see [Sound packs](#sound-packs)) |
 | Lichii, when installed from Settings | `~/.local/share/romulus/emulators/lichii/`; its keys, firmware and saves are in its own folder, `~/.local/share/lichii/` |
 | Windows games' Wine prefixes (their saves) | `~/.local/share/romulus/proton/<game id>/` (kept when a game is removed) |
 | Credentials | `~/.config/romulus/credentials.json` (readable only by you) |

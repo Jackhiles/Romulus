@@ -37,6 +37,8 @@ const settings = {
   music_volume: 40,
   menu_sounds: true,
   menu_sounds_volume: 50,
+  sound_pack: '',
+  menu_music: true,
   banners: true,
   banner_tunes: true,
   friend_alerts: true,
@@ -265,6 +267,16 @@ const handlers: Record<string, (a: any) => unknown> = {
   preview_music: () => false,
   stop_music: () => null,
   play_sound: () => false,
+  sound_packs: () => ({
+    folder: '/home/me/.local/share/romulus/sound-packs',
+    packs: location.search.includes('nopacks') ? [] : [
+      { name: 'Arcade', sounds: 6, music: false },
+      { name: 'Lounge', sounds: 0, music: true },
+      { name: 'Wii', sounds: 4, music: true },
+    ],
+    broken: settings.sound_pack === 'Wii' ? ['back.ogg'] : [],
+  }),
+  open_sound_packs: () => null,
   achievements: () => ({ total: 3, earned: 1, earned_hardcore: 0, points_total: 30, points_earned: 10, list: [
     { title: 'Piece Be With You', description: 'Clear the first area', points: 10, badge: null, earned: true, earned_at: '2026-10-09 02:54:14' },
     { title: 'Wise Guy', description: 'Talk to everyone', points: 10, badge: null, earned: false, earned_at: null },

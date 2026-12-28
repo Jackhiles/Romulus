@@ -9,13 +9,14 @@
   import Backdrop from '../components/Backdrop.svelte'
   import Footer from '../components/Footer.svelte'
   import Header from '../components/Header.svelte'
-  import { api, onEdenProgress, onLichiiProgress, onUpdateProgress, type EdenStatus, type LichiiStatus, type ProtonStatus, type Release, type FolderAccess, type Settings, type Status, type PcEmulators, type SecondDisplay, type RommCollection, type StorageInfo, collections } from '../lib/api'
+  import { api, soundPacks, type SoundPacks, onEdenProgress, onLichiiProgress, onUpdateProgress, type EdenStatus, type LichiiStatus, type ProtonStatus, type Release, type FolderAccess, type Settings, type Status, type PcEmulators, type SecondDisplay, type RommCollection, type StorageInfo, collections } from '../lib/api'
   import { ANDROID, WINDOWS } from '../lib/app'
   import { ago, size } from '../lib/format'
   import { onAction, setWebGamepad, type Action } from '../lib/input'
   import { library, refresh } from '../lib/library.svelte'
   import { ACCENTS, CLOCKS, THEMES, UI_MODES, UI_SCALES, applyLook, cycle, here, look } from '../lib/look.svelte'
   import { applySounds } from '../lib/sounds'
+  import { nextPack, packNote } from '../lib/soundPacks'
   import { back, push, type Screen, type SettingsPage } from '../lib/nav.svelte'
   import { downloadCount } from '../lib/play.svelte'
   import { toast } from '../lib/toast.svelte'
@@ -113,6 +114,28 @@
       .displays()
       .then((d) => (displays = d))
       .catch(() => {})
+
+  let packs = $state.raw<SoundPacks | null>(null)
+  const loadPacks = () =>
+    soundPacks
+      .list()
+      .then((p) => (packs = p))
+      .catch(() => {})
+  if (page === 'sound' && !ANDROID) loadPacks()
+
+  async function choosePack(d: 1 | -1) {
+    if (!packs || !settings) return
+    await patch({ sound_pack: nextPack(packs, settings.sound_pack, d) })
+    await loadPacks()
+  }
+
+  async function openPacks() {
+    try {
+      await soundPacks.openFolder()
+    } catch (e) {
+      toast(String(e), 'error')
+    }
+  }
 
   let emulators = $state.raw<PcEmulators | null>(null)
   if (page === 'saves' && WINDOWS)
@@ -244,6 +267,10 @@
     if (document.visibilityState === 'visible') load()
   }
   document.addEventListener('visibilitychange', onVisible)
+  // Back from the file manager.
+  const onFocus = () => page === 'sound' && !ANDROID && loadPacks()
+  window.addEventListener('focus', onFocus)
+  onDestroy(() => window.removeEventListener('focus', onFocus))
   onDestroy(() => document.removeEventListener('visibilitychange', onVisible))
 
   async function patch(p: Partial<Settings>) {
@@ -601,8 +628,32 @@
         cycle: (d) => patch({ menu_sounds_volume: Math.min(100, Math.max(0, s.menu_sounds_volume + d * 10)) }),
       },
     ]
-    // Game music is desktop only.
+    // Sound files and music are desktop only.
     if (!desktop) return rows
+    rows.push({
+      kind: 'select',
+      label: 'Sound pack',
+      note: packNote(packs, s.sound_pack),
+      value: s.sound_pack || 'Built-in',
+      cycle: choosePack,
+    })
+    if (packs?.packs.find((p) => p.name === s.sound_pack)?.music)
+      rows.push({
+        kind: 'toggle',
+        label: 'Menu music',
+        note: 'The pack’s music, at the music volume; it stops for games and their own music',
+        on: s.menu_music,
+        set: (on) => patch({ menu_music: on }),
+      })
+    if (packs)
+      rows.push({
+        kind: 'action',
+        label: 'Sound packs folder',
+        // There is no file manager in Gaming Mode.
+        note: status?.gaming_mode ? `In Desktop Mode, put a folder for each pack in ${packs.folder}` : packs.folder,
+        value: status?.gaming_mode ? '' : 'Open',
+        run: status?.gaming_mode ? undefined : openPacks,
+      })
     rows.push(
       { kind: 'toggle', label: 'Game music', note: 'Plays a game’s soundtrack on its page, when RomM has one', on: s.music, set: (on) => patch({ music: on }) },
       {

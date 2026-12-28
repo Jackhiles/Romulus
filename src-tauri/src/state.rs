@@ -4,7 +4,7 @@ use crate::paths::Paths;
 use crate::secrets::{Secrets, Store};
 use library_cache::{Cache, CoverCache};
 use romm_api::{Client, Credentials};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::RwLock;
 
@@ -33,7 +33,9 @@ pub struct AppState {
     /// Cancel flags of running downloads, by ROM id.
     pub downloads: Mutex<std::collections::HashMap<i64, Arc<AtomicBool>>>,
     /// A game is running.
-    pub playing: AtomicBool,
+    pub playing: Arc<AtomicBool>,
+    /// Another program's window is used, so there is no menu music (see lib.rs).
+    pub away: Arc<AtomicBool>,
     /// Its emulator is open (`playing` lasts until the save is synced).
     pub game_open: AtomicBool,
     /// Romulus runs in Desktop Mode only to play one game on two screens (two_screens.rs).
@@ -70,6 +72,12 @@ impl AppState {
             .connect_timeout(std::time::Duration::from_secs(15))
             .build()
             .unwrap_or_default();
+        let playing = Arc::new(AtomicBool::new(false));
+        let away = Arc::new(AtomicBool::new(false));
+        let quiet = {
+            let (playing, away) = (playing.clone(), away.clone());
+            move || playing.load(Ordering::Relaxed) || away.load(Ordering::Relaxed)
+        };
         Self {
             secrets: Arc::new(Secrets::new(&paths.config_dir)),
             paths,
@@ -80,7 +88,8 @@ impl AppState {
             warming: AtomicBool::new(false),
             pending_update: Mutex::new(None),
             downloads: Mutex::new(Default::default()),
-            playing: AtomicBool::new(false),
+            playing,
+            away,
             game_open: AtomicBool::new(false),
             two_screens: AtomicBool::new(false),
             pad_connected: Arc::default(),
@@ -89,7 +98,7 @@ impl AppState {
             active_download: Mutex::new(None),
             remote_requests: Mutex::default(),
             friends: Mutex::default(),
-            music: music::Player::new(music_volume),
+            music: music::Player::new(music_volume, quiet),
             music_for: Mutex::new(None),
             http,
         }

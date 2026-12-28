@@ -1,6 +1,8 @@
 //! Music for the focused game. Sources, in order: a file in the user's music folder
 //! named after the game, then the first soundtrack track RomM has for it (downloaded
 //! once and cached). Copyrighted music is never fetched from anywhere else.
+//!
+//! Also the sound packs (`crates/music/src/pack.rs`) in the `sound-packs` folder.
 
 use crate::state::{AppState, lock};
 use std::path::{Path, PathBuf};
@@ -134,11 +136,11 @@ pub struct Note {
     peak: f32,
 }
 
-/// Play a menu sound. False when there is no audio device here (or on Android), where the
+/// Play a menu sound: the pack's `cue`, or else these notes. False when there is no audio device here (or on Android), where the
 /// web view may still have one. The AppImage's web view can't play sound: it has no
 /// GStreamer plugins.
 #[tauri::command]
-pub fn play_sound(state: State<'_, AppState>, notes: Vec<Note>, gain: f32) -> bool {
+pub fn play_sound(state: State<'_, AppState>, cue: &str, notes: Vec<Note>, gain: f32) -> bool {
     let notes: Vec<_> = notes
         .into_iter()
         .map(|n| music::Note {
@@ -150,7 +152,118 @@ pub fn play_sound(state: State<'_, AppState>, notes: Vec<Note>, gain: f32) -> bo
             peak: n.peak,
         })
         .collect();
-    state.music.sound(&notes, gain)
+    state.music.sound(cue, &notes, gain)
+}
+
+/// The folder with the user's sound packs, a folder each.
+pub fn packs_dir(paths: &crate::paths::Paths) -> PathBuf {
+    paths.data_dir.join("sound-packs")
+}
+
+/// Use the pack from the settings (again): its menu sounds and menu music. Returns the
+/// names of files in it that can't be played.
+pub fn use_pack(state: &AppState) -> Vec<String> {
+    // One at a time: the last one sees the settings as they are then.
+    static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _busy = lock(&BUSY);
+    let (name, menu_music) = {
+        let c = lock(&state.config);
+        (c.sound_pack.clone(), c.menu_music)
+    };
+    let pack = (!name.is_empty())
+        .then(|| music::pack::find(&packs_dir(&state.paths), &name))
+        .flatten();
+    let Some(pack) = pack else {
+        if !name.is_empty() {
+            tracing::warn!("the sound pack {name} isn't there; using the built-in sounds");
+        }
+        state.music.set_sounds(Default::default());
+        state.music.menu(None);
+        return Vec::new();
+    };
+    #[cfg(target_os = "android")]
+    let (sounds, broken) = (music::Sounds::new(), Vec::<PathBuf>::new());
+    #[cfg(not(target_os = "android"))]
+    let (sounds, broken) = music::pack::load(&pack);
+    state.music.set_sounds(sounds);
+    let song = pack.music.filter(|m| menu_music && !broken.contains(m));
+    state.music.menu(song);
+    let name = |p: &PathBuf| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    broken.iter().filter_map(name).collect()
+}
+
+#[derive(serde::Serialize)]
+pub struct PackInfo {
+    name: String,
+    /// How many of the menu sounds it has.
+    sounds: usize,
+    music: bool,
+}
+
+#[derive(serde::Serialize)]
+pub struct Packs {
+    folder: PathBuf,
+    packs: Vec<PackInfo>,
+    /// Files of the chosen pack that can't be played.
+    broken: Vec<String>,
+}
+
+/// The packs there are. The chosen one is read again, for changed files.
+#[tauri::command]
+pub async fn sound_packs(app: tauri::AppHandle) -> Result<Packs, String> {
+    use tauri::Manager;
+    let read = move || {
+        let state = app.state::<AppState>();
+        let folder = packs_dir(&state.paths);
+        let packs = music::pack::list(&folder).into_iter().map(|p| PackInfo {
+            name: p.name,
+            sounds: p.sounds.len(),
+            music: p.music.is_some(),
+        });
+        Packs {
+            packs: packs.collect(),
+            broken: use_pack(&state),
+            folder,
+        }
+    };
+    tauri::async_runtime::spawn_blocking(read)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+const PACKS_HELP: &str = "\
+Sound packs for Romulus
+
+Make a folder here for each pack and put sound files in it. Their names say what they are:
+
+  move     the cursor moves
+  select   something is chosen
+  back     going back
+  tab      switching tabs or pages
+  error    something went wrong
+  launch   a game starts
+  music    music for the menus, played over and over
+
+They can be .wav, .ogg, .mp3 or .flac, for example \"move.wav\" and \"music.mp3\".
+A pack doesn't need all of them: what is missing keeps Romulus' own sound.
+Then choose the pack in Settings > Sound.
+";
+
+/// Show the packs' folder in the file manager, with a text that explains it.
+#[tauri::command]
+pub fn open_sound_packs(state: State<'_, AppState>) -> Result<(), String> {
+    let dir = packs_dir(&state.paths);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let help = dir.join("How to make a sound pack.txt");
+    if !help.exists() {
+        std::fs::write(help, PACKS_HELP).map_err(|e| e.to_string())?;
+    }
+    let mut cmd = if cfg!(windows) {
+        std::process::Command::new("explorer")
+    } else {
+        launcher::host_command("xdg-open")
+    };
+    cmd.arg(&dir).spawn().map(drop).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

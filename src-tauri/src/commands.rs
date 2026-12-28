@@ -738,6 +738,9 @@ pub struct SettingsPatch {
     music: Option<bool>,
     music_volume: Option<u8>,
     menu_sounds: Option<bool>,
+    /// Empty for the built-in sounds.
+    sound_pack: Option<String>,
+    menu_music: Option<bool>,
     menu_sounds_volume: Option<u8>,
     banners: Option<bool>,
     banner_tunes: Option<bool>,
@@ -834,6 +837,16 @@ pub fn update_settings(
         }
         if let Some(v) = patch.menu_sounds_volume {
             cfg.menu_sounds_volume = v.min(100);
+        }
+        if patch.sound_pack.is_some() || patch.menu_music.is_some() {
+            if let Some(v) = patch.sound_pack {
+                cfg.sound_pack = v;
+            }
+            if let Some(v) = patch.menu_music {
+                cfg.menu_music = v;
+            }
+            let app = app.clone();
+            std::thread::spawn(move || crate::music::use_pack(&app.state::<AppState>()));
         }
         if let Some(v) = patch.banners {
             cfg.banners = v;

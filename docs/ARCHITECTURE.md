@@ -262,6 +262,13 @@ game's own music. `BANNER_GAMES=/folder BANNER_OUT=/folder cargo test -p banner 
 reads real games and keeps the results; `/?top&banner=<address of a .scene file>` shows one with
 the mock.
 
+**Sound packs.** `crates/music/src/pack.rs` lists the folders in `sound-packs` and decodes the
+chosen one's files; they are only read as sound. The UI names the cue with its synthesized
+notes (`play_sound`), and `music::Player` plays the pack's file when there is one. Menu music is
+a layer of its own under a game's music and tunes: the music thread pauses it while something
+else plays, a game runs (`AppState::playing`) or another program has the focus
+(`AppState::away`, not in Gaming Mode), and goes on where it was.
+
 DS games (RetroArch with DeSmuME or melonDS) have both screens in one window. When the big
 display is directly above the device's own, that window is stretched over the border of the two,
 so each has one screen; otherwise it is played like any other game. KWin keeps full screen

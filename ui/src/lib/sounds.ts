@@ -2,6 +2,7 @@
 // cursor moves, a rising blip to choose, a falling one to go back, a swish for tabs, a
 // low buzz for errors and a chime when a game starts. Played from input.ts's dispatch,
 // so every controller and keyboard action sounds the same on every screen.
+// A sound pack (Settings → Sound) has files instead for some or all of them, by these names.
 // Rust plays them: the AppImage's web view has no sound. The Web Audio API is used where
 // Rust has no audio device (Android, plain browser).
 import { invoke } from '@tauri-apps/api/core'
@@ -136,7 +137,7 @@ export function play(cue: Cue, repeat = false) {
     native = false
     playWeb(cue, gain)
   }
-  invoke<boolean>('play_sound', { notes: CUES[cue], gain }).then((ok) => ok || failed(), failed)
+  invoke<boolean>('play_sound', { cue, notes: CUES[cue], gain }).then((ok) => ok || failed(), failed)
 }
 
 /** Rust plays the sounds, until it says it can't. */

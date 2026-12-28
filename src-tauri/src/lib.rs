@@ -59,6 +59,21 @@ fn init(paths: paths::Paths) -> AppState {
     state
 }
 
+/// Is one of our windows used? With another program in front there is no menu music. In
+/// Gaming Mode windows lose the focus for other reasons too, so it isn't looked at there.
+fn focused(w: &tauri::Window, on: bool) {
+    static OURS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let mut ours = lock(&OURS);
+    ours.retain(|l| l != w.label());
+    if on {
+        ours.push(w.label().into());
+    }
+    let away = ours.is_empty() && !steam::in_gaming_mode();
+    w.state::<AppState>()
+        .away
+        .store(away, std::sync::atomic::Ordering::Relaxed);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_clipboard_manager::init());
@@ -101,6 +116,8 @@ pub fn run() {
                     st.pad_connected.clone(),
                 );
                 std::thread::spawn(steam::ensure_artwork);
+                let app = handle.clone();
+                std::thread::spawn(move || music::use_pack(&app.state::<AppState>()));
             }
             #[cfg(target_os = "android")]
             let _ = (fullscreen, web_gamepad);
@@ -121,6 +138,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|w, e| {
+            if let tauri::WindowEvent::Focused(on) = e {
+                focused(w, *on);
+            }
             if w.label() != "main" {
                 return;
             }
@@ -193,6 +213,8 @@ pub fn run() {
             music::preview_music,
             music::stop_music,
             music::play_sound,
+            music::sound_packs,
+            music::open_sound_packs,
             bios::bios_status,
             bios::download_bios,
             eden::eden_status,

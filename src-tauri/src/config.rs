@@ -28,6 +28,10 @@ pub struct Config {
     pub menu_sounds: bool,
     /// Menu sound volume, 0-100.
     pub menu_sounds_volume: u8,
+    /// Folder name of the sound pack in use; empty for the built-in sounds.
+    pub sound_pack: String,
+    /// Play the pack's music in the menus.
+    pub menu_music: bool,
     /// On two displays, show a 3DS game as its console's menu does.
     pub banners: bool,
     /// Play the tune that belongs to it.
@@ -104,6 +108,8 @@ impl Default for Config {
             music_volume: 40,
             menu_sounds: true,
             menu_sounds_volume: 50,
+            sound_pack: String::new(),
+            menu_music: true,
             banners: true,
             banner_tunes: true,
             friend_alerts: true,

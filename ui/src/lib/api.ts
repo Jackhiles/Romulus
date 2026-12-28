@@ -100,6 +100,10 @@ export interface Settings {
   music_volume: number
   menu_sounds: boolean
   menu_sounds_volume: number
+  /** Name of the sound pack in use; '' for the built-in sounds. */
+  sound_pack: string
+  /** Play the pack's music in the menus. */
+  menu_music: boolean
   /** On two displays, 3DS, Wii and Wii U games as on their console's menu, and the tune with it. */
   banners: boolean
   banner_tunes: boolean
@@ -618,6 +622,20 @@ export interface Achievements {
   points_total: number
   points_earned: number
   list: Achievement[]
+}
+
+export interface SoundPacks {
+  folder: string
+  packs: { name: string; sounds: number; music: boolean }[]
+  /** Files of the pack in use that can't be played. */
+  broken: string[]
+}
+
+/** Folders with sounds and music for the menus. */
+export const soundPacks = {
+  /** Also reads the pack in use again. */
+  list: () => invoke<SoundPacks>('sound_packs'),
+  openFolder: () => invoke<void>('open_sound_packs'),
 }
 
 /** Music for the focused game (debounce calls; the backend keeps a playing track). */
