@@ -13,7 +13,8 @@ const MAX_LIST: usize = 1024;
 
 const U8_MAGIC: &[u8] = &[0x55, 0xaa, 0x38, 0x2d];
 
-/// The files of a U8 archive by their names, without folders.
+/// The files of a U8 archive by their names in small letters (as on the Wii, capitals make no
+/// difference: some games have `banner_Loop.brlan`), without folders.
 fn files(d: &[u8]) -> Option<HashMap<String, &[u8]>> {
     let b = Big(d);
     if !d.starts_with(U8_MAGIC) {
@@ -35,7 +36,7 @@ fn files(d: &[u8]) -> Option<HashMap<String, &[u8]>> {
         let name = b.text(names + (head & 0xff_ffff) as usize)?;
         // A broken one is left out.
         if let Some(d) = b.get(b.u32(e + 4)? as usize, b.u32(e + 8)? as usize) {
-            out.insert(name, d);
+            out.insert(name.to_ascii_lowercase(), d);
         }
     }
     Some(out)
@@ -210,7 +211,7 @@ fn paint(b: Big, at: usize, names: &[String], textures: &[Texture]) -> Option<Pa
             // Stands for one that can't be read, so the others keep their numbers.
             texture: textures
                 .iter()
-                .position(|t| t.name == *name)
+                .position(|t| t.name.eq_ignore_ascii_case(name))
                 .unwrap_or(usize::from(u16::MAX)),
             wrap: [b.u8(m + 2)?, b.u8(m + 3)?],
         });
@@ -341,7 +342,9 @@ fn track(
             let v = b.u16(keys + i * 8 + 4)?;
             let v = if what == What::Swap {
                 let name = names.get(usize::from(v))?;
-                textures.iter().position(|t| t.name == *name)? as f32
+                textures
+                    .iter()
+                    .position(|t| t.name.eq_ignore_ascii_case(name))? as f32
             } else {
                 f32::from(v)
             };
@@ -441,7 +444,7 @@ mod tests {
         m.extend([1, 0, 0, 0, 0, 0, 0, 12, 0, 0, 2, 0, 0, 2, 0, 0, 0, 0, 0, 12]);
         m.extend(floats(&[0.0, 1.0, 0.0, 60.0, 5.0, 0.0]));
         let run = whole(b"RLAN", &[section(b"pai1", &m)]);
-        archive(&[("banner.brlyt", &layout), ("banner.brlan", &run)])
+        archive(&[("banner.brlyt", &layout), ("banner_Loop.brlan", &run)])
     }
 
     #[test]
