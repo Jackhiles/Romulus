@@ -96,7 +96,6 @@ pub fn run() {
                 input::spawn(
                     handle.clone(),
                     st.input_paused.clone(),
-                    st.two_screens.clone(),
                     st.pad_connected.clone(),
                 );
                 std::thread::spawn(steam::ensure_artwork);
@@ -223,6 +222,7 @@ pub fn run() {
             two_screens::two_screens_check,
             two_screens::two_screens_return,
             two_screens::two_screens_stay,
+            two_screens::close_game,
             games::resume_point,
             games::romm_saves,
             games::use_romm_save,

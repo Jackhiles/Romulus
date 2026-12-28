@@ -101,7 +101,7 @@ fn repeats(a: Action) -> bool {
     )
 }
 
-/// How long View + Menu must be held to quit a game on two screens.
+/// How long View + Menu must be held to quit a game in Desktop Mode.
 const QUIT_HOLD: Duration = Duration::from_millis(1500);
 
 /// View + Menu held long enough? `since` is when both went down; true once per hold.
@@ -119,14 +119,9 @@ fn quit_held(held: &[Action], now: Instant, since: &mut Option<(Instant, bool)>)
 }
 
 /// Start the reader thread. While `paused` is set (a game is running, or the window is in
-/// the background) nothing is sent; with `quit_combo`, View + Menu then quits the game.
+/// the background) nothing is sent; View + Menu then quits a game in Desktop Mode.
 /// `connected` tells whether there is a controller.
-pub fn spawn(
-    app: AppHandle,
-    paused: Arc<AtomicBool>,
-    quit_combo: Arc<AtomicBool>,
-    connected: Arc<AtomicBool>,
-) {
+pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>, connected: Arc<AtomicBool>) {
     std::thread::Builder::new()
         .name("gamepad".into())
         .spawn(move || {
@@ -154,7 +149,7 @@ pub fn spawn(
                 let any = g.gamepads().any(|(_, p)| p.is_connected());
                 connected.store(any, Ordering::Relaxed);
                 if paused.load(Ordering::Relaxed) {
-                    if quit_combo.load(Ordering::Relaxed) && quit_held(&held_now, now, &mut quit) {
+                    if quit_held(&held_now, now, &mut quit) && crate::two_screens::can_quit(&app) {
                         crate::two_screens::quit_game(app.clone());
                     }
                     // Treat everything as already handled so nothing fires on resume.

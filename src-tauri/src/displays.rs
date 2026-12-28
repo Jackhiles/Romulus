@@ -26,7 +26,7 @@ pub fn displays(app: AppHandle) -> Displays {
     }
 }
 
-fn supported() -> bool {
+pub(crate) fn supported() -> bool {
     #[cfg(target_os = "linux")]
     return launcher::displays::is_kde() && !crate::steam::in_gaming_mode();
     #[cfg(not(target_os = "linux"))]

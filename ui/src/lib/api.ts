@@ -277,6 +277,8 @@ export const api = {
   storageAccess: () => invoke<StorageInfo>('storage_access'),
   requestStorageAccess: () => invoke<void>('request_storage_access'),
   /** Play a Wii U or 3DS game on two screens from Gaming Mode, by way of Desktop Mode. */
+  /** Close the running game (only in Desktop Mode). */
+  closeGame: () => invoke<void>('close_game'),
   twoScreens: {
     ready: (romId: number) => invoke<boolean>('two_screens_ready', { romId }),
     /** Ends Romulus when it works; rejects when it didn't. */
@@ -449,8 +451,8 @@ export type DownloadEvent =
   | { stage: 'failed'; rom_id: number; message: string }
 
 export type GameEvent =
-  /** `companion`: Romulus stays visible on a second display. */
-  | { stage: 'started'; rom_id: number; companion?: boolean }
+  /** `companion`: Romulus stays visible on a second display. `can_quit`: View + Menu closes the game. */
+  | { stage: 'started'; rom_id: number; companion?: boolean; can_quit?: boolean }
   /** Set-up before the first start, e.g. installing into Vita3K; can take minutes (null: done). */
   | { stage: 'preparing'; rom_id: number; message: string | null }
   /** The emulator closed; the save is syncing before `ended`. */

@@ -4,7 +4,7 @@
 //! and `two_screens_return`.
 
 use crate::state::AppState;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 type Res<T> = Result<T, String>;
 
@@ -58,6 +58,23 @@ pub fn two_screens_stay() {}
 #[cfg(not(target_os = "linux"))]
 pub fn quit_game(_: AppHandle) {}
 
+/// Is a game open that Romulus can close? In Gaming Mode that is up to Steam's menu, which
+/// the desktop doesn't have.
+pub fn can_quit(app: &AppHandle) -> bool {
+    app.state::<AppState>()
+        .game_open
+        .load(std::sync::atomic::Ordering::SeqCst)
+        && crate::displays::supported()
+}
+
+/// The button on the display Romulus still has while a game runs.
+#[tauri::command]
+pub fn close_game(app: AppHandle) {
+    if can_quit(&app) {
+        quit_game(app);
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub use deck::*;
 
@@ -68,7 +85,6 @@ mod deck {
     use std::path::PathBuf;
     use std::sync::atomic::Ordering;
     use std::time::Duration;
-    use tauri::Manager;
 
     /// Says which game to play in Desktop Mode.
     fn job(state: &AppState) -> PathBuf {
@@ -180,7 +196,7 @@ mod deck {
     pub fn quit_game(app: AppHandle) {
         tauri::async_runtime::spawn(async move {
             let st = app.state::<AppState>();
-            tracing::info!("two screens: quitting the game");
+            tracing::info!("quitting the game");
             let script = st.paths.cache_dir.join("close-game.js");
             if let Err(e) = launcher::displays::close_games(&script).await {
                 tracing::warn!("could not close the game's windows: {e}");

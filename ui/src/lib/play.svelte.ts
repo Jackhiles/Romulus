@@ -16,6 +16,8 @@ export const device = $state({
   playingTitle: '',
   /** Romulus is on a second display while the game runs. */
   companion: false,
+  /** View + Menu closes the game. */
+  canQuit: false,
   /** The game has closed and its save is syncing with RomM. */
   syncing: false,
   /** What is being set up before the game starts (e.g. a Vita3K install). */
@@ -106,6 +108,7 @@ export function initDevice() {
       case 'started':
         device.playing = e.rom_id
         device.companion = e.companion ?? false
+        device.canQuit = e.can_quit ?? false
         device.syncing = false
         device.preparing = null
         playSound('launch')

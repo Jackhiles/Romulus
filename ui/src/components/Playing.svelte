@@ -3,6 +3,7 @@
   import { onDestroy } from 'svelte'
   import { onAction } from '../lib/input'
 
+  import CloseGame from './CloseGame.svelte'
   import Companion from './Companion.svelte'
 
   let {
@@ -11,19 +12,21 @@
     syncing = false,
     preparing = null,
     companion = false,
-  }: { title: string; romId: number; syncing?: boolean; preparing?: string | null; companion?: boolean } = $props()
+    canQuit = false,
+  }: { title: string; romId: number; syncing?: boolean; preparing?: string | null; companion?: boolean; canQuit?: boolean } = $props()
   const off = onAction(() => true)
   onDestroy(off)
 </script>
 
 {#if companion && !preparing}
-  <Companion {romId} {title} status={syncing ? 'Syncing your save with RomM…' : 'Now playing'} />
+  <Companion {romId} {title} status={syncing ? 'Syncing your save with RomM…' : 'Now playing'} canQuit={canQuit && !syncing} />
 {:else}
   <div class="playing">
     <div class="dot"></div>
     <div class="label">{syncing ? 'Saving' : preparing ? 'Getting ready' : 'Now playing'}</div>
     <h1>{title}</h1>
     <p>{syncing ? 'Syncing your save with RomM…' : preparing ? preparing : 'Romulus will be back when you quit the game.'}</p>
+    {#if canQuit && !syncing}<CloseGame />{/if}
   </div>
 {/if}
 

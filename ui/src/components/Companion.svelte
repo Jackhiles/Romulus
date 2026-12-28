@@ -6,9 +6,10 @@
   import { achievements, api, type Achievements, type RomDetail } from '../lib/api'
   import { forCompanion, sessionTime } from '../lib/companion'
   import Badge from './Badge.svelte'
+  import CloseGame from './CloseGame.svelte'
   import Cover from './Cover.svelte'
 
-  let { romId, title, status }: { romId: number; title: string; status: string } = $props()
+  let { romId, title, status, canQuit = false }: { romId: number; title: string; status: string; canQuit?: boolean } = $props()
 
   const started = Date.now()
   let now = $state(started)
@@ -36,6 +37,7 @@
     <div class="label">{status}</div>
     <h1>{title}</h1>
     <div class="time">{sessionTime(now - started)}</div>
+    {#if canQuit}<CloseGame />{/if}
   </div>
   {#if progress && progress.total}
     <div class="achievements">

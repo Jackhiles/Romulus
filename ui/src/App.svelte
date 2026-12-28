@@ -204,7 +204,7 @@
     {/if}
   {/if}
 </div>
-{#if device.playing !== null}<Playing title={device.playingTitle} syncing={device.syncing} preparing={device.preparing} romId={device.playing} companion={device.companion} />{/if}
+{#if device.playing !== null}<Playing title={device.playingTitle} syncing={device.syncing} preparing={device.preparing} romId={device.playing} companion={device.companion} canQuit={device.canQuit} />{/if}
 {#if twoScreens.romId !== null && device.playing === null}<TwoScreens />{/if}
 {#if device.trouble && device.playing === null && twoScreens.romId === null}
   <Trouble

@@ -108,6 +108,9 @@ game the Deck shows its art, how long you have played and the achievements still
 *On, swapped* turns it around. This needs KDE Plasma 6, and Cemu or Azahar as the
 emulator (RetroDECK's default for both).
 
+To close a game in Desktop Mode, hold **View + Menu** for a second and a half, or tap **Close
+game** on the Deck when Romulus is showing there.
+
 From **Gaming Mode**, which can only use one display, the game's menu offers **Play on two
 screens** for Wii U, 3DS and DS games when a display is connected. The Deck switches to Desktop Mode, plays the game over both displays and comes back
 when you quit. Hold **View + Menu** to quit the game. Romulus has to be in your Steam library,

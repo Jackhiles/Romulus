@@ -975,7 +975,12 @@ pub async fn storage(state: State<'_, AppState>) -> Res<Storage> {
 #[serde(tag = "stage", rename_all = "snake_case")]
 enum GameEvent {
     /// `companion`: Romulus stays visible on a second display (see displays.rs).
-    Started { rom_id: i64, companion: bool },
+    /// `can_quit`: View + Menu closes the game (see two_screens.rs).
+    Started {
+        rom_id: i64,
+        companion: bool,
+        can_quit: bool,
+    },
     /// The game has to be set up before it starts, which can take minutes. `message`
     /// says how; None when that is done.
     Preparing {
@@ -1464,6 +1469,7 @@ pub async fn play_rom(
             GameEvent::Started {
                 rom_id,
                 companion: false,
+                can_quit: false,
             },
         );
         let message = "Unpacking the game. Big games can take 15 minutes or more, only this \
@@ -1669,6 +1675,7 @@ pub async fn play_rom(
         GameEvent::Started {
             rom_id,
             companion: screens.companion,
+            can_quit: disc_install.is_none() && crate::displays::supported(),
         },
     );
     if disc_install.is_none() {

@@ -275,7 +275,9 @@ script starts Romulus through its Steam shortcut (`steam://rungameid`, from `Ste
 because Steam Input only serves what Steam started; after 90 s it starts Romulus directly.
 Romulus takes the job (older than 10 minutes: ignored), waits for two displays and a
 controller, and only then plays: without a controller the game could not be left. View + Menu
-held for 1.5 s closes the emulator's windows through KWin, then `flatpak kill` after 10 s.
+held for 1.5 s, or `close_game` from the UI, closes the game's windows through KWin, then
+`flatpak kill` after 10 s. That works for every game started in Desktop Mode, where Steam's
+menu is missing.
 Afterwards `steamosctl switch-to-game-mode`, or logging out of Plasma if that did nothing.
 
 Checked on a Deck (2026-12-27): about 25 s to the game, 10 s back.

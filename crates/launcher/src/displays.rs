@@ -67,15 +67,16 @@ pub async fn start(file: &Path, what: Use, swap: bool) -> Result<(), String> {
     load(file, &script(what, swap, std::process::id()), plugin).await
 }
 
-const CLOSE: &str = r#"// Closes the windows of RetroDECK's emulators.
+const CLOSE: &str = r#"// Closes the windows of the game Romulus started.
+const GAMES = /retrodeck|retroarch|azahar|citra|cemu|dolphin-emu|pcsx2|duckstation|ppsspp|rpcs3|eden|lichii|melonds|xemu|vita3k|primehack|mame|^steam_app_(default|umu)|\.exe$/i
 const all = workspace.windowList()
 for (let i = 0; i < all.length; i++) {
   const w = all[i]
-  if (w.pid !== __PID__ && /retrodeck|retroarch|cemu|azahar/i.test(String(w.resourceClass))) w.closeWindow()
+  if (w.pid !== __PID__ && w.normalWindow && GAMES.test(String(w.resourceClass))) w.closeWindow()
 }
 "#;
 
-/// Ask Cemu or Azahar to close, like their windows' close button.
+/// Ask the game's windows to close, like their close button.
 pub async fn close_games(file: &Path) -> Result<(), String> {
     let js = CLOSE.replace("__PID__", &std::process::id().to_string());
     load(file, &js, "romulus-close").await
