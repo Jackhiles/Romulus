@@ -264,7 +264,21 @@ after it, or at the next start after a crash. Both run as X11 programs then: Aza
 with two windows on Wayland, and there every RetroDECK emulator has the same window class.
 Tested in a virtual KWin (`kwin_wayland --virtual --output-count 2`) with both emulators.
 
-`GameEvent::Started.companion` makes the UI show `Companion.svelte` instead of "Now playing".
+KWin numbers its scripts by how many are loaded, so after one was unloaded a new one can get
+another's number and D-Bus path. Scripts are therefore started with `start` on `/Scripting`, not
+`run` on `/Scripting/Script<n>`; the latter left every second game on the wrong display.
+
+`GameEvent::Started.companion` makes the UI show `Companion.svelte` instead of "Now playing",
+with `GamePanel.svelte`. `Started.panel` says what the panel offers (`src-tauri/src/panel.rs`,
+`launcher::controls`):
+
+- Save states, menu, speed and screenshot are the keyboard shortcuts RetroDECK gives its
+  emulators, pressed on a `/dev/uinput` keyboard once the game has the focus again. Not offered
+  for emulators without them, nor when what they replace (states, or the save when loading) can't
+  be located: it is copied to the backups first. A saved state is only reported once its file is there.
+- Pause stops the game's processes (SIGSTOP), so it works for every emulator. They continue
+  before any other control, before closing, and when Romulus ends.
+- The volume is the system's, through `wpctl`.
 
 ### From Gaming Mode (`launcher::two_screens`, `src-tauri/src/two_screens.rs`)
 

@@ -508,6 +508,55 @@ fn backup_file(ctx: &Ctx<'_>, rom_id: i64, reason: &str, name: &str, bytes: &[u8
     Ok(())
 }
 
+/// Copy the game's states on this device to the backups, before one of them is replaced by
+/// the emulator. A state that has a copy already is skipped.
+pub fn keep(set: &StateSet, backups: &Path, rom_id: i64, reason: &str) -> std::io::Result<usize> {
+    let root = backups.join("states").join(rom_id.to_string());
+    let folders: Vec<PathBuf> = std::fs::read_dir(&root)
+        .map(|rd| rd.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    let Ok(rd) = std::fs::read_dir(&set.dir) else {
+        return Ok(0);
+    };
+    let to = root.join(format!("{}-{reason}", stamp()));
+    let mut kept = 0;
+    for e in rd {
+        let e = e?;
+        let name = e.file_name();
+        let meta = e.metadata()?;
+        if !meta.is_file() || !set.pattern.matches(&name.to_string_lossy()) {
+            continue;
+        }
+        let made = meta.modified()?;
+        // `keep` gives its copies the state's own time.
+        let same = |dir: &PathBuf| {
+            std::fs::metadata(dir.join(&name))
+                .is_ok_and(|m| m.len() == meta.len() && m.modified().is_ok_and(|t| t == made))
+        };
+        if folders.iter().any(same) {
+            continue;
+        }
+        std::fs::create_dir_all(&to)?;
+        std::fs::copy(e.path(), to.join(&name))?;
+        std::fs::File::options()
+            .write(true)
+            .open(to.join(&name))?
+            .set_modified(made)?;
+        kept += 1;
+    }
+    Ok(kept)
+}
+
+/// When the newest of the game's states was made.
+pub fn newest(set: &StateSet) -> Option<std::time::SystemTime> {
+    std::fs::read_dir(&set.dir)
+        .ok()?
+        .flatten()
+        .filter(|e| set.pattern.matches(&e.file_name().to_string_lossy()))
+        .filter_map(|e| e.metadata().ok()?.modified().ok())
+        .max()
+}
+
 /// Sync the game's states. Before playing (`before`), RomM's newer states come down;
 /// after, only the Deck's changes go up (a newer RomM state waits for the next start).
 pub async fn sync(
@@ -627,6 +676,37 @@ mod tests {
         Option<StateRecord>,
         StateAction,
     );
+
+    #[test]
+    fn keeps_each_state_once() {
+        let t = tempfile::tempdir().unwrap();
+        let set = StateSet {
+            dir: t.path().join("states"),
+            pattern: Pattern::Affix {
+                prefix: "SMNE01.s".into(),
+                suffix: String::new(),
+            },
+            emulator: "dolphin".into(),
+        };
+        let backups = t.path().join("backups");
+        assert_eq!(keep(&set, &backups, 7, "before-saving").unwrap(), 0);
+        assert_eq!(newest(&set), None);
+        std::fs::create_dir_all(&set.dir).unwrap();
+        std::fs::write(set.dir.join("SMNE01.s01"), "one").unwrap();
+        std::fs::write(set.dir.join("OTHER1.s01"), "not this game").unwrap();
+        assert!(newest(&set).is_some());
+        assert_eq!(keep(&set, &backups, 7, "a").unwrap(), 1);
+        assert_eq!(keep(&set, &backups, 7, "b").unwrap(), 0, "has a copy");
+        std::fs::write(set.dir.join("SMNE01.s01"), "three").unwrap();
+        assert_eq!(keep(&set, &backups, 7, "c").unwrap(), 1);
+        let mut all: Vec<String> = std::fs::read_dir(backups.join("states/7"))
+            .unwrap()
+            .flatten()
+            .map(|d| std::fs::read_to_string(d.path().join("SMNE01.s01")).unwrap())
+            .collect();
+        all.sort();
+        assert_eq!(all, ["one", "three"]);
+    }
 
     #[test]
     fn every_case() {

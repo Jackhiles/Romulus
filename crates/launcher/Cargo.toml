@@ -24,6 +24,10 @@ reqwest = { workspace = true, optional = true }
 # Reading PS Vita archives (.vpk/.zip) for their title ID.
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 
+# A virtual keyboard and pausing (controls.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [features]
 # Starting games as processes, RetroDECK and free-space checks: everything but the PS Vita
 # build, which launches through the system and checks space itself.

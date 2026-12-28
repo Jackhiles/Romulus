@@ -13,7 +13,7 @@
     clearTimeout(timer)
     if (step === 'sure') {
       step = 'closing'
-      api.closeGame().catch((e) => toast(String(e), 'error'))
+      api.running.close().catch((e) => toast(String(e), 'error'))
       // Still here: it can be tried again.
       timer = setTimeout(() => (step = 'idle'), 12_000)
     } else if (step === 'idle') {

@@ -1,7 +1,7 @@
 // What is on the device, what is downloading, and what is running. Shared by the lists,
 // the detail page and the "playing" overlay; fed by `download` and `game` events.
 import { listen } from '@tauri-apps/api/event'
-import { api, bios, games, onDownload, onGame, type TroubleReason } from './api'
+import { api, bios, games, onDownload, onGame, type PanelOffer, type TroubleReason } from './api'
 import { size } from './format'
 import { here, look } from './look.svelte'
 import { push } from './nav.svelte'
@@ -18,6 +18,8 @@ export const device = $state({
   companion: false,
   /** View + Menu closes the game. */
   canQuit: false,
+  /** What the panel on the other display can do with the game. */
+  panel: { controls: [], pause: false, volume: false } as PanelOffer,
   /** The game has closed and its save is syncing with RomM. */
   syncing: false,
   /** What is being set up before the game starts (e.g. a Vita3K install). */
@@ -109,6 +111,7 @@ export function initDevice() {
         device.playing = e.rom_id
         device.companion = e.companion ?? false
         device.canQuit = e.can_quit ?? false
+        device.panel = e.panel ?? { controls: [], pause: false, volume: false }
         device.syncing = false
         device.preparing = null
         playSound('launch')

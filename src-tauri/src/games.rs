@@ -980,6 +980,8 @@ enum GameEvent {
         rom_id: i64,
         companion: bool,
         can_quit: bool,
+        /// What the touch panel can do (see panel.rs).
+        panel: crate::panel::Offer,
     },
     /// The game has to be set up before it starts, which can take minutes. `message`
     /// says how; None when that is done.
@@ -1470,6 +1472,7 @@ pub async fn play_rom(
                 rom_id,
                 companion: false,
                 can_quit: false,
+                panel: Default::default(),
             },
         );
         let message = "Unpacking the game. Big games can take 15 minutes or more, only this \
@@ -1651,6 +1654,7 @@ pub async fn play_rom(
     crate::steam_input::update(&app);
     #[cfg_attr(not(target_os = "linux"), allow(unused_mut, unused_variables))]
     let mut pad_env: Vec<(String, String)> = Vec::new();
+    let mut offer = crate::panel::Offer::default();
     let screens = if disc_install.is_none() {
         let env = game_env(&state, &cache, &inst).ok();
         #[cfg(target_os = "linux")]
@@ -1666,7 +1670,18 @@ pub async fn play_rom(
                 &state.paths.cache_dir.join("rpcs3-gamepads.txt"),
             );
         }
-        crate::displays::begin(&app, &state, env.map(|e| (e.emu, e.dirs))).await
+        let emulator = env.as_ref().map(|e| e.emu.romm_name());
+        let screens = crate::displays::begin(&app, &state, env.map(|e| (e.emu, e.dirs))).await;
+        if screens.companion {
+            offer = crate::panel::begin(crate::panel::Game {
+                rom_id,
+                emulator: emulator.unwrap_or_default(),
+                states: state_location(&state, &cache, &inst).ok(),
+                save: save_location(&state, &cache, &inst).ok().map(|l| l.spec),
+                backups: state.paths.data_dir.join("backups"),
+            });
+        }
+        screens
     } else {
         Default::default()
     };
@@ -1676,6 +1691,7 @@ pub async fn play_rom(
             rom_id,
             companion: screens.companion,
             can_quit: disc_install.is_none() && crate::displays::supported(),
+            panel: offer,
         },
     );
     if disc_install.is_none() {
@@ -1736,6 +1752,7 @@ pub async fn play_rom(
         app.state::<AppState>()
             .game_open
             .store(false, Ordering::SeqCst);
+        crate::panel::end();
         crate::displays::end(&app.state::<AppState>()).await;
         // Romulus' own copy of the state.
         if let Some(copy) = resume.take().and_then(|r| r.temporary)

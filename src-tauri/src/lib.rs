@@ -20,6 +20,7 @@ mod secrets;
 mod social;
 mod state;
 // Steam is desktop only; on Android only its pure helpers are compiled.
+mod panel;
 #[cfg_attr(target_os = "android", allow(dead_code))]
 mod steam;
 mod steam_input;
@@ -223,6 +224,9 @@ pub fn run() {
             two_screens::two_screens_return,
             two_screens::two_screens_stay,
             two_screens::close_game,
+            panel::game_control,
+            panel::game_pause,
+            panel::game_volume,
             games::resume_point,
             games::romm_saves,
             games::use_romm_save,
@@ -235,6 +239,8 @@ pub fn run() {
         .expect("error while starting Romulus")
         .run(|_, e| {
             if let tauri::RunEvent::Exit = e {
+                // Or a paused game would stay that way.
+                panel::end();
                 steam_input::release();
             }
         });

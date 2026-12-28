@@ -20,6 +20,8 @@
 //! they downloaded, inside the ROM folder.
 
 pub mod bios;
+#[cfg(feature = "desktop")]
+pub mod controls;
 pub mod disc;
 #[cfg(feature = "desktop")]
 pub mod displays;

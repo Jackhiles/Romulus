@@ -58,6 +58,7 @@ mod desktop {
             match signal(SignalKind::terminate()) {
                 Ok(mut s) => {
                     s.recv().await;
+                    crate::panel::end();
                     release();
                     app.exit(0);
                 }

@@ -197,6 +197,8 @@ mod deck {
         tauri::async_runtime::spawn(async move {
             let st = app.state::<AppState>();
             tracing::info!("quitting the game");
+            // It has to run to be able to close.
+            crate::panel::resume();
             let script = st.paths.cache_dir.join("close-game.js");
             if let Err(e) = launcher::displays::close_games(&script).await {
                 tracing::warn!("could not close the game's windows: {e}");

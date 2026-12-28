@@ -95,6 +95,8 @@ const conflicted = new Set<number>()
 const favourites = new Set<number>([lib.roms[40]?.id, lib.roms[120]?.id].filter((x): x is number => x !== undefined))
 const downloading = new Map<number, ReturnType<typeof setInterval>>()
 
+let closeGame = () => {}
+
 const handlers: Record<string, (a: any) => unknown> = {
   install_status: ({ romId }) =>
     downloading.has(romId)
@@ -194,11 +196,21 @@ const handlers: Record<string, (a: any) => unknown> = {
         info: { local_modified: '2026-11-27T21:14:00Z', server_updated: '2026-11-26T19:28:01', server_device: 'dev' },
       }
     }
-    emit('game', { stage: 'started', rom_id: romId })
-    setTimeout(() => emit('game', { stage: 'exited', rom_id: romId }), 1500)
-    setTimeout(() => emit('game', { stage: 'ended', rom_id: romId, duration_ms: 95 * 60000, save: 'uploaded' }), 2500)
+    // On two displays it runs until the panel closes it.
+    const dual = new URLSearchParams(location.search).has('dual')
+    const panel = { controls: ['save_state', 'load_state', 'speed', 'menu', 'screenshot'], pause: true, volume: true }
+    emit('game', { stage: 'started', rom_id: romId, ...(dual ? { companion: true, can_quit: true, panel } : {}) })
+    closeGame = () => {
+      setTimeout(() => emit('game', { stage: 'exited', rom_id: romId }), 1500)
+      setTimeout(() => emit('game', { stage: 'ended', rom_id: romId, duration_ms: 95 * 60000, save: 'uploaded' }), 2500)
+    }
+    if (!dual) closeGame()
     return { state: 'started', save: choice === 'use_server' ? 'downloaded' : null, warning: null }
   },
+  close_game: () => closeGame(),
+  game_control: () => new Promise((r) => setTimeout(() => r(null), 600)),
+  game_pause: () => null,
+  game_volume: ({ set }) => set ?? 60,
   collection: ({ kind }) =>
     kind === 'installed'
       ? lib.roms.filter((r) => installed.has(r.id)).map(row)

@@ -19,7 +19,7 @@
 </script>
 
 {#if companion && !preparing}
-  <Companion {romId} {title} status={syncing ? 'Syncing your save with RomM…' : 'Now playing'} canQuit={canQuit && !syncing} />
+  <Companion {romId} {title} status={syncing ? 'Syncing your save with RomM…' : 'Now playing'} {syncing} />
 {:else}
   <div class="playing">
     <div class="dot"></div>

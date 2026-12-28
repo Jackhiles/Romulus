@@ -104,7 +104,12 @@ the big display. Wii U games show the GamePad on the Deck's
 own screen and 3DS games the touch screen, so you can use them by touch. DS games are split,
 the upper screen on the big display and the touch screen on the Deck, when the big display is
 arranged directly above the Deck's in the desktop's display settings. For every other
-game the Deck shows its art, how long you have played and the achievements still to earn.
+game the Deck becomes a touch panel: pause, save and load a state, fast forward, the emulator's
+menu, a screenshot, the volume, turning the Deck's screen dark and closing the game, next to how
+long you have played and the achievements still to earn. It shows what the game's emulator can
+do: pause, volume, dark screen and close work everywhere, save states in RetroArch, Dolphin,
+PCSX2, DuckStation and PPSSPP. Whatever saving or loading a state could replace is copied to
+Romulus' backups first.
 *On, swapped* turns it around. This needs KDE Plasma 6, and Cemu or Azahar as the
 emulator (RetroDECK's default for both).
 

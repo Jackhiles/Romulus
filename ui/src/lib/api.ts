@@ -277,8 +277,14 @@ export const api = {
   storageAccess: () => invoke<StorageInfo>('storage_access'),
   requestStorageAccess: () => invoke<void>('request_storage_access'),
   /** Play a Wii U or 3DS game on two screens from Gaming Mode, by way of Desktop Mode. */
-  /** Close the running game (only in Desktop Mode). */
-  closeGame: () => invoke<void>('close_game'),
+  /** The running game, from the panel on the other display (only in Desktop Mode). */
+  running: {
+    close: () => invoke<void>('close_game'),
+    control: (control: GameControl) => invoke<void>('game_control', { control }),
+    pause: (paused: boolean) => invoke<void>('game_pause', { paused }),
+    /** The system's volume, 0-100; sets it first when `set` is given. */
+    volume: (set: number | null = null) => invoke<number | null>('game_volume', { set }),
+  },
   twoScreens: {
     ready: (romId: number) => invoke<boolean>('two_screens_ready', { romId }),
     /** Ends Romulus when it works; rejects when it didn't. */
@@ -450,9 +456,17 @@ export type DownloadEvent =
   | { stage: 'cancelled'; rom_id: number }
   | { stage: 'failed'; rom_id: number; message: string }
 
+export type GameControl = 'save_state' | 'load_state' | 'menu' | 'speed' | 'screenshot'
+/** What the panel can do with the running game. */
+export interface PanelOffer {
+  controls: GameControl[]
+  pause: boolean
+  volume: boolean
+}
+
 export type GameEvent =
   /** `companion`: Romulus stays visible on a second display. `can_quit`: View + Menu closes the game. */
-  | { stage: 'started'; rom_id: number; companion?: boolean; can_quit?: boolean }
+  | { stage: 'started'; rom_id: number; companion?: boolean; can_quit?: boolean; panel?: PanelOffer }
   /** Set-up before the first start, e.g. installing into Vita3K; can take minutes (null: done). */
   | { stage: 'preparing'; rom_id: number; message: string | null }
   /** The emulator closed; the save is syncing before `ended`. */
