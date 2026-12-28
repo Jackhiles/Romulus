@@ -1,5 +1,6 @@
 mod achievements;
 pub mod app;
+mod banner;
 mod bios;
 mod commands;
 pub mod config;
@@ -187,6 +188,8 @@ pub fn run() {
             mobile::set_roms_folder,
             achievements::achievements,
             achievements::achievements_setup,
+            banner::game_banner,
+            banner::banner_tune,
             music::preview_music,
             music::stop_music,
             music::play_sound,

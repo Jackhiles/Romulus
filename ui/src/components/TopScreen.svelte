@@ -5,19 +5,23 @@
   // other one. It also stays behind a DS game, whose top half covers the middle of it.
   import { onDestroy } from 'svelte'
   import { fade } from 'svelte/transition'
-  import { achievements, api, assetUrl, onGame, type Achievements, type RomDetail } from '../lib/api'
+  import { achievements, api, assetUrl, banner, onGame, type Achievements, type RomDetail } from '../lib/api'
+  import { unpack, type Scene } from '../lib/banner'
   import { screenshots } from '../lib/details.svelte'
   import { hueOf } from '../lib/format'
   import { applyLook, look } from '../lib/look.svelte'
   import { onTopShow, type TopTarget } from '../lib/topScreen.svelte'
   import { TopStatus } from '../lib/topStatus.svelte'
   import Backdrop from './Backdrop.svelte'
+  import Banner from './Banner.svelte'
   import Cover from './Cover.svelte'
   import GameInfo from './GameInfo.svelte'
   import Icon from './shell/Icon.svelte'
 
   /** How long each picture stays (ms). */
   const NEXT_PICTURE = 9000
+  /** Its tune plays for a game that is looked at this long (ms). */
+  const TUNE = 350
   /** A game's own pictures replace the wall of covers after this long (ms). */
   const OWN_ART = 8000
   const COLUMNS = 8
@@ -32,6 +36,8 @@
   let rested = $state(false)
   let progress = $state.raw<Achievements | null>(null)
   let playing = $state<number | null>(null)
+  /** The game as on its console's menu; null: its box, undefined: not known yet. */
+  let model = $state.raw<{ scene: Scene; blob: ArrayBuffer } | null | undefined>(undefined)
 
   const status = new TopStatus()
   const date = $derived(new Date(status.now).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }))
@@ -89,6 +95,36 @@
     }
   })
 
+  $effect(() => {
+    const id = playing === null ? romId : null
+    model = undefined
+    if (id === null) return
+    if (!look.banners) {
+      model = null
+      return
+    }
+    let alive = true
+    let later: ReturnType<typeof setTimeout> | undefined
+    let tuned = false
+    banner
+      .scene(id)
+      .then((d) => {
+        if (!alive) return
+        model = unpack(d)
+        if (!model) return
+        later = setTimeout(() => {
+          tuned = true
+          banner.tune(id).catch(() => {})
+        }, TUNE)
+      })
+      .catch(() => alive && (model = null))
+    return () => {
+      alive = false
+      clearTimeout(later)
+      if (tuned) banner.tune(null).catch(() => {})
+    }
+  })
+
   const slides = setInterval(() => {
     // Not while a game needs the machine.
     if (playing === null && pictures.length > 1) picture = (picture + 1) % pictures.length
@@ -136,16 +172,22 @@
   {:else if romId !== null}
     {#key romId}
       <div class="game" out:fade={{ duration: 120 }}>
-        <div class="stage">
-          <div class="turn">
-            <div class="box">
-              <div class="front"><Cover path={detail?.cover_large ?? detail?.cover_small ?? null} fallback={detail?.cover_small ?? null} {title} /></div>
-              <div class="spine" style:--h={hue}><span>{platform}</span></div>
-              <div class="spine right" style:--h={hue}></div>
-            </div>
+        {#if model}
+          <div class="stage model"><Banner data={model} onfail={() => (model = null)} /></div>
+        {:else}
+          <div class="stage">
+            {#if model === null}
+              <div class="turn">
+                <div class="box">
+                  <div class="front"><Cover path={detail?.cover_large ?? detail?.cover_small ?? null} fallback={detail?.cover_small ?? null} {title} /></div>
+                  <div class="spine" style:--h={hue}><span>{platform}</span></div>
+                  <div class="spine right" style:--h={hue}></div>
+                </div>
+              </div>
+              <div class="floor"></div>
+            {/if}
           </div>
-          <div class="floor"></div>
-        </div>
+        {/if}
         <div class="about">
           {#if platform}<div class="platform">{platform}</div>{/if}
           <GameInfo {title} {detail} lines={4} size="lg" />
@@ -281,6 +323,12 @@
     height: 70vh;
     margin-left: 4vh;
     perspective: 190vh;
+  }
+  .stage.model {
+    width: 96vh;
+    height: 72vh;
+    margin: 0 -4vh 0 -6vh;
+    perspective: none;
   }
   .turn {
     width: 48vh;

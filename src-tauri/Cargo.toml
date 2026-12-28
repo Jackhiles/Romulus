@@ -21,6 +21,7 @@ updater.workspace = true
 launcher.workspace = true
 sync.workspace = true
 music.workspace = true
+banner.workspace = true
 tauri = { version = "2", features = ["protocol-asset"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "process", "io-util", "signal"] }
 reqwest.workspace = true

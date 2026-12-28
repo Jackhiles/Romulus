@@ -108,7 +108,7 @@
   }
 
   let displays = $state.raw<{ supported: boolean; count: number } | null>(null)
-  if (page === 'appearance' && !ANDROID)
+  if ((page === 'appearance' || page === 'sound') && !ANDROID)
     api
       .displays()
       .then((d) => (displays = d))
@@ -516,6 +516,14 @@
           return patch({ second_display: all[(all.indexOf(s.second_display) + d + all.length) % all.length] })
         },
       })
+    if (displays?.supported && s.second_display !== 'off')
+      rows.push({
+        kind: 'toggle',
+        label: 'Console menu banners',
+        note: '3DS games on this device show their 3D model from the 3DS menu on the big display',
+        on: s.banners,
+        set: (on) => patch({ banners: on }),
+      })
     rows.push(
       {
         kind: 'select',
@@ -605,6 +613,14 @@
         cycle: (d) => patch({ music_volume: Math.min(100, Math.max(0, s.music_volume + d * 10)) }),
       },
     )
+    if (displays?.supported && s.second_display !== 'off' && s.banners)
+      rows.push({
+        kind: 'toggle',
+        label: 'Console menu tunes',
+        note: 'Plays a 3DS game’s short tune with its banner, at the music volume',
+        on: s.banner_tunes,
+        set: (on) => patch({ banner_tunes: on }),
+      })
     return rows
   }
 

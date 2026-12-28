@@ -28,6 +28,10 @@ pub struct Config {
     pub menu_sounds: bool,
     /// Menu sound volume, 0-100.
     pub menu_sounds_volume: u8,
+    /// On two displays, show a 3DS game as its console's menu does.
+    pub banners: bool,
+    /// Play the tune that belongs to it.
+    pub banner_tunes: bool,
     /// Say when someone else on the RomM server starts a game.
     pub friend_alerts: bool,
     /// Tell RomM what is being played, so others on the server see it.
@@ -100,6 +104,8 @@ impl Default for Config {
             music_volume: 40,
             menu_sounds: true,
             menu_sounds_volume: 50,
+            banners: true,
+            banner_tunes: true,
             friend_alerts: true,
             share_activity: true,
             web_gamepad: false,

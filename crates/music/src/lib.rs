@@ -19,6 +19,7 @@ const TICK: Duration = Duration::from_millis(20);
 
 enum Cmd {
     Play(PathBuf),
+    Tune(Vec<u8>),
     Stop,
     Volume(f32),
 }
@@ -118,6 +119,11 @@ impl Player {
     /// Fade out what is playing and fade in `path`, looped.
     pub fn play(&self, path: PathBuf) {
         let _ = self.tx.send(Cmd::Play(path));
+    }
+
+    /// Play a short tune (a WAV file) once, instead of what is playing.
+    pub fn tune(&self, wav: Vec<u8>) {
+        let _ = self.tx.send(Cmd::Tune(wav));
     }
 
     /// Fade out and stop.
@@ -229,6 +235,21 @@ fn run(rx: Receiver<Cmd>, mut volume: f32, output: &OnceLock<Option<Output>>) {
                     Err(e) => tracing::debug!("can't play {}: {e}", path.display()),
                 }
             }
+            Some(Cmd::Tune(wav)) => {
+                if let Some(s) = sink.take() {
+                    fade_out(&s);
+                }
+                fading_in = None;
+                match rodio::Decoder::new(std::io::Cursor::new(wav)) {
+                    Ok(src) => {
+                        let s = rodio::Player::connect_new(stream.mixer());
+                        s.set_volume(volume as _);
+                        s.append(src);
+                        sink = Some(s);
+                    }
+                    Err(e) => tracing::debug!("can't play a tune: {e}"),
+                }
+            }
             Some(Cmd::Stop) => {
                 if let Some(s) = sink.take() {
                     fade_out(&s);
@@ -307,6 +328,7 @@ mod tests {
         // Works with or without an audio device; must never panic or block.
         let p = Player::new(0.5);
         p.play(PathBuf::from("/nonexistent/track.mp3"));
+        p.tune(b"not a sound".to_vec());
         p.set_volume(0.2);
         p.stop();
     }

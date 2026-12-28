@@ -40,8 +40,8 @@ let timer: ReturnType<typeof setTimeout> | undefined
 
 function send() {
   if (!dual.on) return
-  const { theme, accent, clock, reduce_motion, ui_mode } = look
-  const message: TopMessage = { target, wall: behind, look: { theme, accent, clock, reduce_motion, ui_mode } }
+  const { theme, accent, clock, reduce_motion, ui_mode, banners } = look
+  const message: TopMessage = { target, wall: behind, look: { theme, accent, clock, reduce_motion, ui_mode, banners } }
   emitTo('top', 'top-show', message).catch(() => {})
 }
 
@@ -115,7 +115,7 @@ export function runTopScreen() {
   })
   // A changed theme or colour.
   $effect(() => {
-    void [look.theme, look.accent, look.clock, look.reduce_motion, look.ui_mode]
+    void [look.theme, look.accent, look.clock, look.reduce_motion, look.ui_mode, look.banners]
     untrack(send)
   })
 }

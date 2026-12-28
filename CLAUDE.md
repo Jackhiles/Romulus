@@ -37,7 +37,7 @@ the UI build and test on Windows.
 ## Layout
 
 - `crates/romm-api`, `crates/library-cache`, `crates/updater` (later `crates/launcher`,
-  `crates/sync`): Rust library crates, no Tauri dependency.
+  `crates/sync`, `crates/music`, `crates/banner`): Rust library crates, no Tauri dependency.
 - `src-tauri/`: Tauri shell (commands, gamepad input, config, secrets, logging, Steam
   shortcut). `src-tauri/plugins/android-host`: the Android bridge (Kotlin); desktop-only
   code is behind `cfg(target_os = "android")` (see ARCHITECTURE.md, Android).

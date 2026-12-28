@@ -37,6 +37,8 @@ const settings = {
   music_volume: 40,
   menu_sounds: true,
   menu_sounds_volume: 50,
+  banners: true,
+  banner_tunes: true,
   friend_alerts: true,
   share_activity: true,
   keep_ready: [] as string[],
@@ -254,6 +256,12 @@ const handlers: Record<string, (a: any) => unknown> = {
       .filter((r) => r.cover_small && (pool !== 'installed' || installed.has(r.id)))
       .map((r) => r.id)
       .sort(() => Math.random() - 0.5),
+  // `?banner=/file.scene`: that one for every game (see crates/banner's real_games test).
+  game_banner: () => {
+    const file = new URLSearchParams(location.search).get('banner')
+    return file ? fetch(file).then((r) => r.arrayBuffer()) : new ArrayBuffer(0)
+  },
+  banner_tune: () => null,
   preview_music: () => false,
   stop_music: () => null,
   play_sound: () => false,

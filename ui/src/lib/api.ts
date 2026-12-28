@@ -100,6 +100,9 @@ export interface Settings {
   music_volume: number
   menu_sounds: boolean
   menu_sounds_volume: number
+  /** On two displays, 3DS games as on their console's menu, and the tune with it. */
+  banners: boolean
+  banner_tunes: boolean
   /** Say when a friend starts a game. */
   friend_alerts: boolean
   /** Let others on the RomM server see what is being played. */
@@ -621,6 +624,13 @@ export interface Achievements {
 export const music = {
   preview: (romId: number) => invoke<boolean>('preview_music', { romId }),
   stop: () => invoke<void>('stop_music'),
+}
+
+/** What the console's own menu shows for a game (lib/banner.ts); empty when unknown. */
+export const banner = {
+  scene: (romId: number) => invoke<ArrayBuffer>('game_banner', { romId }),
+  /** Play its tune once, or end it. */
+  tune: (romId: number | null) => invoke<void>('banner_tune', { romId }),
 }
 
 export interface GameBackups {

@@ -247,6 +247,16 @@ open (`dual.on`) `App.svelte` mounts other screens on the device's own display: 
 a browser, run the mock and open `/?top` and `/?dual` in two windows.
 The window takes no input. Closing the main window ends the app.
 
+**Banners.** `crates/banner` reads what a 3DS shows for a game on its menu from the game's file
+(ExeFS `banner`): the CGFX model with its textures and movement, and the CWAV tune as WAV. The
+common part and one language's are put together. `game_banner` sends it as one binary message
+(`Scene::encode`), empty when there is none (then the box is shown). `ui/src/lib/banner.ts` draws it
+with WebGL: each material's six texture combiners become a fragment shader. Lighting is only
+approximate, and all banners share one canvas. `banner_tune` plays the tune once, never over a
+game's own music. `BANNER_GAMES=/folder BANNER_OUT=/folder cargo test -p banner -- --ignored`
+reads real games and keeps the results; `/?top&banner=<address of a .scene file>` shows one with
+the mock.
+
 DS games (RetroArch with DeSmuME or melonDS) have both screens in one window. When the big
 display is directly above the device's own, that window is stretched over the border of the two,
 so each has one screen; otherwise it is played like any other game. KWin keeps full screen

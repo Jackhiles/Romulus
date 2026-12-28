@@ -739,6 +739,8 @@ pub struct SettingsPatch {
     music_volume: Option<u8>,
     menu_sounds: Option<bool>,
     menu_sounds_volume: Option<u8>,
+    banners: Option<bool>,
+    banner_tunes: Option<bool>,
     friend_alerts: Option<bool>,
     share_activity: Option<bool>,
     keep_ready: Option<Vec<String>>,
@@ -832,6 +834,12 @@ pub fn update_settings(
         }
         if let Some(v) = patch.menu_sounds_volume {
             cfg.menu_sounds_volume = v.min(100);
+        }
+        if let Some(v) = patch.banners {
+            cfg.banners = v;
+        }
+        if let Some(v) = patch.banner_tunes {
+            cfg.banner_tunes = v;
         }
         if let Some(v) = patch.friend_alerts {
             cfg.friend_alerts = v;

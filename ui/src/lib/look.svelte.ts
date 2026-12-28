@@ -37,6 +37,8 @@ export const look = $state({
   clock: 'auto' as ClockFormat,
   status_bar: true,
   reduce_motion: false,
+  /** Games as on their console's menu, on the big display. */
+  banners: true,
   ui_mode: 'library' as UiMode,
   /** Desktop mode can be used here: not in Gaming Mode or on Android. */
   can_desktop: false,
@@ -72,6 +74,7 @@ export function applyLook(s: Partial<Settings>) {
   if (s.clock) look.clock = s.clock
   if (s.status_bar !== undefined) look.status_bar = s.status_bar
   if (s.reduce_motion !== undefined) look.reduce_motion = s.reduce_motion
+  if (s.banners !== undefined) look.banners = s.banners
   if (s.ui_mode) look.ui_mode = s.ui_mode
   if (s.desktop_mode !== undefined) look.desktop_mode = s.desktop_mode
   look.desktop = look.can_desktop && look.desktop_mode
