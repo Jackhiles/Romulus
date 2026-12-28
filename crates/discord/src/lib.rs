@@ -156,6 +156,8 @@ fn run(
     let mut game: Option<Game> = None;
     let mut connection: Option<Connection> = None;
     let mut refused = false;
+    // What the log last said about this game: shown, or not reachable.
+    let mut said: Option<bool> = None;
     loop {
         let shown = game.as_ref().filter(|_| enabled && !refused);
         let message = if shown.is_some() {
@@ -164,10 +166,14 @@ fn run(
             rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
         match message {
-            Ok(Message::Enabled(on)) => enabled = on,
+            Ok(Message::Enabled(on)) => {
+                enabled = on;
+                said = None;
+            }
             Ok(Message::Game(g)) => {
                 game = g;
                 refused = false;
+                said = None;
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
@@ -179,15 +185,21 @@ fn run(
             }
             continue;
         };
-        if let Err(e) = show(&mut connection, g, &mut open) {
-            connection = None;
-            match e {
-                // Asking again would get the same answer.
-                Error::Refused(_) => {
-                    tracing::warn!("no Discord status: {e}");
-                    refused = true;
+        match show(&mut connection, g, &mut open) {
+            Ok(()) => {
+                if said != Some(true) {
+                    tracing::info!("Discord shows the game");
                 }
-                _ => tracing::debug!("no Discord status: {e}"),
+                said = Some(true);
+            }
+            Err(e) => {
+                connection = None;
+                // Asking again after a refusal would get the same answer.
+                refused = matches!(e, Error::Refused(_));
+                if refused || said != Some(false) {
+                    tracing::warn!("no Discord status: {e}");
+                }
+                said = Some(false);
             }
         }
     }
