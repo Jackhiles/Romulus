@@ -75,8 +75,6 @@ pub fn begin(_: Game) -> Offer {
 }
 #[cfg(not(target_os = "linux"))]
 pub fn end() {}
-#[cfg(not(target_os = "linux"))]
-pub fn resume() {}
 
 #[cfg(target_os = "linux")]
 mod linux {
