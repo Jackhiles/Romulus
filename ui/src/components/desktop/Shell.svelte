@@ -122,9 +122,15 @@
   function mouse(e: MouseEvent) {
     if (e.button === 3) back()
   }
+  // As in most programs.
+  function keys(e: KeyboardEvent) {
+    if (e.key !== ',' || !(e.ctrlKey || e.metaKey)) return
+    e.preventDefault()
+    if (tab !== null) go('settings')
+  }
 </script>
 
-<svelte:window onmouseup={mouse} />
+<svelte:window onmouseup={mouse} onkeydown={keys} />
 
 <div class="desktop">
   <header>
@@ -140,11 +146,11 @@
       {/each}
     </nav>
     <span class="space"></span>
-    <button class="wide" title="The full-screen interface for controllers" onclick={leaveDesktop}>
-      <Icon name="deck" size={18} /> Big Picture
+    <button class="wide" title="Big Picture: the full-screen interface for controllers" onclick={leaveDesktop}>
+      <Icon name="deck" size={18} /><span>Big Picture</span>
     </button>
-    <button class="icon" class:on={tab === null} title="Settings" onclick={() => go('settings')}>
-      <Icon name="settings" size={18} />
+    <button class="wide" class:on={tab === null} title="Settings (Ctrl+,)" onclick={() => go('settings')}>
+      <Icon name="settings" size={18} /><span>Settings</span>
     </button>
   </header>
 
@@ -256,8 +262,7 @@
     border-radius: 6px;
     color: var(--text-2);
   }
-  .icon:hover:not(:disabled),
-  .icon.on {
+  .icon:hover:not(:disabled) {
     background: rgb(var(--tint) / 0.1);
     color: var(--text);
   }
@@ -316,7 +321,30 @@
   .space {
     flex: 1;
   }
+  /* A narrow window or a large UI size: Settings and the rest stay within reach. */
+  @media (max-width: 860px) {
+    header {
+      gap: 6px;
+      padding: 0 8px;
+    }
+    .brand {
+      display: none;
+    }
+    .tab {
+      padding: 0 9px;
+      letter-spacing: 0;
+    }
+    header .wide {
+      padding: 6px 9px;
+    }
+  }
+  @media (max-width: 720px) {
+    header .wide span {
+      display: none;
+    }
+  }
   .wide {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -325,7 +353,8 @@
     color: var(--text-2);
     background: rgb(var(--tint) / 0.06);
   }
-  .wide:hover {
+  .wide:hover,
+  .wide.on {
     background: rgb(var(--tint) / 0.13);
     color: var(--text);
   }

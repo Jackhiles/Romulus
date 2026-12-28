@@ -39,7 +39,8 @@ disc's installer once (the discs are CD drives D:, E:, ... for it), and Play sta
 it installed. An old game that shows as a small picture in a black screen can be enlarged:
 on its page press Start and set **Screen size** to what it was made for, usually 640 × 480
 (needs `gamescope`, which the Deck has). On a desktop (outside
-Gaming Mode) Romulus opens in a window with a launcher layout for mouse and keyboard; the
+Gaming Mode) Romulus opens in a window with a launcher layout for mouse and keyboard, with
+**Settings** at the top right (or Ctrl+,); the
 **Big Picture** button at the top switches to the controller interface, and Settings →
 Appearance → **Desktop mode** switches back. Big Picture shows your systems on the left and
 their games on the right, as covers or as a list with details (Select switches); other

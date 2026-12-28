@@ -891,6 +891,14 @@
   })
   onDestroy(off)
 
+  /** With a mouse or a finger: the arrows step their way, a slider towards the click. */
+  function stepAt(part: Element, x: number): 1 | -1 {
+    const kind = part.getAttribute('data-step')
+    if (kind !== 'side') return kind === 'back' ? -1 : 1
+    const fill = part.firstElementChild?.getBoundingClientRect()
+    return fill && x < fill.right ? -1 : 1
+  }
+
   const hints = $derived.by<[Action, string][]>(() => {
     const r = rows[index]
     const h: [Action, string][] = []
@@ -922,9 +930,11 @@
           class:inert={row.kind === 'action' && !row.run}
           role="button"
           tabindex="-1"
-          onclick={() => {
+          onclick={(e) => {
             index = i
-            activate(row)
+            const part = (e.target as Element).closest('[data-step]')
+            if (part && (row.kind === 'select' || row.kind === 'slider')) row.cycle(stepAt(part, e.clientX))
+            else activate(row)
           }}
         >
           {#if row.kind === 'back'}
@@ -939,10 +949,12 @@
             {:else if row.kind === 'toggle'}
               <span class="switch" class:on={row.on}><span class="knob"></span></span>
             {:else if row.kind === 'select'}
-              <span class="select"><span class="tri">◀</span><span class="v">{row.value}</span><span class="tri">▶</span></span>
+              <span class="select"
+                ><span class="tri" data-step="back">◀</span><span class="v">{row.value}</span><span class="tri" data-step="on">▶</span></span
+              >
             {:else if row.kind === 'slider'}
               <span class="slider">
-                <span class="track"><span class="fill" style:transform="scaleX({row.level})"></span></span>
+                <span class="track" data-step="side"><span class="fill" style:transform="scaleX({row.level})"></span></span>
                 <span class="v">{row.value}</span>
               </span>
             {:else if row.value}
@@ -1080,6 +1092,9 @@
     flex: none;
   }
   .tri {
+    /* Easy to hit. */
+    padding: 12px;
+    margin: -12px;
     font-size: 12px;
     color: var(--accent);
   }
