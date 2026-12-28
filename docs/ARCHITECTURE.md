@@ -234,7 +234,8 @@ windows on Wayland: a script (`displays.kwin.js`) is loaded into KWin over D-Bus
 for as long as the game runs. It puts the game's window on one display and the emulator's
 second window, or Romulus, on the other, and puts Romulus back when the game's windows close.
 The device's own panel (`eDP`, `LVDS`, `DSI`) is the second display, else the one that isn't
-the main one.
+the main one. Whenever Romulus comes to the front meanwhile (a touch does that), the script gives
+the focus back to the game: Dolphin ignores the controller without it.
 
 While browsing in Big Picture the UI asks `top_screen` every few seconds; with a second display
 it opens a second window, `top` (same bundle; `main.ts` mounts `TopScreen.svelte` there). A

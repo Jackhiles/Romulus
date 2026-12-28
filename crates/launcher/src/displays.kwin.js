@@ -93,6 +93,11 @@
     return
   }
 
+  // The game's two screens fit two displays when the one for the top screen is above.
+  const m = main.geometry
+  const s = second.geometry
+  const stacked = Math.abs(m.y + m.height - s.y) < 3 && m.x < s.x + s.width && s.x < m.x + m.width
+
   function moveRomulus() {
     if (romulus) return
     const all = workspace.windowList()
@@ -127,10 +132,6 @@
     workspace.activeWindow = r.w
   }
 
-  // The game's two screens fit two displays when the one for the top screen is above.
-  const m = main.geometry
-  const s = second.geometry
-  const stacked = Math.abs(m.y + m.height - s.y) < 3 && m.x < s.x + s.width && s.x < m.x + m.width
   const spanned = {}
 
   // One window over the border of the displays, its middle exactly there.
@@ -182,9 +183,27 @@
       if (games[id] && w.fullScreen && placed[id] && w.output.name !== placed[id]) workspace.sendClientToScreen(w, main)
       return
     }
-    // The keyboard stays with the game.
-    for (const g in games) workspace.activeWindow = games[g]
+    focusGame()
+    // A window that has just opened can't always take it yet.
+    after(1500, checkFocus)
+    after(5000, checkFocus)
   }
+
+  // The keyboard stays with the game, and the controller: Dolphin, for one, ignores it
+  // while another window is in front.
+  function focusGame() {
+    for (const g in games) if (!games[g].deleted) workspace.activeWindow = games[g]
+  }
+
+  function checkFocus() {
+    const w = workspace.activeWindow
+    if (!w || ours(w)) focusGame()
+  }
+
+  // Touching Romulus on the second display brings it to the front.
+  workspace.windowActivated.connect((w) => {
+    if (w && ours(w)) focusGame()
+  })
 
   workspace.windowAdded.connect((w) => {
     look(w)
