@@ -339,8 +339,25 @@ const ARTWORK: [(&str, &[u8]); 5] = [
     ("_icon.png", ICON_PNG),
 ];
 
+/// SHA-256 of artwork that earlier versions added; it is replaced with today's.
+const OLD_ARTWORK: &[&str] = &[
+    // Until 0.21.0: a white R on orange and pink.
+    "e2a668db4f93d0651b20965a53d704d9429013ba69b623bfdc3476047c89dd70",
+    "2728bf241799f140ad85fb6eb173d23fe4d32990f02633c71592394c2ca66492",
+    "2f536f17527c9fb5ba7abe058a23d90b6f59ab7ee5af9a928473a021d9d02079",
+    "351e6768ebe749ec1113de649e8f4dfb161306d54b1737423796e9e56a709c2b",
+    "49ee3d4bcc4116ec481e97873224a7027c5ae7075d24995d49b48ca3a416ae7c",
+];
+
+/// Did an earlier version of Romulus put this image here (and nobody changed it since)?
+fn is_old_artwork(path: &Path) -> bool {
+    use sha2::{Digest, Sha256};
+    std::fs::read(path)
+        .is_ok_and(|b| OLD_ARTWORK.contains(&hex::encode(Sha256::digest(&b)).as_str()))
+}
+
 /// Put the artwork for shortcut `app_id` in `config/grid`. Any image already there for
-/// that slot (in any format: the user's own artwork) is left alone. Returns how many
+/// that slot (in any format: the user's own artwork) is left alone, except Romulus' old one. Returns how many
 /// files were written. Steam picks them up without a restart.
 pub fn write_artwork(config: &Path, app_id: u32) -> std::io::Result<usize> {
     let grid = config.join("grid");
@@ -350,7 +367,8 @@ pub fn write_artwork(config: &Path, app_id: u32) -> std::io::Result<usize> {
         let stem = format!("{app_id}{}", suffix.trim_end_matches(".png"));
         let taken = ["png", "jpg", "jpeg", "webp", "ico"]
             .iter()
-            .any(|ext| grid.join(format!("{stem}.{ext}")).exists());
+            .map(|ext| grid.join(format!("{stem}.{ext}")))
+            .any(|p| p.exists() && !is_old_artwork(&p));
         if !taken {
             std::fs::write(grid.join(format!("{stem}.png")), bytes)?;
             written += 1;
@@ -360,14 +378,20 @@ pub fn write_artwork(config: &Path, app_id: u32) -> std::io::Result<usize> {
 }
 
 /// At start-up: give an existing Romulus shortcut any artwork it is missing (shortcuts
-/// added by versions before the artwork existed).
-pub fn ensure_artwork() {
+/// added by versions before the artwork existed), and the new one after it changed.
+pub fn ensure_artwork(data_dir: &Path) {
     if updater::is_dev_build() {
         return;
     }
     let Some((config, id)) = current_shortcut() else {
         return;
     };
+    let icon = data_dir.join(SHORTCUT_ICON);
+    if is_old_artwork(&icon)
+        && let Err(e) = std::fs::write(&icon, ICON_PNG)
+    {
+        tracing::warn!("could not renew the Steam shortcut's icon: {e}");
+    }
     match write_artwork(&config, id) {
         Ok(0) => {}
         Ok(n) => tracing::info!("added {n} artwork images to the Steam shortcut"),
@@ -433,6 +457,8 @@ fn start_steam() {
         .spawn();
 }
 
+/// The shortcut's icon, in the data folder.
+const SHORTCUT_ICON: &str = "steam-icon.png";
 const ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 
 /// Add Romulus to Steam (blocking: may wait for Steam to close). `data_dir` holds the icon
@@ -446,7 +472,7 @@ pub fn add_romulus(data_dir: &Path) -> Result<String, String> {
         return Err("switch to Desktop Mode and add Romulus from there (Steam has to be closed while its shortcut list is edited)".into());
     }
     let config = user_config_dir().ok_or("no Steam account found on this device")?;
-    let icon = data_dir.join("steam-icon.png");
+    let icon = data_dir.join(SHORTCUT_ICON);
     let icon = std::fs::write(&icon, ICON_PNG).ok().map(|_| icon);
 
     let restart = steam_running();
@@ -602,6 +628,16 @@ mod tests {
         assert!(!grid.join("123_hero.png").exists());
         assert_eq!(std::fs::read(grid.join("123_hero.jpg")).unwrap(), b"mine");
         assert_eq!(write_artwork(d.path(), 123).unwrap(), 0);
+    }
+
+    #[test]
+    fn artwork_of_today_is_not_taken_for_old() {
+        let d = tempfile::tempdir().unwrap();
+        for (i, (_, bytes)) in ARTWORK.iter().enumerate() {
+            let p = d.path().join(i.to_string());
+            std::fs::write(&p, bytes).unwrap();
+            assert!(!is_old_artwork(&p), "{i}");
+        }
     }
 
     #[test]

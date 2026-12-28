@@ -115,7 +115,8 @@ pub fn run() {
                     st.input_paused.clone(),
                     st.pad_connected.clone(),
                 );
-                std::thread::spawn(steam::ensure_artwork);
+                let data_dir = st.paths.data_dir.clone();
+                std::thread::spawn(move || steam::ensure_artwork(&data_dir));
                 let app = handle.clone();
                 std::thread::spawn(move || music::use_pack(&app.state::<AppState>()));
             }

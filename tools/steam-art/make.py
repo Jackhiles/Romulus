@@ -1,11 +1,12 @@
 """Draw the artwork Romulus gives its Steam shortcut.
 
-    python tools/steam-art/make.py path/to/Inter-Bold.ttf
+    python tools/steam-art/make.py path/to/Inter-SemiBold.ttf
 
 Inter (SIL Open Font License) is the UI's font: https://github.com/rsms/inter.
-Writes src-tauri/icons/steam/{capsule,wide,hero,logo}.png; the shortcut's icon is
+Writes src-tauri/icons/steam/{capsule,wide,hero,logo}.png and the Vita's LiveArea; the shortcut's icon is
 src-tauri/icons/icon.png. Steam's sizes: capsule 600x900, wide 920x430, hero 1920x620,
-logo up to 1280x720 on a transparent background.
+logo up to 1280x720 on a transparent background. When the artwork changes, add the old
+files' SHA-256 to OLD_ARTWORK in src-tauri/src/steam.rs, so that shortcuts get the new one.
 """
 
 import sys
@@ -15,11 +16,12 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "src-tauri" / "icons" / "steam"
+VITA = ROOT / "vita" / "static" / "sce_sys" / "livearea" / "contents"
 ICON = Image.open(ROOT / "src-tauri" / "icons" / "icon.png").convert("RGBA")
 
-BG = (18, 20, 27)  # the icon's frame
-WARM = (251, 115, 71)  # the icon's gradient, top left
-DEEP = (198, 31, 89)  # bottom right
+BG = (22, 22, 30)  # the icon's tile
+WARM = (255, 164, 92)  # the icon's gradient, top
+DEEP = (240, 72, 62)  # bottom
 NAME = "Romulus"
 
 
@@ -81,8 +83,8 @@ def background(w, h, light_x, light_y):
     im = Image.new("RGBA", (w, h), BG + (255,))
     r = max(w, h)
     cx, cy = int(w * light_x), int(h * light_y)
-    im.alpha_composite(glow(w, h, cx, cy, r // 2, DEEP, 150))
-    im.alpha_composite(glow(w, h, cx, cy, r // 4, WARM, 120))
+    im.alpha_composite(glow(w, h, cx, cy, r // 2, DEEP, 70))
+    im.alpha_composite(glow(w, h, cx, cy, r // 4, WARM, 50))
     return im
 
 
@@ -111,11 +113,8 @@ def hero():
     w, h = 1920, 620
     im = background(w, h, 0.78, 0.55)
     im.alpha_composite(tiles(w, h, 150, 44, 0.25))
-    # A big tilted tile echoing the icon, off to the right.
-    big = gradient(560, 560, WARM, DEEP).convert("RGBA")
-    mask = Image.new("L", big.size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, 559, 559), 110, fill=255)
-    big.putalpha(mask)
+    # The icon, big and tilted, off to the right.
+    big = icon(560)
     big = big.rotate(-12, resample=Image.BICUBIC, expand=True)
     # Keep the left side calm: Steam puts the logo there. The fade's alpha gets a little
     # noise, or its 8-bit steps show as vertical bands.
@@ -154,6 +153,13 @@ def main():
     for name, im in [("capsule", capsule(font)), ("wide", wide(font)), ("hero", hero()), ("logo", logo(font))]:
         im.save(OUT / f"{name}.png", optimize=True)
         print(name, im.size, (OUT / f"{name}.png").stat().st_size // 1024, "KB")
+    # The Vita's start screen, palette images as it wants them.
+    big = hero()
+    big = big.resize((big.width * 500 // big.height, 500), Image.LANCZOS)
+    big.crop((big.width - 840 - 40, 0, big.width - 40, 500)).quantize(256).save(VITA / "bg.png", optimize=True)
+    gate = Image.new("RGBA", (1280, 722), BG + (255,))
+    gate.alpha_composite(logo(font).resize((1120, 315), Image.LANCZOS), (80, 203))
+    gate.convert("RGB").resize((280, 158), Image.LANCZOS).quantize(256).save(VITA / "startup.png", optimize=True)
 
 
 if __name__ == "__main__":

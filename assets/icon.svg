@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ff7a45"/>
-      <stop offset="1" stop-color="#c2185b"/>
-    </linearGradient>
+    <linearGradient id="ember" gradientUnits="userSpaceOnUse" x1="0" y1="40" x2="0" y2="216"><stop offset="0" stop-color="#ffa45c"/><stop offset="1" stop-color="#f0483e"/></linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="#12141b"/>
-  <rect x="40" y="40" width="432" height="432" rx="88" fill="url(#g)"/>
-  <path d="M168 380V132h102c56 0 92 32 92 80 0 36-20 62-54 73l64 95h-62l-56-86h-34v86zm52-130h46c26 0 42-14 42-37s-16-36-42-36h-46z" fill="#fff"/>
+  <rect width="256" height="256" rx="56" fill="#16161e"/>
+  <g transform="translate(-6 0)">
+    <path d="M70 212V44H136a59 59 0 0 1 29 110L199 212H161L131 162H102V212Z" fill="url(#ember)"/>
+    <path d="M102 74H136a29 29 0 0 1 0 58H102Z" fill="#16161e"/>
+    <circle cx="133" cy="103" r="17" fill="#f5f7ff"/>
+  </g>
 </svg>
