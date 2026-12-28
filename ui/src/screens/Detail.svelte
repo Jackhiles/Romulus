@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import Backdrop from '../components/Backdrop.svelte'
   import Confirm from '../components/Confirm.svelte'
   import Badge from '../components/Badge.svelte'
@@ -37,19 +37,24 @@
   import { friends } from '../lib/friends.svelte'
   import { DEVICE, WINDOWS } from '../lib/app'
   import { device, progressText, removed, saveMessage, startDownload } from '../lib/play.svelte'
+  import DualPage, { type PageAction } from '../components/dual/DualPage.svelte'
   import { saveBadge } from '../lib/saveStatus'
   import { screenshots } from '../lib/details.svelte'
-  import { game, showOnTop } from '../lib/topScreen.svelte'
+  import { dual, game, showOnTop } from '../lib/topScreen.svelte'
   import { ago, fileTags, hueOf, size } from '../lib/format'
   import { onAction, type Action } from '../lib/input'
   import { here, look } from '../lib/look.svelte'
-  import { push } from '../lib/nav.svelte'
+  import { current, push } from '../lib/nav.svelte'
   import { pad } from '../lib/pad.svelte'
   import { nextScreen, screenLabel } from '../lib/screenSize'
   import { toast } from '../lib/toast.svelte'
 
-  let { romId, siblings = [], surprise = false }: { romId: number; siblings?: number[]; surprise?: boolean } =
-    $props()
+  let {
+    romId,
+    siblings = [],
+    surprise = false,
+    start = false,
+  }: { romId: number; siblings?: number[]; surprise?: boolean; start?: boolean } = $props()
 
   // svelte-ignore state_referenced_locally
   let id = $state(romId)
@@ -395,6 +400,36 @@
     }
   }
 
+  // Opened to start the game: once, not again when coming back to this page.
+  // svelte-ignore state_referenced_locally
+  let startNow = start
+  $effect(() => {
+    if (!startNow || !rom || !status) return
+    startNow = false
+    const e = current()
+    untrack(() => {
+      if (e?.name === 'detail') e.start = false
+      if (status?.state === 'installed' && !status.setup) play()
+    })
+  })
+
+  const dualActions = $derived.by<PageAction[]>(() => {
+    const title = rom?.title ?? ''
+    const out: PageAction[] = []
+    if (resume && !busy) out.push({ label: 'Continue', note: `State from ${ago(resume.at)}`, run: goOn })
+    out.push({ label: fav ? '★ Favourite' : '☆ Favourite', on: fav, run: toggleFavourite })
+    if (ra) out.push({ label: 'Achievements', note: `${ra.earned} of ${ra.total}`, run: () => push({ name: 'achievements', romId: id, title }) })
+    if (sync?.syncs) out.push({ label: 'Saves', note: 'On RomM', run: () => push({ name: 'saves', romId: id, title }) })
+    if (sync?.has_states) out.push({ label: 'Save states', run: () => push({ name: 'states', romId: id, title }) })
+    if (manualPath) out.push({ label: 'Manual', run: () => manualPath && push({ name: 'manual', title, path: manualPath }) })
+    if (versions.length > 1) out.push({ label: 'Version', note: `${vIndex + 1} of ${versions.length}`, run: () => switchVersion(1) })
+    if (busy) out.push({ label: 'Stop download', danger: true, run: () => games.cancel(id) })
+    else if (status?.state === 'installed') out.push({ label: 'Remove', danger: true, run: () => (confirmRemove = true) })
+    out.push({ label: 'More', note: 'Status, rating …', run: () => (menuOpen = true) })
+    // Two rows fit; the manual is in the menu as well.
+    return out.length > 8 ? out.filter((a) => a.label !== 'Manual') : out
+  })
+
   async function playOnTwo() {
     confirmTwo = false
     switching = true
@@ -547,6 +582,33 @@
       onsimilar={openSimilar}
     />
   {/if}
+{:else if dual.on}
+  {#if rom}
+    <DualPage
+      title={rom.title}
+      {platform}
+      primary={primaryLabel.replace(/^\S+ (?=Play)/, '').replace('Play', 'Start')}
+      note={status?.state === 'unavailable' ? status.reason : versions.length > 1 ? fileTags(rom.fs_name) : ''}
+      ready={status?.state === 'installed' || status?.state === 'not_installed'}
+      progress={busy ? { share: progress?.total ? progress.done / progress.total : 0, text: progressText(progress ?? { done: 0, total: 0 }) } : null}
+      actions={dualActions}
+      {similar}
+      more={[['x', busy ? 'Stop' : status?.state === 'installed' ? 'Remove' : ''], ['start', 'Menu']].filter((h) => h[1]) as [Action, string][]}
+      onprimary={primary}
+      onsimilar={openSimilar}
+    >
+      {#snippet savesLine()}
+        <div class="dual-saves">
+          {#if saves}
+            <SaveIcon kind={saves.kind} size={28} />
+            <span class="saves-label">Cloud save <b class={saves.kind}>{saves.label}</b></span>
+            {#if saves.detail}<span class="saves-detail">{saves.detail}</span>{/if}
+          {/if}
+          {#if saveWarning}<span class="sync-line warn">{saveWarning}</span>{:else if friendLine}<span class="sync-line">{friendLine}</span>{/if}
+        </div>
+      {/snippet}
+    </DualPage>
+  {/if}
 {:else}
 <div class="detail">
   <Backdrop src={shots[shot] ?? null} hue={hueOf(String(rom?.data?.platform_slug ?? ''))} strength={0.3} />
@@ -646,7 +708,7 @@
   {/if}
 </div>
 {/if}
-{#if !look.desktop || pad.active}<Footer {hints} />{/if}
+{#if look.desktop ? pad.active : !dual.on}<Footer {hints} />{/if}
 {#if conflict && rom}
   <SaveConflict title={rom.title} info={conflict} onchoose={(c) => play(c, resuming)} oncancel={() => (conflict = null)} />
 {/if}
@@ -785,6 +847,13 @@
     min-height: 42px;
     display: flex;
     align-items: center;
+    gap: 12px;
+  }
+  .dual-saves {
+    min-height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     gap: 12px;
   }
   .saves-label {

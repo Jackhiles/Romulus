@@ -28,7 +28,8 @@ export type Screen = Saved &
     /** `open`: the system shown in the Library interface, whose home has the games too. */
     | { name: 'platforms'; open?: GamesScreen }
     | GamesScreen
-    | { name: 'detail'; romId: number; siblings?: number[]; surprise?: boolean }
+    /** `start`: start the game at once (the two-screen home). */
+    | { name: 'detail'; romId: number; siblings?: number[]; surprise?: boolean; start?: boolean }
     | { name: 'search' }
     | { name: 'discover'; pool?: DiscoverPool; ids?: number[] }
     | { name: 'manual'; title: string; path: string }

@@ -3,7 +3,7 @@
   import { onMount } from 'svelte'
   import TwoScreens from './components/TwoScreens.svelte'
   import { resumeTwoScreens, twoScreens, twoScreensOver } from './lib/twoScreens.svelte'
-  import { runTopScreen } from './lib/topScreen.svelte'
+  import { checkTopScreen, dual, runTopScreen } from './lib/topScreen.svelte'
   import Playing from './components/Playing.svelte'
   import Toasts from './components/Toasts.svelte'
   import { api, onGame, syncSaves } from './lib/api'
@@ -33,6 +33,8 @@
   import Downloads from './screens/Downloads.svelte'
   import Activity from './screens/Activity.svelte'
   import Settings from './screens/Settings.svelte'
+  import DualGames from './screens/DualGames.svelte'
+  import DualHome from './screens/DualHome.svelte'
   import Library from './screens/Library.svelte'
   import ShelvesGames from './screens/ShelvesGames.svelte'
   import ShelvesHome from './screens/ShelvesHome.svelte'
@@ -92,6 +94,8 @@
         // Show the cache immediately, then sync in the background.
         reset({ name: 'platforms' })
         loadInstalled()
+        // Which interface to draw depends on it; the window opens within moments.
+        if (!ANDROID && !WINDOWS) await Promise.race([checkTopScreen(), new Promise((r) => setTimeout(r, 1500))])
         refresh()
         resumeTwoScreens()
       } else {
@@ -129,12 +133,14 @@
   {#if top}
     <!-- The console shells (Settings → Appearance → Interface) replace the systems and
          games screens; everything else is shared. -->
-    {#key nav.stack.length + ':' + top.name + (top.name === 'detail' ? top.romId : look.desktop && top.name === 'games' ? top.platformId : '') + ':' + look.ui_mode + ':' + look.desktop}
+    {#key nav.stack.length + ':' + top.name + (top.name === 'detail' ? top.romId : look.desktop && top.name === 'games' ? top.platformId : '') + ':' + look.ui_mode + ':' + look.desktop + ':' + dual.on}
       {#if top.name === 'setup'}
         <Setup initialServer={library.needsSignIn ? server : ''} ondone={signedIn} />
       {:else if top.name === 'platforms'}
         {#if look.desktop}
           <DesktopHome bind:entry={nav.stack[nav.stack.length - 1]} />
+        {:else if dual.on}
+          <DualHome bind:entry={nav.stack[nav.stack.length - 1]} />
         {:else if look.ui_mode === 'library'}
           <Library bind:entry={nav.stack[nav.stack.length - 1]} />
         {:else if look.ui_mode === 'shelves'}
@@ -147,6 +153,8 @@
       {:else if top.name === 'games'}
         {#if look.desktop}
           <DesktopGames bind:entry={nav.stack[nav.stack.length - 1]} />
+        {:else if dual.on}
+          <DualGames bind:entry={nav.stack[nav.stack.length - 1]} />
         {:else if look.ui_mode === 'library'}
           <Library bind:entry={nav.stack[nav.stack.length - 1]} />
         {:else if look.ui_mode === 'shelves'}
@@ -157,7 +165,7 @@
           <Games bind:entry={nav.stack[nav.stack.length - 1]} />
         {/if}
       {:else if top.name === 'detail'}
-        <Detail romId={top.romId} siblings={top.siblings} surprise={top.surprise} />
+        <Detail romId={top.romId} siblings={top.siblings} surprise={top.surprise} start={top.start} />
       {:else if top.name === 'manual'}
         <Manual title={top.title} path={top.path} />
       {:else if top.name === 'storage'}

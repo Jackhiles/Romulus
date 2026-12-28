@@ -240,7 +240,11 @@ While browsing in Big Picture the UI asks `top_screen` every few seconds; with a
 it opens a second window, `top` (same bundle; `main.ts` mounts `TopScreen.svelte` there). A
 second copy of the script puts it on the big display and Romulus on the device's own. Screens
 say what is highlighted with `showOnTop` (`ui/src/lib/topScreen.svelte.ts`), sent as the event
-`top-show`. The window takes no input. Closing the main window ends the app.
+`top-show`, together with the covers for the wall behind it (`wallOnTop`). While that window is
+open (`dual.on`) `App.svelte` mounts other screens on the device's own display: `DualHome` and
+`DualGames` (a `TileWall` that scrolls sideways) and, inside `Detail`, `DualPage`. To see both in
+a browser, run the mock and open `/?top` and `/?dual` in two windows.
+The window takes no input. Closing the main window ends the app.
 
 DS games (RetroArch with DeSmuME or melonDS) have both screens in one window. When the big
 display is directly above the device's own, that window is stretched over the border of the two,

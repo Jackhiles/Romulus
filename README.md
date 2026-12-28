@@ -95,9 +95,12 @@ games.
 ## Two screens (Steam Deck with a TV or monitor)
 
 In the Deck's **Desktop Mode** with a display connected, turn on Settings → Appearance →
-**Second display**. In Big Picture, Romulus then uses both: you browse on the Deck, and the big
-display shows the highlighted game's art, facts and achievements. Games open on the big
-display. Wii U games show the GamePad on the Deck's
+**Second display**. Big Picture then becomes a two-screen home menu, like a dual-screen
+handheld's. The Deck shows your games as large tiles that you flick through by touch or with the
+controller: tap one to select it, and again (or **A**) to start it. Systems, collections and
+tools have their own tabs, and **View** changes the tile size. The big display shows the
+selected game's box, facts and achievements in front of a wall of your covers. Games open on
+the big display. Wii U games show the GamePad on the Deck's
 own screen and 3DS games the touch screen, so you can use them by touch. DS games are split,
 the upper screen on the big display and the touch screen on the Deck, when the big display is
 arranged directly above the Deck's in the desktop's display settings. For every other

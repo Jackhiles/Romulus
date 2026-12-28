@@ -49,7 +49,7 @@ const settings = {
   status_bar: true,
   reduce_motion: false,
   ui_mode: 'library',
-  desktop_mode: true,
+  desktop_mode: !new URLSearchParams(location.search).has('dual'),
   second_display: 'off',
   proton: null as string | null,
 }
@@ -84,6 +84,9 @@ const listeners: { event: string; handler: number }[] = []
 function emit(event: string, payload: unknown) {
   for (const l of listeners) if (l.event === event) callbacks.get(l.handler)?.({ event, id: 0, payload })
 }
+
+const windows = new BroadcastChannel('mock-windows')
+windows.onmessage = (e) => emit(e.data.event, e.data.payload)
 
 // Device state: one game starts installed, downloads take a few seconds.
 const installed = new Set<number>([lib.roms[0]?.id, lib.roms[5]?.id, lib.roms[9]?.id])
@@ -259,7 +262,8 @@ const handlers: Record<string, (a: any) => unknown> = {
   two_screens_stay: () => null,
   two_screens_switch: () => Promise.reject('The Deck didn\'t switch to Desktop Mode'),
   displays: () => ({ supported: true, count: 2 }),
-  top_screen: () => false,
+  // ?dual: the two-screen interface (open ?top in another window for the big display).
+  top_screen: () => new URLSearchParams(location.search).has('dual'),
   bios_status: () => [
     { platform_id: 1, name: 'PlayStation', slug: 'psx', supported: true, files: [
       { id: 1, name: 'scph1001.bin', size_bytes: 524288, verified: true, state: 'present' },
@@ -361,6 +365,9 @@ const handlers: Record<string, (a: any) => unknown> = {
     return listeners.length
   },
   'plugin:event|unlisten': () => null,
+  // Events between the two windows of the two-screen interface.
+  'plugin:event|emit': ({ event, payload }) => windows.postMessage({ event, payload }),
+  'plugin:event|emit_to': ({ event, payload }) => windows.postMessage({ event, payload }),
 }
 
 // For trying event-driven dialogs from the console.
