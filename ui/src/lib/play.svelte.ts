@@ -144,6 +144,11 @@ export function initDevice() {
         else toast(`Could not start the game: ${e.message}`, 'error', 7000)
         device.revision++
         break
+      case 'closed':
+        device.playing = null
+        device.preparing = null
+        device.revision++
+        break
       case 'trouble':
         showTrouble(e.rom_id, e.reasons, '')
         break

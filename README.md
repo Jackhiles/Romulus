@@ -28,7 +28,12 @@ one made on another device; it works with RetroArch, PCSX2, DuckStation, PPSSPP 
 **Keep ready** (Settings → Library & account) downloads the games in lists you choose (Now
 playing, Backlog, Favourites, a RomM collection) by itself while they fit, and Storage can
 remove the ones you marked finished. When a game closes right after it was started, Romulus
-says what probably went wrong and offers the fix. Switch 2 games run in
+says what probably went wrong and offers the fix. With
+[RecompLauncher](https://recomplauncher.com) installed (Linux and Steam Deck), a game's page also
+shows its **recomp**, a native PC version that often runs better than an emulator: Play asks which
+of the two to start and remembers it (Start → **Play with** changes it), and Start → **Native PC
+version** opens RecompLauncher to install one. A recomp has its own saves, which stay in
+RecompLauncher. Switch 2 games run in
 Lichii, an experimental emulator that Settings → Saves, BIOS & emulators → **Switch 2
 emulator** installs; it uses the same keys and firmware as the Switch. Windows games (RomM's
 "PC (Microsoft Windows)" platform) download into a `windows` folder beside RetroDECK's

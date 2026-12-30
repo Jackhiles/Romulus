@@ -5,6 +5,7 @@
   import Badge from '../components/Badge.svelte'
   import GamePage from '../components/desktop/GamePage.svelte'
   import SaveIcon from '../components/SaveIcon.svelte'
+  import RecompChoice from '../components/RecompChoice.svelte'
   import SaveConflict from '../components/SaveConflict.svelte'
   import Cover from '../components/Cover.svelte'
   import Footer from '../components/Footer.svelte'
@@ -21,7 +22,9 @@
     type Achievements,
     type CloudSave,
     type FriendGame,
+    type RecompStatus,
     type ResumePoint,
+    recomps,
     rommSaves,
     social,
     games,
@@ -46,6 +49,7 @@
   import { here, look } from '../lib/look.svelte'
   import { current, push } from '../lib/nav.svelte'
   import { pad } from '../lib/pad.svelte'
+  import { playTarget, recompLine } from '../lib/recomp'
   import { nextScreen, screenLabel } from '../lib/screenSize'
   import { toast } from '../lib/toast.svelte'
 
@@ -82,6 +86,12 @@
   let resuming = $state(false)
   let confirmResume = $state(false)
   let confirmSplit = $state(false)
+  /** Undefined while asking. */
+  let recomp = $state<RecompStatus | null | undefined>(undefined)
+  let recompAsked: Promise<unknown> = Promise.resolve()
+  /** Bumped to look again: RecompLauncher may have installed one meanwhile. */
+  let recompCheck = $state(0)
+  let chooseRecomp = $state(false)
   /** Offer "Play on two screens" (Gaming Mode with a second display). */
   let twoReady = $state(false)
   let confirmTwo = $state(false)
@@ -114,6 +124,13 @@
   const menuRows = $derived.by<MenuRow[]>(() => {
     const rows: MenuRow[] = []
     if (resume) rows.push({ label: 'Continue', value: `State from ${ago(resume.at)}`, run: goOn })
+    if (recomp?.installed)
+      rows.push({
+        label: 'Play with',
+        value: target === 'ask' ? 'Ask' : target === 'recomp' ? 'Recomp' : 'Emulator',
+        cycle: () => playWith(target === 'recomp' ? 'emulator' : 'recomp'),
+      })
+    else if (recomp?.available) rows.push({ label: 'Native PC version', value: 'Get it', run: getRecomp })
     if (twoReady) rows.push({ label: 'Play on two screens', value: switching ? 'Switching…' : 'Start', run: () => (confirmTwo = !switching) })
     rows.push(
       { label: 'Favourite', value: fav ? 'Yes' : 'No', run: toggleFavourite, stay: true },
@@ -299,6 +316,57 @@
   })
   const friendLine = $derived(gameLine(id, friends.playing, history, ago))
 
+  $effect(() => {
+    const want = id
+    void device.revision
+    void recompCheck
+    recompAsked = recomps
+      .status(want)
+      .catch(() => null)
+      .then((r) => {
+        if (want === id) recomp = r
+      })
+  })
+  $effect(() => {
+    void id
+    recomp = undefined
+  })
+  const target = $derived(playTarget(status, recomp))
+  const recompNote = $derived(recompLine(recomp, target))
+
+  async function playWith(w: 'recomp' | 'emulator') {
+    if (!recomp) return
+    recomp = { ...recomp, play_with: w }
+    try {
+      await recomps.setPlayWith(id, w)
+    } catch (e) {
+      toast(String(e), 'error', 6000)
+    }
+  }
+
+  async function getRecomp() {
+    toast('Opening RecompLauncher…', 'info', 6000)
+    device.playingTitle = rom?.title ?? ''
+    try {
+      await recomps.get(id)
+    } catch (e) {
+      toast(String(e), 'error', 8000)
+    }
+  }
+
+  async function playRecomp() {
+    if (!rom || starting) return
+    starting = true
+    device.playingTitle = rom.title
+    try {
+      await recomps.play(id)
+    } catch (e) {
+      toast(String(e), 'error', 6000)
+    } finally {
+      starting = false
+    }
+  }
+
   /** Give each PS2 game its own save, so they sync. */
   async function splitCard() {
     confirmSplit = false
@@ -359,9 +427,16 @@
     if (next) id = next
   }
 
-  function primary() {
+  async function primary() {
     if (!rom || busy || !status) return
-    if (status.state === 'installed') {
+    const want = id
+    await recompAsked
+    if (want !== id || busy || !status) return
+    if (target === 'recomp') {
+      playRecomp()
+    } else if (target === 'ask') {
+      chooseRecomp = true
+    } else if (status.state === 'installed') {
       play()
     } else if (status.state === 'not_installed') {
       startDownload(id)
@@ -409,7 +484,7 @@
     const e = current()
     untrack(() => {
       if (e?.name === 'detail') e.start = false
-      if (status?.state === 'installed' && !status.setup) play()
+      if (status?.state === 'installed' && !status.setup) primary()
     })
   })
 
@@ -423,11 +498,17 @@
     if (sync?.has_states) out.push({ label: 'Save states', run: () => push({ name: 'states', romId: id, title }) })
     if (manualPath) out.push({ label: 'Manual', run: () => manualPath && push({ name: 'manual', title, path: manualPath }) })
     if (versions.length > 1) out.push({ label: 'Version', note: `${vIndex + 1} of ${versions.length}`, run: () => switchVersion(1) })
+    if (recomp?.installed)
+      out.push({ label: target === 'recomp' ? 'Use emulator' : 'Use recomp', run: () => playWith(target === 'recomp' ? 'emulator' : 'recomp') })
     if (busy) out.push({ label: 'Stop download', danger: true, run: () => games.cancel(id) })
     else if (status?.state === 'installed') out.push({ label: 'Remove', danger: true, run: () => (confirmRemove = true) })
     out.push({ label: 'More', note: 'Status, rating …', run: () => (menuOpen = true) })
-    // Two rows fit; the manual is in the menu as well.
-    return out.length > 8 ? out.filter((a) => a.label !== 'Manual') : out
+    // Two rows fit; these are in the menu as well.
+    for (const label of ['Manual', 'Use recomp', 'Use emulator']) {
+      const i = out.findIndex((a) => a.label === label)
+      if (out.length > 8 && i >= 0) out.splice(i, 1)
+    }
+    return out
   })
 
   async function playOnTwo() {
@@ -514,6 +595,7 @@
   const platform = $derived(typeof rom?.data?.platform_display_name === 'string' ? rom.data.platform_display_name : '')
   const primaryLabel = $derived.by(() => {
     if (busy) return 'Downloading…'
+    if (target === 'recomp') return '▶ Play recomp'
     if (starting) return 'Syncing save…'
     switch (status?.state) {
       case 'installed':
@@ -530,7 +612,10 @@
   const hints = $derived.by(() => {
     const h: [Action, string][] = []
     if (simIndex !== null) return [['a', 'Details'], ['right', 'Move'], ['up', 'Back to game']] as [Action, string][]
-    if (status?.state === 'installed') h.push(['a', status.setup ? 'Install' : 'Play'], ['x', 'Remove'])
+    if (target === 'recomp' && !busy) {
+      h.push(['a', 'Play recomp'])
+      if (status?.state === 'installed') h.push(['x', 'Remove'])
+    } else if (status?.state === 'installed') h.push(['a', status.setup ? 'Install' : 'Play'], ['x', 'Remove'])
     else if (busy) h.push(['x', progress?.queued ? 'Remove from queue' : 'Stop download'])
     else if (status?.state === 'not_installed') h.push(['a', 'Download'])
     if (shots.length > 1) h.push(['right', 'Screenshots'])
@@ -546,6 +631,7 @@
   })
 </script>
 
+<svelte:window onfocus={() => recompCheck++} />
 {#if look.desktop}
   {#if rom}
     {@const r = rom}
@@ -561,8 +647,8 @@
       {fav}
       {user}
       {saves}
-      {saveWarning}
-      statesLine={sync?.states ?? ''}
+      saveWarning={target === 'recomp' ? '' : saveWarning}
+      statesLine={target === 'recomp' ? '' : (sync?.states ?? '')}
       {friendLine}
       resumeLabel={resume && !starting ? `Continue · ${ago(resume.at)}` : ''}
       onresume={goOn}
@@ -576,6 +662,10 @@
       onremove={() => (confirmRemove = true)}
       onfavourite={toggleFavourite}
       onmenu={() => (menuOpen = true)}
+      recomp={target === 'recomp'}
+      {recompNote}
+      recompLabel={recomp?.installed ? (target === 'recomp' ? 'Use emulator' : 'Use recomp') : recomp?.available ? 'Get PC version' : ''}
+      onrecomp={() => (recomp?.installed ? playWith(target === 'recomp' ? 'emulator' : 'recomp') : getRecomp())}
       onmanual={() => manualPath && push({ name: 'manual', title: r.title, path: manualPath })}
       onachievements={() => push({ name: 'achievements', romId: id, title: r.title })}
       onversion={switchVersion}
@@ -588,8 +678,8 @@
       title={rom.title}
       {platform}
       primary={primaryLabel.replace(/^\S+ (?=Play)/, '').replace('Play', 'Start')}
-      note={status?.state === 'unavailable' ? status.reason : versions.length > 1 ? fileTags(rom.fs_name) : ''}
-      ready={status?.state === 'installed' || status?.state === 'not_installed'}
+      note={target === 'recomp' ? recompNote : status?.state === 'unavailable' ? status.reason : versions.length > 1 ? fileTags(rom.fs_name) : ''}
+      ready={target === 'recomp' || status?.state === 'installed' || status?.state === 'not_installed'}
       progress={busy ? { share: progress?.total ? progress.done / progress.total : 0, text: progressText(progress ?? { done: 0, total: 0 }) } : null}
       actions={dualActions}
       {similar}
@@ -599,12 +689,12 @@
     >
       {#snippet savesLine()}
         <div class="dual-saves">
-          {#if saves}
+          {#if saves && target !== 'recomp'}
             <SaveIcon kind={saves.kind} size={28} />
             <span class="saves-label">Cloud save <b class={saves.kind}>{saves.label}</b></span>
             {#if saves.detail}<span class="saves-detail">{saves.detail}</span>{/if}
           {/if}
-          {#if saveWarning}<span class="sync-line warn">{saveWarning}</span>{:else if friendLine}<span class="sync-line">{friendLine}</span>{/if}
+          {#if saveWarning && target !== 'recomp'}<span class="sync-line warn">{saveWarning}</span>{:else if friendLine}<span class="sync-line">{friendLine}</span>{/if}
         </div>
       {/snippet}
     </DualPage>
@@ -617,7 +707,7 @@
       <div class="cover"><Cover path={rom.cover_large ?? rom.cover_small} fallback={rom.cover_small} title={rom.title} /></div>
       <div class="info">
         {#if platform}<div class="platform">{platform}</div>{/if}
-        <GameInfo title={rom.title} detail={rom} lines={7} size="lg" />
+        <GameInfo title={rom.title} detail={rom} lines={recompNote ? 5 : 7} size="lg" />
         <!-- Multi-disc games report the size of their small playlist file only. -->
         <div class="file">{rom.fs_name}{rom.size_bytes >= 1024 ? ` · ${size(rom.size_bytes)}` : ''}</div>
         {#if versions.length > 1}
@@ -634,7 +724,7 @@
           {:else}
             <button
               class="play"
-              class:disabled={status?.state === 'unavailable'}
+              class:disabled={status?.state === 'unavailable' && target !== 'recomp'}
               tabindex="-1"
               onclick={primary}>{primaryLabel}</button
             >
@@ -643,7 +733,7 @@
             {/if}
             {#if fav}<span class="fav">★ Favourite</span>{/if}
             {#each userTags(user) as t (t)}<span class="user-tag">{t}</span>{/each}
-            {#if status?.state === 'unavailable'}<span class="reason">{status.reason}</span>{/if}
+            {#if status?.state === 'unavailable' && target !== 'recomp'}<span class="reason">{status.reason}</span>{/if}
           {/if}
           {#if shots.length > 1}
             <div class="dots">
@@ -657,17 +747,20 @@
             touchscreen or trackpad. After that, Play starts the game.
           </div>
         {/if}
-        <div class="saves">
-          {#if saves}
-            <SaveIcon kind={saves.kind} size={34} />
-            <div>
-              <div class="saves-label">Cloud save <b class={saves.kind}>{saves.label}</b></div>
-              {#if saves.detail}<div class="saves-detail">{saves.detail}</div>{/if}
-            </div>
-          {/if}
-        </div>
-        {#if saveWarning}<div class="sync-line warn">{saveWarning}</div>{/if}
-        {#if sync?.states}<div class="sync-line">{sync.states}</div>{/if}
+        {#if recompNote}<div class="sync-line">{recompNote}</div>{/if}
+        {#if target !== 'recomp'}
+          <div class="saves">
+            {#if saves}
+              <SaveIcon kind={saves.kind} size={34} />
+              <div>
+                <div class="saves-label">Cloud save <b class={saves.kind}>{saves.label}</b></div>
+                {#if saves.detail}<div class="saves-detail">{saves.detail}</div>{/if}
+              </div>
+            {/if}
+          </div>
+          {#if saveWarning}<div class="sync-line warn">{saveWarning}</div>{/if}
+          {#if sync?.states}<div class="sync-line">{sync.states}</div>{/if}
+        {/if}
         {#if friendLine}<div class="sync-line">{friendLine}</div>{/if}
         {#if ra}
           <div class="ra">
@@ -711,6 +804,19 @@
 {#if look.desktop ? pad.active : !dual.on}<Footer {hints} />{/if}
 {#if conflict && rom}
   <SaveConflict title={rom.title} info={conflict} onchoose={(c) => play(c, resuming)} oncancel={() => (conflict = null)} />
+{/if}
+{#if chooseRecomp && rom && recomp?.installed}
+  <RecompChoice
+    title={rom.title}
+    name={recomp.installed.name}
+    onchoose={(w) => {
+      chooseRecomp = false
+      playWith(w)
+      if (w === 'recomp') playRecomp()
+      else play()
+    }}
+    oncancel={() => (chooseRecomp = false)}
+  />
 {/if}
 {#if confirmResume && rom && resume}
   <Confirm

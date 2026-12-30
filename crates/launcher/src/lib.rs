@@ -10,6 +10,7 @@
 //! - [`ps3`]: PS3 disc dumps and ISOs, which RPCS3 boots directly.
 //! - [`ps3_pad`]: the controller for RPCS3.
 //! - [`proton`]: Windows games, run with Steam's Proton.
+//! - [`recomp`]: native PC versions of games, through RecompLauncher.
 //! - [`steam_input`]: the controller in Desktop Mode.
 //! - [`sfo`]: reading `param.sfo` (PS3 and Vita title IDs).
 //! - [`switch`]: Switch keys, firmware and emulator checks for Eden and Lichii.
@@ -39,6 +40,8 @@ pub mod proton;
 pub mod ps3;
 #[cfg(feature = "desktop")]
 pub mod ps3_pad;
+#[cfg(feature = "desktop")]
+pub mod recomp;
 pub mod retrodeck;
 pub mod sfo;
 #[cfg(feature = "desktop")]

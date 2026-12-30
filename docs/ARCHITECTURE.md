@@ -371,6 +371,23 @@ Discord loads cover art itself, so only covers from public sites are sent (`COVE
 never an address of the user's RomM server or one with a query (ScreenScraper's can hold a
 login). Without an app ID the setting is hidden. Android has no such socket.
 
+## Recomps
+
+`launcher::recomp` works with RecompLauncher, which installs native PC versions of console games
+(Linux). Romulus only reads its `library.json` (what is installed) and `cache/pc-catalog.json` (what
+there is, 20 MB, parsed once per version of the file). A catalog entry has the game's IGDB number and
+console, as RomM does; without a number the titles decide. `CONSOLES` maps the consoles: a recomp of
+the same game for another console is not offered.
+
+`play_recomp` runs `RecompLauncher --play <id>`, the command of its own Steam shortcuts. RecompLauncher
+touches `playing/<id>` while the game runs, which is how the play time leaves out its cloud sync and
+set-up. Its processes outlive the game, so nothing may hold a pipe to them. In Gaming Mode Romulus isn't
+told that another window is in front: it stays paused until RecompLauncher is gone.
+
+What Play starts is kept per game (`meta`, `play_with:<rom>`), asked the first time when both the
+ROM and a recomp are here (`ui/src/lib/recomp.ts`). A recomp's saves are RecompLauncher's; Romulus
+doesn't sync or touch them.
+
 ## Keep ready, friends' history and failed starts
 
 - `src-tauri/src/ready.rs` queues missing games of the chosen lists after each library sync.

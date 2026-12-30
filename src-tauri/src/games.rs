@@ -974,7 +974,7 @@ pub async fn storage(state: State<'_, AppState>) -> Res<Storage> {
 
 #[derive(Serialize, Clone)]
 #[serde(tag = "stage", rename_all = "snake_case")]
-enum GameEvent {
+pub(crate) enum GameEvent {
     /// `companion`: Romulus stays visible on a second display (see displays.rs).
     /// `can_quit`: View + Menu closes the game (see two_screens.rs).
     Started {
@@ -1014,6 +1014,8 @@ enum GameEvent {
     /// A Windows game's installer finished and the game was found, or an archive was
     /// unpacked: Play runs it now.
     Installed { rom_id: i64 },
+    /// RecompLauncher, opened to install a recomp, was closed (see recomp.rs).
+    Closed { rom_id: i64 },
 }
 
 /// Run a Windows game's installer from its discs and remember what it installed.
@@ -1703,16 +1705,11 @@ pub async fn play_rom(
     tauri::async_runtime::spawn(async move {
         if let Some(d) = disc_install {
             let event = install_windows(&inst, d).await;
-            let st = app.state::<AppState>();
-            let web_gamepad = lock(&st.config).web_gamepad;
-            st.input_paused.store(web_gamepad, Ordering::Relaxed);
-            st.playing.store(false, Ordering::SeqCst);
+            back_to_romulus(&app);
+            app.state::<AppState>()
+                .playing
+                .store(false, Ordering::SeqCst);
             crate::steam_input::update(&app);
-            if let Some(w) = app.get_webview_window("main") {
-                #[cfg(not(target_os = "android"))]
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
             let _ = app.emit("game", event);
             return;
         }
@@ -1764,13 +1761,7 @@ pub async fn play_rom(
             tracing::warn!("could not remove {}: {e}", copy.display());
         }
         let st = app.state::<AppState>();
-        let web_gamepad = lock(&st.config).web_gamepad;
-        st.input_paused.store(web_gamepad, Ordering::Relaxed);
-        if let Some(w) = app.get_webview_window("main") {
-            #[cfg(not(target_os = "android"))]
-            let _ = w.unminimize();
-            let _ = w.set_focus();
-        }
+        back_to_romulus(&app);
         match result {
             Ok(s) if s.failed_to_start() => {
                 st.playing.store(false, Ordering::SeqCst);
@@ -1853,27 +1844,7 @@ pub async fn play_rom(
                 }
                 st.playing.store(false, Ordering::SeqCst);
                 crate::steam_input::update(&app);
-                // Very short runs are failed starts, not play. The play time goes to RomM
-                // in the background: RomM is slow to take it, and nothing waits on it.
-                if s.duration_ms >= 30_000 {
-                    let q = QueuedSession {
-                        rom_id,
-                        start_time: fmt(s.start),
-                        end_time: fmt(s.end),
-                        duration_ms: s.duration_ms,
-                    };
-                    if let Err(e) = lock(&cache).queue_play_session(&q) {
-                        tracing::warn!("could not queue play session: {e}");
-                    }
-                    crate::social::log_session(&cache, rom_id, s.start, s.duration_ms);
-                    let (client, cache) = (client.clone(), cache.clone());
-                    tauri::async_runtime::spawn(async move {
-                        if let Err(e) = client.mark_played(rom_id).await {
-                            tracing::warn!("could not update last played: {e}");
-                        }
-                        report_play_sessions(&client, &cache).await;
-                    });
-                }
+                keep_session(&client, &cache, rom_id, &s);
                 let _ = app.emit(
                     "game",
                     GameEvent::Ended {
@@ -2390,6 +2361,48 @@ pub async fn sync_changed_saves(app: &AppHandle) {
 fn fmt(t: time::OffsetDateTime) -> String {
     t.format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_default()
+}
+
+/// The game has closed: the controller and the focus are Romulus' again.
+pub(crate) fn back_to_romulus(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let web_gamepad = lock(&st.config).web_gamepad;
+    st.input_paused.store(web_gamepad, Ordering::Relaxed);
+    if let Some(w) = app.get_webview_window("main") {
+        #[cfg(not(target_os = "android"))]
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// Keep a session's play time, here and in RomM. Very short runs are failed starts, not play.
+/// It goes to RomM in the background: RomM is slow to take it, and nothing waits on it.
+pub(crate) fn keep_session(
+    client: &Client,
+    cache: &Arc<Mutex<Cache>>,
+    rom_id: i64,
+    s: &launcher::Session,
+) {
+    if s.duration_ms < 30_000 {
+        return;
+    }
+    let q = QueuedSession {
+        rom_id,
+        start_time: fmt(s.start),
+        end_time: fmt(s.end),
+        duration_ms: s.duration_ms,
+    };
+    if let Err(e) = lock(cache).queue_play_session(&q) {
+        tracing::warn!("could not queue play session: {e}");
+    }
+    crate::social::log_session(cache, rom_id, s.start, s.duration_ms);
+    let (client, cache) = (client.clone(), cache.clone());
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = client.mark_played(rom_id).await {
+            tracing::warn!("could not update last played: {e}");
+        }
+        report_play_sessions(&client, &cache).await;
+    });
 }
 
 /// Send queued play sessions to RomM; they stay queued if that fails (offline).

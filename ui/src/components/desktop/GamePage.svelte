@@ -30,6 +30,12 @@
     /** Empty: can't continue from a save state. */
     resumeLabel: string
     onresume: () => void
+    /** Play starts the game's recomp (see lib/recomp.ts). */
+    recomp: boolean
+    recompNote: string
+    /** Empty: no recomp to switch to or get. */
+    recompLabel: string
+    onrecomp: () => void
     ra: Achievements | null
     versions: Rom[]
     version: number
@@ -47,7 +53,7 @@
   }
   let {
     rom, platform, shots, shot = $bindable(), status, busy, progress, playLabel, fav, user, saves, saveWarning,
-    statesLine, friendLine, resumeLabel, onresume, ra, versions, version, similar, manual, onplay, oncancel, onremove, onfavourite, onmenu, onmanual,
+    statesLine, friendLine, resumeLabel, onresume, recomp, recompNote, recompLabel, onrecomp, ra, versions, version, similar, manual, onplay, oncancel, onremove, onfavourite, onmenu, onmanual,
     onachievements, onversion, onsimilar,
   }: Props = $props()
 
@@ -83,11 +89,12 @@
       </div>
       <button class="act" onclick={oncancel}>{progress?.queued ? 'Remove from queue' : 'Stop download'}</button>
     {:else}
-      <button class="play" class:installed disabled={!status || status.state === 'unavailable'} onclick={onplay}>{playLabel}</button>
+      <button class="play" class:installed={installed || recomp} disabled={!recomp && (!status || status.state === 'unavailable')} onclick={onplay}>{playLabel}</button>
       {#if resumeLabel}<button class="act" title="Start from the newest save state" onclick={onresume}>{resumeLabel}</button>{/if}
+      {#if recompLabel}<button class="act" title={recompNote} onclick={onrecomp}>{recompLabel}</button>{/if}
     {/if}
-    {#if status?.state === 'unavailable'}<span class="muted">{status.reason}</span>{/if}
-    {#if saves}
+    {#if status?.state === 'unavailable' && !recomp}<span class="muted">{status.reason}</span>{/if}
+    {#if saves && !recomp}
       <span class="stat saves" title={saves.detail}>
         <SaveIcon kind={saves.kind} size={26} />
         <span class="two"><span class="k">Cloud save</span><span>{saves.label}</span></span>
@@ -117,7 +124,8 @@
       {#if installed && status?.state === 'installed' && status.setup}
         <p class="note">Install runs the installer from the game's discs once, with Proton. After that, Play starts the game.</p>
       {/if}
-      {#if saves?.detail}<p class="note">{saves.detail}</p>{/if}
+      {#if recompNote}<p class="note">{recompNote}</p>{/if}
+      {#if saves?.detail && !recomp}<p class="note">{saves.detail}</p>{/if}
       {#if saveWarning}<p class="note warn">{saveWarning}</p>{/if}
       {#if statesLine}<p class="note">{statesLine}</p>{/if}
       {#if friendLine}<p class="note">{friendLine}</p>{/if}

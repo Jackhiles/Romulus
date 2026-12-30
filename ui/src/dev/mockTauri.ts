@@ -97,6 +97,7 @@ windows.onmessage = (e) => emit(e.data.event, e.data.payload)
 const installed = new Set<number>([lib.roms[0]?.id, lib.roms[5]?.id, lib.roms[9]?.id])
 const userData = new Map<number, Record<string, unknown>>()
 const conflicted = new Set<number>()
+const playWith = new Map<number, string>()
 const favourites = new Set<number>([lib.roms[40]?.id, lib.roms[120]?.id].filter((x): x is number => x !== undefined))
 const downloading = new Map<number, ReturnType<typeof setInterval>>()
 
@@ -176,6 +177,20 @@ const handlers: Record<string, (a: any) => unknown> = {
   },
   use_eden: () => {
     eden.chosen = true
+  },
+  // Every third game has an installed recomp, the one after it one to get.
+  recomp_status: ({ romId }) => {
+    const r = { id: 'port', name: 'Open Port', on_deck: true }
+    const n = romId % 3
+    return n === 2 ? null : { installed: n ? null : r, available: n ? r : null, play_with: playWith.get(romId) ?? null }
+  },
+  set_play_with: ({ romId, playWith: w }) => void playWith.set(romId, w),
+  get_recomp: () => null,
+  play_recomp: ({ romId }) => {
+    emit('game', { stage: 'started', rom_id: romId })
+    emit('game', { stage: 'preparing', rom_id: romId, message: 'Starting Open Port with RecompLauncher…' })
+    setTimeout(() => emit('game', { stage: 'preparing', rom_id: romId, message: null }), 2000)
+    setTimeout(() => emit('game', { stage: 'ended', rom_id: romId, duration_ms: 95 * 60000, save: null }), 5000)
   },
   resume_point: () => ({ slot: 'Slot 1', at: Math.floor(Date.now() / 1000) - 7200, behind_save: !!(globalThis as { mockBehind?: boolean }).mockBehind }),
   romm_saves: () => [

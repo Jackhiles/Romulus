@@ -487,6 +487,8 @@ export type GameEvent =
   | { stage: 'trouble'; rom_id: number; reasons: TroubleReason[] }
   /** A Windows game's installer finished; Play starts the game now. */
   | { stage: 'installed'; rom_id: number }
+  /** RecompLauncher, opened to install a recomp, was closed. */
+  | { stage: 'closed'; rom_id: number }
 
 export type TroubleFix = 'bios' | 'folders' | 'storage' | 'redownload' | 'proton'
 
@@ -726,6 +728,30 @@ export interface WindowsScreen {
   sizes: string[]
   /** gamescope is installed. */
   available: boolean
+}
+
+export interface Recomp {
+  id: string
+  name: string
+  /** Players ran it on a Steam Deck. */
+  on_deck: boolean
+}
+
+/** Native PC versions of a game, from RecompLauncher (see lib/recomp.ts). */
+export interface RecompStatus {
+  installed: Recomp | null
+  available: Recomp | null
+  /** Null until the player has chosen. */
+  play_with: 'recomp' | 'emulator' | null
+}
+
+export const recomps = {
+  /** Null when there are none, or RecompLauncher isn't here. */
+  status: (romId: number) => invoke<RecompStatus | null>('recomp_status', { romId }),
+  setPlayWith: (romId: number, playWith: 'recomp' | 'emulator') => invoke<void>('set_play_with', { romId, playWith }),
+  /** Opens RecompLauncher, which asks whether to install it. */
+  get: (romId: number) => invoke<void>('get_recomp', { romId }),
+  play: (romId: number) => invoke<void>('play_recomp', { romId }),
 }
 
 export const games = {

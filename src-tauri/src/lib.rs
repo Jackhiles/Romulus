@@ -16,6 +16,7 @@ mod music;
 pub mod paths;
 mod pc;
 mod ready;
+mod recomp;
 mod remote;
 mod secrets;
 mod social;
@@ -235,6 +236,10 @@ pub fn run() {
             games::downloads,
             games::remove_rom,
             games::play_rom,
+            recomp::recomp_status,
+            recomp::set_play_with,
+            recomp::get_recomp,
+            recomp::play_recomp,
             games::save_backups,
             games::restore_backup,
             games::save_states,
