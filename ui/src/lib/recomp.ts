@@ -10,6 +10,11 @@ export function playTarget(status: InstallStatus | null, recomp: RecompStatus | 
   return status?.state === 'installed' ? 'ask' : 'recomp'
 }
 
+/** The question whether a game file its recomp no longer needs can go. */
+export function spareQuestion(title: string, name: string): string {
+  return `${name} has kept what it needs from ${title}, so it runs and updates without the game file. Playing with the emulator needs the file, and you can download it from RomM again. Your saves stay.`
+}
+
 /** A sentence about the recomp for the game's page; empty when there is nothing to say. */
 export function recompLine(recomp: RecompStatus | null | undefined, target: 'recomp' | 'emulator' | 'ask'): string {
   if (recomp?.installed) {

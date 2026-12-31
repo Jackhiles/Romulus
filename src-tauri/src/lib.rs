@@ -240,6 +240,8 @@ pub fn run() {
             recomp::set_play_with,
             recomp::get_recomp,
             recomp::play_recomp,
+            recomp::remove_spare_rom,
+            recomp::keep_rom,
             games::save_backups,
             games::restore_backup,
             games::save_states,

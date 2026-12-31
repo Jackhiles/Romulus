@@ -1,7 +1,7 @@
 // What is on the device, what is downloading, and what is running. Shared by the lists,
 // the detail page and the "playing" overlay; fed by `download` and `game` events.
 import { listen } from '@tauri-apps/api/event'
-import { api, bios, games, onDownload, onGame, type PanelOffer, type TroubleReason } from './api'
+import { api, bios, games, onDownload, onGame, recomps, type PanelOffer, type TroubleReason } from './api'
 import { size } from './format'
 import { here, look } from './look.svelte'
 import { push } from './nav.svelte'
@@ -26,6 +26,8 @@ export const device = $state({
   preparing: null as string | null,
   /** A game that closed right after it was started, and what probably went wrong. */
   trouble: null as { romId: number; title: string; reasons: TroubleReason[]; message: string } | null,
+  /** A game file its recomp no longer needs: the question whether to remove it. */
+  spare: null as { romId: number; title: string; name: string; bytes: number } | null,
   /** Bumped when an install changes, so screens can re-check a game. */
   revision: 0,
 })
@@ -149,6 +151,9 @@ export function initDevice() {
         device.preparing = null
         device.revision++
         break
+      case 'spare':
+        device.spare = { romId: e.rom_id, title: device.playingTitle || 'The game', name: e.name, bytes: e.bytes }
+        break
       case 'trouble':
         showTrouble(e.rom_id, e.reasons, '')
         break
@@ -161,6 +166,21 @@ export function initDevice() {
         break
     }
   }).catch(() => {})
+}
+
+/** Answer the question about a game file its recomp no longer needs. */
+export async function answerSpare(remove: boolean) {
+  const s = device.spare
+  device.spare = null
+  if (!s) return
+  try {
+    if (!remove) return await recomps.keepRom(s.romId)
+    await recomps.removeSpare(s.romId)
+    removed(s.romId)
+    toast(`${size(s.bytes)} freed. ${s.name} is still here to play.`, 'info', 6000)
+  } catch (e) {
+    toast(String(e), 'error', 7000)
+  }
 }
 
 function showTrouble(romId: number, reasons: TroubleReason[], message: string) {

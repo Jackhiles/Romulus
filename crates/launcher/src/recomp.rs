@@ -6,6 +6,10 @@
 //! the game's IGDB number and console, and so does RomM, which is how a recomp is matched
 //! to a game. `RecompLauncher --play <id>` starts one and stays until it is closed.
 
+mod copy;
+
+pub use copy::{CopyUse, copy_use};
+
 use crate::play::Session;
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};

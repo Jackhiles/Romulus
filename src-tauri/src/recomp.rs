@@ -4,7 +4,7 @@
 
 use crate::games::{self, GameEvent, session_parts};
 use crate::state::{AppState, lock};
-use launcher::recomp::{Found, Launcher, Recomp, Recomps, Wanted};
+use launcher::recomp::{CopyUse, Found, Launcher, Recomp, Recomps, Wanted};
 use library_cache::Cache;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -12,6 +12,9 @@ use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 type Res<T> = Result<T, String>;
+
+/// A recomp that ran this long works, so its game file may be offered for removal.
+const RAN_MS: u64 = 60_000;
 
 /// What Play starts when a game has an installed recomp as well.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -27,6 +30,10 @@ pub struct RecompStatus {
     found: Found,
     /// None until the player has chosen.
     play_with: Option<PlayWith>,
+    /// What the installed recomp has to do with the downloaded game file.
+    rom: Option<CopyUse>,
+    /// The size of that file.
+    rom_bytes: u64,
 }
 
 fn choice_key(rom_id: i64) -> String {
@@ -36,6 +43,33 @@ fn choice_key(rom_id: i64) -> String {
 fn choice(cache: &Mutex<Cache>, rom_id: i64) -> Option<PlayWith> {
     let kept = lock(cache).meta(&choice_key(rom_id)).ok()??;
     serde_json::from_value(kept.into()).ok()
+}
+
+/// The player answered "Keep" when asked to remove the game file.
+fn keep_key(rom_id: i64) -> String {
+    format!("keep_rom:{rom_id}")
+}
+
+/// What recomp `id` has to do with a game's downloaded file, and its size.
+async fn rom_use(
+    cache: &Mutex<Cache>,
+    launcher: &Launcher,
+    id: &str,
+    rom_id: i64,
+) -> Option<(CopyUse, u64)> {
+    let inst = games::record(cache, rom_id)?;
+    let (l, id) = (launcher.clone(), id.to_string());
+    let (bytes, files) = (inst.size_bytes, inst.files);
+    let used = tokio::task::spawn_blocking(move || launcher::recomp::copy_use(&l, &id, &files))
+        .await
+        .ok()?;
+    match used {
+        Ok(used) => Some((used?, bytes)),
+        Err(e) => {
+            tracing::warn!("could not tell whether the recomp needs its game file: {e}");
+            None
+        }
+    }
 }
 
 fn installed_launcher() -> Option<Launcher> {
@@ -81,8 +115,8 @@ async fn look(cache: &Mutex<Cache>, rom_id: i64) -> Res<Option<(Launcher, Found)
 #[tauri::command]
 pub async fn recomp_status(state: State<'_, AppState>, rom_id: i64) -> Res<Option<RecompStatus>> {
     let (_, cache) = session_parts(&state).await?;
-    let found = match look(&cache, rom_id).await {
-        Ok(Some((_, f))) if f != Found::default() => f,
+    let (l, found) = match look(&cache, rom_id).await {
+        Ok(Some((l, f))) if f != Found::default() => (l, f),
         Ok(_) => return Ok(None),
         // RecompLauncher is a beta: its files can change. The game still plays as before.
         Err(e) => {
@@ -90,10 +124,48 @@ pub async fn recomp_status(state: State<'_, AppState>, rom_id: i64) -> Res<Optio
             return Ok(None);
         }
     };
+    let used = match &found.installed {
+        Some(r) => rom_use(&cache, &l, &r.id, rom_id).await,
+        None => None,
+    };
     Ok(Some(RecompStatus {
         found,
         play_with: choice(&cache, rom_id),
+        rom: used.map(|u| u.0),
+        rom_bytes: used.map_or(0, |u| u.1),
     }))
+}
+
+/// Remove the downloaded game file its recomp no longer needs. Looked at again here: an
+/// update of the recomp may have come in since the player was asked.
+#[tauri::command]
+pub async fn remove_spare_rom(state: State<'_, AppState>, rom_id: i64) -> Res<()> {
+    let (_, cache) = session_parts(&state).await?;
+    if state.playing.load(Ordering::SeqCst) {
+        return Err("a game is running".into());
+    }
+    let (l, found) = look(&cache, rom_id)
+        .await?
+        .ok_or("RecompLauncher was not found")?;
+    let recomp = found
+        .installed
+        .ok_or("the recomp isn't installed anymore")?;
+    match rom_use(&cache, &l, &recomp.id, rom_id).await {
+        Some((CopyUse::Spare, _)) => games::remove(&state, rom_id).await,
+        _ => Err(format!(
+            "not removed: {} needs the game file again",
+            recomp.name
+        )),
+    }
+}
+
+/// Don't ask again after playing whether the game file can go.
+#[tauri::command]
+pub async fn keep_rom(state: State<'_, AppState>, rom_id: i64) -> Res<()> {
+    let (_, cache) = session_parts(&state).await?;
+    lock(&cache)
+        .set_meta(&keep_key(rom_id), "1")
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -232,6 +304,8 @@ pub async fn play_recomp(app: AppHandle, state: State<'_, AppState>, rom_id: i64
         games::back_to_romulus(&app);
         st.playing.store(false, Ordering::SeqCst);
         crate::steam_input::update(&app);
+        // Only once it has shown that it runs.
+        let ran = matches!(&result, Ok(Some(s)) if s.duration_ms >= RAN_MS);
         let event = match result {
             Ok(Some(s)) => {
                 games::keep_session(&client, &cache, rom_id, &s);
@@ -256,6 +330,20 @@ pub async fn play_recomp(app: AppHandle, state: State<'_, AppState>, rom_id: i64
             },
         };
         let _ = app.emit("game", event);
+        let kept = lock(&cache).meta(&keep_key(rom_id)).ok().flatten();
+        if ran
+            && kept.is_none()
+            && let Some((CopyUse::Spare, bytes)) = rom_use(&cache, &l, &id, rom_id).await
+        {
+            let _ = app.emit(
+                "game",
+                GameEvent::Spare {
+                    rom_id,
+                    name,
+                    bytes,
+                },
+            );
+        }
     });
     Ok(())
 }

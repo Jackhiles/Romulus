@@ -33,7 +33,8 @@ says what probably went wrong and offers the fix. With
 shows its **recomp**, a native PC version that often runs better than an emulator: Play asks which
 of the two to start and remembers it (Start → **Play with** changes it), and Start → **Native PC
 version** opens RecompLauncher to install one. A recomp has its own saves, which stay in
-RecompLauncher. Switch 2 games run in
+RecompLauncher. When a recomp no longer needs the game file it was set up from, Romulus asks
+whether to remove it (Start → **Free up space** does it later). Switch 2 games run in
 Lichii, an experimental emulator that Settings → Saves, BIOS & emulators → **Switch 2
 emulator** installs; it uses the same keys and firmware as the Switch. Windows games (RomM's
 "PC (Microsoft Windows)" platform) download into a `windows` folder beside RetroDECK's

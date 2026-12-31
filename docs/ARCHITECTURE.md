@@ -388,6 +388,13 @@ What Play starts is kept per game (`meta`, `play_with:<rom>`), asked the first t
 ROM and a recomp are here (`ui/src/lib/recomp.ts`). A recomp's saves are RecompLauncher's; Romulus
 doesn't sync or touch them.
 
+`recomp::copy_use` tells whether a recomp still needs the game file it was set up from. Only
+`prepare.keeps_copy` in its `recomplauncher.json`, with a finished build for the installed release, says
+that it doesn't (the rule of RecompLauncher's own Free Up Space); anything unclear counts as needed.
+Then Romulus asks after a session of a minute or more whether the file can go (event `spare`; "Keep" is
+remembered in `meta`, `keep_rom:<rom>`), and the game's menu has "Free up space". It never removes one
+unasked, and `remove_spare_rom` checks the rule again. Only files Romulus downloaded are removed.
+
 ## Keep ready, friends' history and failed starts
 
 - `src-tauri/src/ready.rs` queues missing games of the chosen lists after each library sync.

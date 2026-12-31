@@ -8,11 +8,17 @@
     title,
     message,
     confirm = 'Confirm',
+    cancel = 'Cancel',
+    unasked = false,
     onconfirm,
     oncancel,
-  }: { title: string; message: string; confirm?: string; onconfirm: () => void; oncancel: () => void } = $props()
+  }: { title: string; message: string; confirm?: string; cancel?: string; unasked?: boolean; onconfirm: () => void; oncancel: () => void } = $props()
 
+  // One that opens by itself, as when a game closes, leaves out presses meant for what was there.
+  const opened = performance.now()
   const off = onAction(({ action }) => {
+    // svelte-ignore state_referenced_locally
+    if (unasked && performance.now() - opened < 1000) return true
     if (action === 'a') onconfirm()
     else if (action === 'b') oncancel()
     return true
@@ -26,7 +32,7 @@
     <p>{message}</p>
     <div class="buttons">
       <button class="yes" tabindex="-1" onclick={onconfirm}><span class="btn a">A</span>{confirm}</button>
-      <button class="no" tabindex="-1" onclick={oncancel}><span class="btn b">B</span>Cancel</button>
+      <button class="no" tabindex="-1" onclick={oncancel}><span class="btn b">B</span>{cancel}</button>
     </div>
   </div>
 </div>

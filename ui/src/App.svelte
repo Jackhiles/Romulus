@@ -14,7 +14,9 @@
   import { friends, initFriends } from './lib/friends.svelte'
   import { initLibrary, library, refresh } from './lib/library.svelte'
   import { back, current, nav, reset } from './lib/nav.svelte'
-  import { device, fixTrouble, initDevice, loadInstalled } from './lib/play.svelte'
+  import { answerSpare, device, fixTrouble, initDevice, loadInstalled } from './lib/play.svelte'
+  import { size } from './lib/format'
+  import { spareQuestion } from './lib/recomp'
   import { toast } from './lib/toast.svelte'
   import Detail from './screens/Detail.svelte'
   import Discover from './screens/Discover.svelte'
@@ -28,6 +30,7 @@
   import Backups from './screens/Backups.svelte'
   import States from './screens/States.svelte'
   import Saves from './screens/Saves.svelte'
+  import Confirm from './components/Confirm.svelte'
   import Trouble from './components/Trouble.svelte'
   import Bios from './screens/Bios.svelte'
   import Downloads from './screens/Downloads.svelte'
@@ -213,6 +216,17 @@
     message={device.trouble.message}
     onfix={fixTrouble}
     onclose={() => (device.trouble = null)}
+  />
+{/if}
+{#if device.spare && !device.trouble && device.playing === null && twoScreens.romId === null}
+  <Confirm
+    title="Remove the game file to free {size(device.spare.bytes)}?"
+    message={spareQuestion(device.spare.title, device.spare.name)}
+    confirm="Remove"
+    cancel="Keep"
+    unasked
+    onconfirm={() => answerSpare(true)}
+    oncancel={() => answerSpare(false)}
   />
 {/if}
 <Toasts />

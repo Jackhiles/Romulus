@@ -872,11 +872,15 @@ pub async fn resume_downloads(app: &AppHandle) {
 /// Delete a downloaded game from the device (its ROM files only; saves stay).
 #[tauri::command]
 pub async fn remove_rom(state: State<'_, AppState>, rom_id: i64) -> Res<()> {
-    let (_, cache) = session_parts(&state).await?;
+    remove(&state, rom_id).await
+}
+
+pub(crate) async fn remove(state: &AppState, rom_id: i64) -> Res<()> {
+    let (_, cache) = session_parts(state).await?;
     let inst = record(&cache, rom_id).ok_or("this game isn't on the device")?;
     if launcher::proton::is_install(&inst.system_dir) {
         // Its own folder goes, and the game may have saved in there.
-        backup_windows(&state, &inst, "before-removal", None)
+        backup_windows(state, &inst, "before-removal", None)
             .await
             .map_err(|e| format!("not removed: its saves could not be backed up ({e})"))?;
     }
@@ -1016,6 +1020,12 @@ pub(crate) enum GameEvent {
     Installed { rom_id: i64 },
     /// RecompLauncher, opened to install a recomp, was closed (see recomp.rs).
     Closed { rom_id: i64 },
+    /// The recomp just played no longer needs the game file: offer to remove it.
+    Spare {
+        rom_id: i64,
+        name: String,
+        bytes: u64,
+    },
 }
 
 /// Run a Windows game's installer from its discs and remember what it installed.

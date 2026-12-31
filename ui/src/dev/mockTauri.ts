@@ -182,15 +182,18 @@ const handlers: Record<string, (a: any) => unknown> = {
   recomp_status: ({ romId }) => {
     const r = { id: 'port', name: 'Open Port', on_deck: true }
     const n = romId % 3
-    return n === 2 ? null : { installed: n ? null : r, available: n ? r : null, play_with: playWith.get(romId) ?? null }
+    return n === 2 ? null : { installed: n ? null : r, available: n ? r : null, play_with: playWith.get(romId) ?? null, rom: n ? null : 'spare', rom_bytes: 17e9 }
   },
   set_play_with: ({ romId, playWith: w }) => void playWith.set(romId, w),
   get_recomp: () => null,
+  remove_spare_rom: () => null,
+  keep_rom: () => null,
   play_recomp: ({ romId }) => {
     emit('game', { stage: 'started', rom_id: romId })
     emit('game', { stage: 'preparing', rom_id: romId, message: 'Starting Open Port with RecompLauncher…' })
     setTimeout(() => emit('game', { stage: 'preparing', rom_id: romId, message: null }), 2000)
     setTimeout(() => emit('game', { stage: 'ended', rom_id: romId, duration_ms: 95 * 60000, save: null }), 5000)
+    setTimeout(() => emit('game', { stage: 'spare', rom_id: romId, name: 'Open Port', bytes: 17e9 }), 5200)
   },
   resume_point: () => ({ slot: 'Slot 1', at: Math.floor(Date.now() / 1000) - 7200, behind_save: !!(globalThis as { mockBehind?: boolean }).mockBehind }),
   romm_saves: () => [

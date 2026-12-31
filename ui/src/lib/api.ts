@@ -489,6 +489,8 @@ export type GameEvent =
   | { stage: 'installed'; rom_id: number }
   /** RecompLauncher, opened to install a recomp, was closed. */
   | { stage: 'closed'; rom_id: number }
+  /** The recomp just played no longer needs the game file. */
+  | { stage: 'spare'; rom_id: number; name: string; bytes: number }
 
 export type TroubleFix = 'bios' | 'folders' | 'storage' | 'redownload' | 'proton'
 
@@ -743,6 +745,9 @@ export interface RecompStatus {
   available: Recomp | null
   /** Null until the player has chosen. */
   play_with: 'recomp' | 'emulator' | null
+  /** Whether the installed recomp still needs the downloaded game file; null: it doesn't use it. */
+  rom: 'needed' | 'spare' | null
+  rom_bytes: number
 }
 
 export const recomps = {
@@ -752,6 +757,10 @@ export const recomps = {
   /** Opens RecompLauncher, which asks whether to install it. */
   get: (romId: number) => invoke<void>('get_recomp', { romId }),
   play: (romId: number) => invoke<void>('play_recomp', { romId }),
+  /** Refused when the recomp needs the file after all. */
+  removeSpare: (romId: number) => invoke<void>('remove_spare_rom', { romId }),
+  /** Don't offer it again after playing. */
+  keepRom: (romId: number) => invoke<void>('keep_rom', { romId }),
 }
 
 export const games = {

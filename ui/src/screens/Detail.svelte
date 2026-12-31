@@ -131,6 +131,15 @@
         cycle: () => playWith(target === 'recomp' ? 'emulator' : 'recomp'),
       })
     else if (recomp?.available) rows.push({ label: 'Native PC version', value: 'Get it', run: getRecomp })
+    if (recomp?.installed && recomp.rom === 'spare' && status?.state === 'installed') {
+      const { name } = recomp.installed
+      const bytes = recomp.rom_bytes
+      rows.push({
+        label: 'Free up space',
+        value: size(bytes),
+        run: () => (device.spare = { romId: id, title: rom?.title ?? 'the game', name, bytes }),
+      })
+    }
     if (twoReady) rows.push({ label: 'Play on two screens', value: switching ? 'Switching…' : 'Start', run: () => (confirmTwo = !switching) })
     rows.push(
       { label: 'Favourite', value: fav ? 'Yes' : 'No', run: toggleFavourite, stay: true },
@@ -854,7 +863,7 @@
 {#if confirmRemove && rom}
   <Confirm
     title="Remove from this {here()}?"
-    message={`${rom.title} will be deleted from ${look.desktop || WINDOWS ? 'your games folder' : 'the SD card'}. Your saves and save states stay, and you can download it again any time.`}
+    message={`${rom.title} will be deleted from ${look.desktop || WINDOWS ? 'your games folder' : 'the SD card'}. Your saves and save states stay, and you can download it again any time.${recomp?.installed && recomp.rom === 'needed' ? ` ${recomp.installed.name} still needs this file and won't start or update without it.` : ''}`}
     confirm="Remove"
     onconfirm={remove}
     oncancel={() => (confirmRemove = false)}
