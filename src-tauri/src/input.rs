@@ -118,10 +118,15 @@ fn quit_held(held: &[Action], now: Instant, since: &mut Option<(Instant, bool)>)
     true
 }
 
-/// Start the reader thread. While `paused` is set (a game is running, or the window is in
-/// the background) nothing is sent; View + Menu then quits a game in Desktop Mode.
+/// Start the reader thread. While `paused` (a game is running) or `away` (another program is
+/// in front) is set nothing is sent; View + Menu then quits a game in Desktop Mode.
 /// `connected` tells whether there is a controller.
-pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>, connected: Arc<AtomicBool>) {
+pub fn spawn(
+    app: AppHandle,
+    paused: Arc<AtomicBool>,
+    away: Arc<AtomicBool>,
+    connected: Arc<AtomicBool>,
+) {
     std::thread::Builder::new()
         .name("gamepad".into())
         .spawn(move || {
@@ -148,7 +153,7 @@ pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>, connected: Arc<AtomicBool>
                 let held_now = held(&g);
                 let any = g.gamepads().any(|(_, p)| p.is_connected());
                 connected.store(any, Ordering::Relaxed);
-                if paused.load(Ordering::Relaxed) {
+                if paused.load(Ordering::Relaxed) || away.load(Ordering::Relaxed) {
                     if quit_held(&held_now, now, &mut quit) && crate::two_screens::can_quit(&app) {
                         crate::two_screens::quit_game(app.clone());
                     }

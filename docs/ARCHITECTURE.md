@@ -267,12 +267,16 @@ chosen one's files; they are only read as sound. The UI names the cue with its s
 notes (`play_sound`), and `music::Player` plays the pack's file when there is one. Menu music is
 a layer of its own under a game's music and tunes: the music thread pauses it while something
 else plays, a game runs (`AppState::playing`) or another program has the focus
-(`AppState::away`, not in Gaming Mode), and goes on where it was.
+(`AppState::away`; in Gaming Mode `front.rs` asks gamescope which window is shown), and goes on where it was.
 
 DS games (RetroArch with DeSmuME or melonDS) have both screens in one window. When the big
 display is directly above the device's own, that window is stretched over the border of the two,
 so each has one screen; otherwise it is played like any other game. KWin keeps full screen
 windows above it, so Romulus is minimised and the top screen is a plain window meanwhile.
+
+**In front.** The controller is read from evdev, so it is heard whichever window is used.
+While another program is in front (`AppState::away`) presses are dropped, and a button still held
+on coming back does nothing until it is let go.
 
 **Controller.** In Desktop Mode Steam gives the gamepad only to windows it recognises as its
 game, which excludes Wayland windows and Flatpak emulators; everything else gets the Desktop

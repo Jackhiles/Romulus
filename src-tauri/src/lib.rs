@@ -6,6 +6,8 @@ mod commands;
 pub mod config;
 mod displays;
 mod eden;
+#[cfg(target_os = "linux")]
+mod front;
 mod games;
 #[cfg(not(target_os = "android"))]
 mod input;
@@ -60,19 +62,21 @@ fn init(paths: paths::Paths) -> AppState {
     state
 }
 
-/// Is one of our windows used? With another program in front there is no menu music. In
-/// Gaming Mode windows lose the focus for other reasons too, so it isn't looked at there.
+/// Is one of our windows used? With another program in front there is no menu music and the
+/// controller is left alone. In Gaming Mode the focus doesn't say that: see front.rs.
 fn focused(w: &tauri::Window, on: bool) {
+    if steam::in_gaming_mode() {
+        return;
+    }
     static OURS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     let mut ours = lock(&OURS);
     ours.retain(|l| l != w.label());
     if on {
         ours.push(w.label().into());
     }
-    let away = ours.is_empty() && !steam::in_gaming_mode();
     w.state::<AppState>()
         .away
-        .store(away, std::sync::atomic::Ordering::Relaxed);
+        .store(ours.is_empty(), std::sync::atomic::Ordering::Relaxed);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -114,8 +118,13 @@ pub fn run() {
                 input::spawn(
                     handle.clone(),
                     st.input_paused.clone(),
+                    st.away.clone(),
                     st.pad_connected.clone(),
                 );
+                #[cfg(target_os = "linux")]
+                if steam::in_gaming_mode() {
+                    front::watch(st.away.clone());
+                }
                 let data_dir = st.paths.data_dir.clone();
                 std::thread::spawn(move || steam::ensure_artwork(&data_dir));
                 let app = handle.clone();

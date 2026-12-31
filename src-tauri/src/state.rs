@@ -34,7 +34,8 @@ pub struct AppState {
     pub downloads: Mutex<std::collections::HashMap<i64, Arc<AtomicBool>>>,
     /// A game is running.
     pub playing: Arc<AtomicBool>,
-    /// Another program's window is used, so there is no menu music (see lib.rs).
+    /// Another program is in front, so there is no menu music and the controller isn't
+    /// listened to (see `focused` in lib.rs, and front.rs).
     pub away: Arc<AtomicBool>,
     /// Its emulator is open (`playing` lasts until the save is synced).
     pub game_open: AtomicBool,

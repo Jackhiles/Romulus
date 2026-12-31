@@ -4266,6 +4266,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "updater",
+ "x11rb",
 ]
 
 [[package]]

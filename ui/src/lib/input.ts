@@ -4,6 +4,7 @@
 //  - the browser Gamepad API (fallback behind a setting; the only pad input on Android)
 //  - the keyboard (development, and Steam's keyboard-and-mouse layouts)
 import { listen } from '@tauri-apps/api/event'
+import { look } from './look.svelte'
 import { noteInput } from './perf'
 import { cueFor, play } from './sounds'
 
@@ -112,6 +113,9 @@ export function setWebGamepad(on: boolean) {
       if (x > 0.55) down.add('right')
     }
     for (const a of [...held.keys()]) if (!down.has(a)) held.delete(a)
+    // Another window is used: nothing happens, also not on coming back with a button down.
+    // (In Gaming Mode the focus doesn't say that.)
+    if (look.can_desktop && !document.hasFocus()) for (const a of down) held.set(a, { since: Infinity, last: now })
     for (const a of down) {
       const h = held.get(a)
       if (!h) {
